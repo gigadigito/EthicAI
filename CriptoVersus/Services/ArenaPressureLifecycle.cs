@@ -41,6 +41,50 @@ public static class ArenaPressureLifecycle
         return match.WinnerTeamId is null && match.ScoreA == match.ScoreB ? "draw" : "resultPending";
     }
 
+    public static string FormatDisplaySymbol(string? symbol)
+    {
+        if (string.IsNullOrWhiteSpace(symbol)) return "--";
+        var trimmed = symbol.Trim().ToUpperInvariant();
+        if (trimmed.Length == 0) return "--";
+
+        var slashIndex = trimmed.IndexOf('/');
+        var rawBase = slashIndex >= 0
+            ? trimmed[..slashIndex].Trim()
+            : trimmed.EndsWith("USDT", StringComparison.OrdinalIgnoreCase)
+                ? trimmed[..^4].Trim()
+                : trimmed;
+
+        return string.IsNullOrEmpty(rawBase) ? "--" : rawBase;
+    }
+
+    public static string FormatResultText(
+        string resultKey,
+        string? winnerTemplate,
+        string? leftSymbol,
+        string? rightSymbol,
+        Func<string, string> translate)
+    {
+        ArgumentNullException.ThrowIfNull(translate);
+
+        if (!string.Equals(resultKey, "leftVictory", StringComparison.Ordinal)
+            && !string.Equals(resultKey, "rightVictory", StringComparison.Ordinal))
+        {
+            return translate(resultKey);
+        }
+
+        var winningSideSymbol = string.Equals(resultKey, "leftVictory", StringComparison.Ordinal)
+            ? leftSymbol
+            : rightSymbol;
+        var winner = FormatDisplaySymbol(winningSideSymbol);
+        if (string.Equals(winner, "--", StringComparison.Ordinal))
+            return translate("finished");
+
+        var pattern = !string.IsNullOrWhiteSpace(winnerTemplate) && winnerTemplate.Contains("{symbol}", StringComparison.Ordinal)
+            ? winnerTemplate
+            : "{symbol} WIN";
+        return pattern.Replace("{symbol}", winner, StringComparison.Ordinal);
+    }
+
     public static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     public static string Clock(DateTime? targetUtc, DateTimeOffset nowUtc)

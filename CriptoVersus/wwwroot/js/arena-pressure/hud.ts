@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { ARENA_COLORS, ArenaPressureResult, DEFAULT_LABELS, DominanceKind, formatDisplaySymbol, formatWinnerLabel } from './model.js';
+import { ARENA_COLORS, ArenaPressureResult, DEFAULT_LABELS, DominanceKind, formatDisplaySymbol, resolveHudStatus } from './model.js';
 
 export class ArenaPressureHud {
     private readonly scene: Phaser.Scene;
@@ -179,24 +179,14 @@ export class ArenaPressureHud {
             this.lastSymbolsKey = symbolsKey;
         }
 
-        let statusString = this.labels.balanced;
-        let statusColor = '#ffffff';
-        if (isFinished) {
-            statusString = officialResult === 'left' ? formatWinnerLabel(this.labels.winner, leftSymbol)
-                : officialResult === 'right' ? formatWinnerLabel(this.labels.winner, rightSymbol)
-                : officialResult === 'draw' ? this.labels.draw
-                : officialResult === 'pending' ? this.labels.resultPending
-                : officialResult === 'cancelled' ? this.labels.cancelled
-                : this.labels.finished;
-            statusColor = officialResult === 'left' ? ARENA_COLORS.leftHex
-                : officialResult === 'right' ? ARENA_COLORS.rightHex : '#ffffff';
-        } else if (dominance === 'left') {
-            statusString = this.labels.leftDominance;
-            statusColor = ARENA_COLORS.leftHex;
-        } else if (dominance === 'right') {
-            statusString = this.labels.rightDominance;
-            statusColor = ARENA_COLORS.rightHex;
-        }
+        const { text: statusString, color: statusColor } = resolveHudStatus(
+            dominance,
+            leftSymbol,
+            rightSymbol,
+            isFinished,
+            officialResult,
+            this.labels
+        );
 
         if (statusString !== this.lastStatusText) {
             this.statusText.setText(statusString);

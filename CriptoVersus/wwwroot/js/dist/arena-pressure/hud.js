@@ -1,4 +1,4 @@
-import { ARENA_COLORS, DEFAULT_LABELS, formatDisplaySymbol, formatWinnerLabel } from './model.js';
+import { ARENA_COLORS, DEFAULT_LABELS, formatDisplaySymbol, resolveHudStatus } from './model.js';
 export class ArenaPressureHud {
     constructor(scene, labels = DEFAULT_LABELS, leftSymbol = 'LSK', rightSymbol = 'BMT') {
         this.lastLeftVal = null;
@@ -127,26 +127,7 @@ export class ArenaPressureHud {
             this.rightSymbolText.setText(`${formatDisplaySymbol(rightSymbol)} / USDT`);
             this.lastSymbolsKey = symbolsKey;
         }
-        let statusString = this.labels.balanced;
-        let statusColor = '#ffffff';
-        if (isFinished) {
-            statusString = officialResult === 'left' ? formatWinnerLabel(this.labels.winner, leftSymbol)
-                : officialResult === 'right' ? formatWinnerLabel(this.labels.winner, rightSymbol)
-                    : officialResult === 'draw' ? this.labels.draw
-                        : officialResult === 'pending' ? this.labels.resultPending
-                            : officialResult === 'cancelled' ? this.labels.cancelled
-                                : this.labels.finished;
-            statusColor = officialResult === 'left' ? ARENA_COLORS.leftHex
-                : officialResult === 'right' ? ARENA_COLORS.rightHex : '#ffffff';
-        }
-        else if (dominance === 'left') {
-            statusString = this.labels.leftDominance;
-            statusColor = ARENA_COLORS.leftHex;
-        }
-        else if (dominance === 'right') {
-            statusString = this.labels.rightDominance;
-            statusColor = ARENA_COLORS.rightHex;
-        }
+        const { text: statusString, color: statusColor } = resolveHudStatus(dominance, leftSymbol, rightSymbol, isFinished, officialResult, this.labels);
         if (statusString !== this.lastStatusText) {
             this.statusText.setText(statusString);
             this.lastStatusText = statusString;

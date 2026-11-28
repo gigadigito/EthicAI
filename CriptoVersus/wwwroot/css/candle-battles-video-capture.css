@@ -1,0 +1,419 @@
+html,
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #030812;
+}
+
+.candle-video-capture {
+    position: relative;
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #030812;
+}
+
+.candle-battles.candle-battles--video-capture {
+    --lime: #b8ff00;
+    --cyan: #31d3d0;
+    --muted: #9eadc1;
+    box-sizing: border-box;
+    position: relative;
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    display: grid;
+    grid-template-rows: 104px 480px 136px;
+    overflow: hidden;
+    background: #040d18;
+    color: #f5f7fa;
+    font-family: system-ui, sans-serif;
+}
+
+.candle-battles.candle-battles--video-capture * {
+    box-sizing: border-box;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__toolbar,
+.candle-battles.candle-battles--video-capture .candle-battles__audio,
+.candle-battles.candle-battles--video-capture .candle-battles__top,
+.candle-battles.candle-battles--video-capture .candle-battles__recent,
+.candle-battles.candle-battles--video-capture .candle-battles__info,
+.candle-battles.candle-battles--video-capture .candle-battles__footer,
+.candle-battles.candle-battles--video-capture .candle-battles__final {
+    display: none !important;
+}
+
+/* Row 1: 104px compact cinematic header starting at match time, score, round, and phase pill */
+.candle-battles.candle-battles--video-capture .candle-battles__dashboard {
+    height: 104px;
+    padding: 8px 16px;
+    display: flex;
+    align-items: stretch;
+    background: linear-gradient(180deg, #071423 0%, #050f1b 100%);
+    border-bottom: 1px solid #18485d;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__score-row {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) minmax(520px, 2.4fr) minmax(220px, 1fr);
+    gap: 12px;
+    align-items: stretch;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__match-clock,
+.candle-battles.candle-battles--video-capture .candle-battles__mode {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border: 1px solid #1c4a60;
+    border-radius: 12px;
+    background: #0a192a;
+    box-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__match-clock {
+    padding: 8px 16px;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__match-clock small {
+    color: #9dc5eb;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__match-clock strong {
+    margin-top: 2px;
+    color: #f4f9ff;
+    font-size: 24px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard {
+    min-width: 0;
+    padding: 4px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid #2d6770;
+    border-radius: 12px;
+    background: linear-gradient(90deg, #13281d 0%, #0b1e2f 50%, #0b2930 100%);
+    text-align: center;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard > div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    font-weight: 850;
+    line-height: 1;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard span {
+    max-width: 220px;
+    overflow: hidden;
+    color: var(--lime);
+    font-size: 20px;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard span:last-child {
+    color: var(--cyan);
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard strong {
+    color: var(--lime);
+    font-size: 42px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    text-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard strong:nth-of-type(2) {
+    color: var(--cyan);
+    text-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard b {
+    color: #afc9e6;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__scoreboard small {
+    margin-top: 4px;
+    color: #b7d2eb;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__mode {
+    align-items: center;
+    padding: 8px 14px;
+    color: var(--cyan);
+    font-size: 16px;
+    font-weight: 850;
+    letter-spacing: 0.09em;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__mode.is-finished {
+    border-color: #ff9c27;
+    background: linear-gradient(145deg, #251a0c 0%, #0d1d2f 100%);
+    color: #ffd36b;
+}
+
+/* Row 2: 480px native 1:1 1280x480 Phaser arena */
+.candle-battles.candle-battles--video-capture .candle-battles__canvas {
+    position: relative;
+    width: 1280px;
+    height: 480px;
+    border-block: 0;
+    overflow: hidden;
+    background: #06111e;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__canvas canvas {
+    display: block;
+    width: 1280px;
+    height: 480px;
+    max-width: 1280px;
+    image-rendering: pixelated;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__arena-status {
+    position: absolute;
+    z-index: 3;
+    top: 10px;
+    left: 50%;
+    max-width: 78%;
+    padding: 5px 18px;
+    transform: translateX(-50%);
+    border: 1px solid #3a819499;
+    border-radius: 999px;
+    background: rgba(6, 19, 33, 0.9);
+    color: #e6f8ff;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__arena-status:empty {
+    display: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__arena-status.is-finished {
+    padding: 7px 22px;
+    border: 1px solid #ffd24b;
+    background: rgba(7, 19, 34, 0.94);
+    color: #fff3bd;
+    font-size: 15px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__force {
+    position: absolute;
+    z-index: 2;
+    bottom: 12px;
+    left: 24px;
+    width: 210px;
+    padding: 6px 12px;
+    border: 1px solid #b8ff0077;
+    border-radius: 8px;
+    background: rgba(7, 21, 34, 0.9);
+    color: var(--lime);
+    pointer-events: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__force--right {
+    left: auto;
+    right: 24px;
+    border-color: #31d3d077;
+    color: var(--cyan);
+    text-align: right;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__force small {
+    display: block;
+    color: #c3d8e9;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__force strong {
+    display: block;
+    font-size: 20px;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__force > div {
+    height: 7px;
+    margin-top: 3px;
+    border-radius: 2px;
+    background: #223b49;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__force i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: repeating-linear-gradient(90deg, currentColor 0 15px, transparent 15px 18px);
+}
+
+/* Row 3: 136px permanent Territory Control bar */
+.candle-battles.candle-battles--video-capture .candle-battles__bottom {
+    display: block !important;
+    height: 136px;
+    padding: 8px 16px 10px;
+    background: linear-gradient(180deg, #05101d 0%, #030913 100%);
+    border-top: 1px solid #18485d;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory {
+    height: 100%;
+    margin: 0;
+    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px solid #1c4a60;
+    border-radius: 12px;
+    background: #081625;
+    box-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory h2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0;
+    border-bottom: 0;
+    color: #cde3f5;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    line-height: 1.1;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory h2 small {
+    color: #b7d2eb;
+    font-size: 13px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__tiles {
+    display: grid;
+    grid-template-columns: repeat(18, minmax(0, 1fr));
+    gap: 6px;
+    margin: 6px 0;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__tiles i {
+    display: block;
+    height: 28px;
+    aspect-ratio: auto;
+    border: 1px solid #294c60;
+    border-radius: 5px;
+    background: #0d2232;
+    box-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__tiles i.is-left {
+    border-color: #d3ff5c;
+    background: var(--lime);
+    box-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__tiles i.is-right {
+    border-color: #79f2ef;
+    background: var(--cyan);
+    box-shadow: none;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 5px;
+    line-height: 1.1;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory-team {
+    font-size: 13px;
+    font-weight: 850;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory-team--left {
+    color: var(--lime);
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory-team--right {
+    color: var(--cyan);
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__territory > strong,
+.candle-battles.candle-battles--video-capture .candle-battles__territory-summary > strong {
+    display: block;
+    margin: 0;
+    color: #f4f9ff;
+    font-size: 15px;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__domain {
+    height: 14px;
+    overflow: hidden;
+    border: 1px solid #136567;
+    border-radius: 99px;
+    background: #0b6f70;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__domain.is-empty {
+    border-color: #294c60;
+    background: #0d2232;
+}
+
+.candle-battles.candle-battles--video-capture .candle-battles__domain i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--lime);
+}

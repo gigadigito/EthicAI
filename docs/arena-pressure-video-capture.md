@@ -293,7 +293,7 @@ segments. Additional VPS runtime files to copy alongside the Phase 2 scripts:
 - `CriptoVersus/tools/arena-pressure/capture-planner.mjs`
 - `CriptoVersus/tools/arena-pressure/capture-full-match.mjs`
 
-Note that `engine.ts` / `.20261124a.js` and `ArenaPressureGameHost.razor` /
+Note that `engine.ts` / `.20261128a.js` and `ArenaPressureGameHost.razor` /
 `ArenaPressureGamePage.razor` must also be deployed to `CriptoVersus.Web` before
 real segmented captures can run against production/staging.
 

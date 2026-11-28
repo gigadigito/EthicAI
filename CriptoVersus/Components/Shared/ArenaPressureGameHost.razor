@@ -38,7 +38,7 @@
         @if (LifecycleState == "pending" && ActiveMatch?.StartTime is { } start) { <span>@T("startsAt") @ArenaPressureLifecycle.Utc(start).ToString("dd/MM/yyyy HH:mm:ss") UTC</span> }
         @if (LifecycleState == "finished")
         {
-            <strong class="arena-pressure__result">@T(ArenaPressureLifecycle.Result(ActiveMatch!)) · @ActiveMatch!.ScoreA × @ActiveMatch!.ScoreB</strong>
+            <strong class="arena-pressure__result">@OfficialResultText · @ActiveMatch!.ScoreA × @ActiveMatch!.ScoreB</strong>
             @if (ActiveMatch!.EndTime is { } ended) { <span>@T("endedAt") @ArenaPressureLifecycle.Utc(ended).ToString("dd/MM/yyyy HH:mm:ss") UTC</span> }
         }
     </div>
@@ -362,6 +362,14 @@
     private string Scoreline => ActiveMatch is null
         ? T(LifecycleState)
         : $"{DisplayLeftSymbol} {ActiveMatch.ScoreA} × {ActiveMatch.ScoreB} {DisplayRightSymbol}";
+    private string OfficialResultText => ActiveMatch is null
+        ? T("resultPending")
+        : ArenaPressureLifecycle.FormatResultText(
+            ArenaPressureLifecycle.Result(ActiveMatch),
+            T("winner"),
+            DisplayLeftSymbol,
+            DisplayRightSymbol,
+            T);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -412,7 +420,7 @@
         var stage = "module_import";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261125a.js");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261128a.js");
             if (_disposed) return;
 
             stage = "history_load";

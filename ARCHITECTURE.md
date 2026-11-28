@@ -183,17 +183,24 @@ Responsibilities:
 - Arena Pressure video capture reuses the public historical replay at `/{culture}/tv/pressure/{matchId}/{slug}?mode=videoCapture&speed=4`. The Web host loads real score events and metric snapshots through the existing API client and exposes a restricted browser control contract (`window.__arenaPressureCapture`) only in capture mode, supporting both the initial 4× preview (`start()`) and deterministic segmented seek + dynamic replay speeds (`seek()`, `prepareSegment()`, `start({ startSeconds, speed, videoStartSeconds })`). Development permits the local workflow; every other environment is disabled by default and requires `ArenaPressureCapture:Enabled`, a configured access key, and the `X-Arena-Capture-Key` request header, compared in constant time. The authorization result from the initial HTTP request is persisted across prerender and the Interactive Server circuit; only that authorized capture state suppresses canonical slug redirects, so the technical `/match` capture URL never causes a second navigation that would lose the header. Public routes retain localized canonical redirects and SEO metadata. `CriptoVersus/tools/arena-pressure/capture-video.mjs` drives the local contract. `capture-browserless.mjs` streams the fixed ten-second, 1280×720 VP8 4× preview from Browserless v1 `/screencast`, and `capture-full-match.mjs` + `capture-planner.mjs` probe finished match metadata via Browserless `/function`, compute dynamic speed (`historicalDuration / targetVideoDuration`), capture sequential seeked segments within Browserless session limits, normalize per-segment frames/timestamps, and assemble a single `+faststart` H.264 MP4 with resume support via `capture-media.mjs`. Artifacts remain under the Git-ignored `.codex-artifacts-local` directory. Neither tool has publication integration.
 - HTTP client facade for the API.
 - Candle Battle video capture uses the protected technical route
-  `/{culture}/tv/candle-battle/{matchId}/match?mode=videoCapture`. It replays only
-  persisted, validated five-minute rounds through the existing Phaser rule/presentation
-  engine and exposes the versioned `window.__candleBattleCapture` contract for
-  Browserless orchestration. Capture contract v2 separates the historical clock from
-  the combat/finale animation clocks and can deterministically prepare an arbitrary
-  ten-second video segment without changing LIVE, TV, interactive replay, or social
-  capture behavior. The dedicated 120-second pipeline records twelve sequential
-  segments with a bounded Browserless budget, validates and normalizes each segment,
-  persists an atomic resumable manifest, and concatenates an exact-frame H.264 MP4.
-  It reuses Arena Pressure's read-only planning/media implementation without changing
-  the Arena Pressure capture path. Publication jobs and idempotency state remain separate.
+  `/{culture}/tv/candle-battle/{matchId}/match?mode=videoCapture`. It renders a
+  dedicated 1280×720 cinematic broadcast composition (`candle-battles-video-capture.css`,
+  omitting replay chrome, asset cards, the blocking result modal, and unpersisted
+  Money Flow indicators while keeping the compact match header, full 1280×480
+  `Phaser.CANVAS` arena, and bottom Territory Control bar). It replays only
+  persisted, validated five-minute rounds and exposes the versioned
+  `window.__candleBattleCapture` contract (`v2`, including `prepareSegment`, `stepTo`,
+  and `start`) without changing LIVE, TV, interactive replay, or social capture
+  behavior. `candle-battle-planner.mjs` enforces the unified 120-second timeline
+  (0–100 s accelerated match history at `historicalDuration / 100`, e.g. 54× for
+  90-minute matches, followed by 100–120 s for KO, celebration, and settled final pose).
+  The orchestrator (`capture-full-candle-battle.mjs`) captures sequential segments
+  using deterministic frame stepping (`CBFR` JPEG bundles via Browserless `/function`
+  + CDP `Page.captureScreenshot`, with automatic fallback to `/screencast`), reuses
+  `capture-media.mjs` for FFmpeg encoding/concatenation/validation without altering
+  Arena Pressure, persists an atomic resumable manifest, and outputs an exact-frame
+  3600-frame H.264 MP4 while reporting actual unique `realCaptureFps`. Publication
+  jobs and idempotency state remain separate.
 - Server-side SignalR client for dashboard invalidation events.
 
 The application is an Interactive Server Blazor application. Component C# runs on the Web server. Browser-side JavaScript is used for wallet providers, media, charts, audio, TV effects, and Futurebol.

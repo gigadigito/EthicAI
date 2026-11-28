@@ -95,7 +95,7 @@ test('all fourteen pressure states face their opponent at the enlarged size', ()
 
 test('versioned runtime includes both pressure modules', () => {
     for (const module of ['pressure-art', 'pressure-visual']) {
-        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261124a.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261128a.js`, import.meta.url)));
     }
 });
 

@@ -18,7 +18,7 @@ export interface CaptureTarget { round?: number; phase?: string; }
 export interface VideoCaptureSegmentSettings { videoStartSeconds:number; videoEndSeconds?:number; speed?:number; roundWindowSeconds?:number; finaleWindowSeconds?:number; }
 export interface Options { mode: 'live' | 'demo'; culture?: string; labels: Record<string,string>; reducedMotion?: boolean; battleDurationMs?: number; crushingDifference?: number; finaleFreezeTimeoutMs?: number; socialCapture?: boolean; videoCapture?: boolean; shell?: boolean; autoplay?: boolean; localLogos?: Record<string,string>; captureTarget?: CaptureTarget; moneyFlowVisualEffects?: boolean; moneyFlowCollectorsEnabled?: boolean; moneyFlowCollectorQuality?: 'low' | 'medium' | 'high'; diagnostics?: boolean; }
 type RoundFreezeStatus = 'none' | 'pending' | 'finale' | 'resuming';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261106b';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261128b';
 const CANDLE_FREEZE_DIAGNOSTIC_VERSION = 'diagnostic-v1';
 const displaySymbol = (symbol: string): string => symbol.replace(/USDT$/i, '');
 export async function create(host: HTMLElement, options: Options): Promise<GameEngine> {
@@ -45,7 +45,7 @@ function installVideoCaptureContract(engine: GameEngine): void {
     };
     target.__candleBattleCapture = {
         version: 2,
-        capabilities: ['metadata', 'prepareSegment', 'cinematicTimeline', 'separateAnimationClock', 'perfMetrics'],
+        capabilities: ['metadata', 'prepareSegment', 'cinematicTimeline', 'separateAnimationClock', 'deterministicFrameStep', 'perfMetrics'],
         getState: () => { const snapshot=refresh(); return { state, ...snapshot, lastError }; },
         getMetadata: () => engine.captureMetadata(),
         prepareSegment: async (settings: VideoCaptureSegmentSettings) => {
@@ -55,11 +55,21 @@ function installVideoCaptureContract(engine: GameEngine): void {
             videoStartedAt=0; state='ready';
             return prepared;
         },
+        stepTo: (videoSeconds: number) => {
+            const before=refresh();
+            if(!before.isFinished || before.historyPoints<1) throw new Error('capture_not_ready');
+            const stepped=engine.stepVideoCaptureTo(videoSeconds);
+            state=stepped.completed?'completed':'playing';
+            return { state, ...stepped };
+        },
         start: (settings?: VideoCaptureSegmentSettings) => {
             const before = refresh();
             if (state !== 'ready' || !before.isFinished || before.historyPoints < 1)
                 throw new Error('capture_not_ready');
-            const speed = Number(settings?.speed ?? Math.max(1, before.durationSeconds / 100));
+            const preparedSpeed = (before as { historicalSpeed?: number }).historicalSpeed;
+            const speed = Number(settings?.videoStartSeconds != null
+                ? (preparedSpeed && preparedSpeed > 0 ? preparedSpeed : Math.max(1, before.durationSeconds / 100))
+                : (settings?.speed ?? Math.max(1, before.durationSeconds / 100)));
             if (!Number.isFinite(speed) || speed <= 0 || speed > 10000) throw new Error('invalid_capture_speed');
             videoStartedAt = performance.now();
             if(settings?.videoStartSeconds!=null) engine.startPreparedVideoCapture(settings);
@@ -125,7 +135,7 @@ export class GameEngine {
     private started = false;
     private reduced = false;
     private speed = 1;
-    private captureTimeline?: { roundWindowMs:number; finaleWindowMs:number; totalMs:number; historicalMs:number; animationScale:number; finaleScale:number };
+    private captureTimeline?: { roundWindowMs:number; finaleWindowMs:number; totalMs:number; historicalMs:number; historicalSpeed:number; animationScale:number; finaleScale:number };
     private captureVideoElapsed = 0;
     private capturePrepared = false;
     private captureFrames = 0;
@@ -136,8 +146,13 @@ export class GameEngine {
     private capturePreparationMs = 0;
     private capturePreparationSubsteps = 0;
     private capturePreparing = false;
+    private captureManualStepping = false;
+    private captureStepped = false;
     private captureSegmentEndMs = 0;
     private readonly captureClock = new MonotonicCaptureClock();
+    private stadiumImage?: PhaserTypes.GameObjects.Image;
+    private stadiumTextureKey?: string;
+    private readonly dashboardNodes = new Map<string, HTMLElement | null>();
     private demoIndex = 0;
     private demoElapsed = 0;
     private replayIndex = 0;
@@ -213,6 +228,10 @@ export class GameEngine {
         this.ready = new Promise((resolve,reject)=>{this.readyResolve=resolve;this.readyReject=reject;});
         this.readyTimer=setTimeout(()=>this.readyReject(new Error('Candle Battles asset load timeout')),20000);
         this.controls=host.closest<HTMLElement>('.candle-battles')??host;
+        if (options.videoCapture) {
+            this.controls.classList.add('candle-battles--video-capture');
+            this.controls.dataset.videoCapture = 'true';
+        }
         this.dashboard=this.controls.querySelector<HTMLElement>('[data-cb-shell]');
         this.shell=options.shell ?? !!this.dashboard;
         this.controlClick=(event:Event)=>{const button=(event.target as Element).closest<HTMLElement>('button[data-cb-action]');if(button)this.command(button.dataset.cbAction!);};
@@ -238,21 +257,21 @@ export class GameEngine {
                 this.load.atlas('candle-finishers', '/games/candle-battles/assets/candle-finishers.png?v=20261106b', '/games/candle-battles/assets/candle-finishers.json?v=20261106b');
                 // The effects atlas carries the money bags themselves, so it is
                 // required whenever visual effects run, with or without collectors.
-                if (owner.options.moneyFlowVisualEffects) {
+                if (owner.options.moneyFlowVisualEffects && !owner.options.socialCapture && !owner.options.videoCapture) {
                     this.load.atlas('money-flow-effects', '/games/candle-battles/assets/money-flow-effects.png?v=20261106b', '/games/candle-battles/assets/money-flow-effects.json?v=20261106b');
                 }
-                if (owner.options.moneyFlowVisualEffects && owner.options.moneyFlowCollectorsEnabled) {
+                if (owner.options.moneyFlowVisualEffects && owner.options.moneyFlowCollectorsEnabled && !owner.options.socialCapture && !owner.options.videoCapture) {
                     this.load.atlas('money-flow-collectors', '/games/candle-battles/assets/money-flow-collectors.png?v=20261106b', '/games/candle-battles/assets/money-flow-collectors.json?v=20261106b');
                 }
             }
             create(): void { owner.setup(this); }
-            update(_time: number, delta: number): void { owner.update(delta); }
+            update(_time: number, delta: number): void { if (owner.captureManualStepping) return; owner.update(delta); }
         }
-        this.game = new Phaser.Game({ type: Phaser.AUTO, parent: host, width:1280, height:this.shell?480:800,
+        this.game = new Phaser.Game({ type: options.videoCapture ? Phaser.CANVAS : Phaser.AUTO, parent: host, width:1280, height:this.shell?480:800,
             backgroundColor:'#101722', transparent:false, antialias:false,
             scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},
-            render:{preserveDrawingBuffer:false}, audio:{noAudio:true}, scene:BattleScene,
-            banner:false, fps:{target:60}, input:{keyboard:false, mouse:false, touch:false} });
+            render:{preserveDrawingBuffer:!!options.videoCapture}, audio:{noAudio:true}, scene:BattleScene,
+            banner:false, fps:{target:options.videoCapture?30:60}, input:{keyboard:false, mouse:false, touch:false} });
         this.observer = new ResizeObserver(() => { if (!this.disposed) this.game.scale.refresh(); });
         this.observer.observe(host);
         this.viewportResize = () => { if (!this.disposed) this.game.scale.refresh(); };
@@ -267,13 +286,13 @@ export class GameEngine {
             else {
                 // Wake and paint from the deterministic simulation state; no
                 // timer or browser-focus side effect is used to advance it.
-                this.game.loop.wake();
+                if (!this.captureStepped) this.game.loop.wake();
                 if (this.mode === 'live') { this.pendingReconcile = true; if (this.feed) this.reconcile(); }
-                else if (this.started && !this.paused) {
+                else if (this.started && !this.paused && !this.captureStepped) {
                     if(this.options.videoCapture&&this.captureTimeline)this.captureClock.start();
                     this.audio.loop('arena');
                 }
-                if (!this.paused) this.update(0);
+                if (!this.paused && !this.captureStepped) this.update(0);
             }
         };
         document.addEventListener('visibilitychange', this.visibility);
@@ -318,7 +337,7 @@ export class GameEngine {
         this.label('percent','50% / 50%',640,772,16,'#f3f5f7',.5);
         this.chart = scene.add.graphics(); this.lineFlash = scene.add.graphics().setDepth(20);
         this.left = new CandleRenderer(scene,'left',330,this.shell?185:260); this.right = new CandleRenderer(scene,'right',950,this.shell?185:260);
-        if (this.options.moneyFlowVisualEffects && !this.options.socialCapture) this.moneyFlow = new MoneyFlowController(scene, {
+        if (this.options.moneyFlowVisualEffects && !this.options.socialCapture && !this.options.videoCapture) this.moneyFlow = new MoneyFlowController(scene, {
             collectorsEnabled: this.options.moneyFlowCollectorsEnabled,
             collectorQuality: this.options.moneyFlowCollectorQuality,
             reducedMotion: this.reduced,
@@ -327,10 +346,12 @@ export class GameEngine {
         this.createMoneyFlowPanels();
         if (this.shell) {
             this.left.root.setDepth(2); this.right.root.setDepth(2);
-            for (const side of ['left','right'] as const) {
-                const x = side === 'left' ? 97 : 1183;
-                const color = side === 'left' ? 0xb8ff00 : 0x31d3d0;
-                scene.add.graphics().fillStyle(color,.11).fillCircle(x,237,51).setDepth(.4);
+            if (!this.stadiumImage) {
+                for (const side of ['left','right'] as const) {
+                    const x = side === 'left' ? 97 : 1183;
+                    const color = side === 'left' ? 0xb8ff00 : 0x31d3d0;
+                    scene.add.graphics().fillStyle(color,.11).fillCircle(x,237,51).setDepth(.4);
+                }
             }
         }
         this.left.setReducedMotion(this.reduced); this.right.setReducedMotion(this.reduced);
@@ -361,7 +382,7 @@ export class GameEngine {
 
     /** Compact presentation-only counters; their source of truth stays in MoneyFlowController. */
     private createMoneyFlowPanels(): void {
-        if (!this.scene || !this.moneyFlow || this.options.socialCapture) return;
+        if (!this.scene || !this.moneyFlow || this.options.socialCapture || this.options.videoCapture) return;
         const y = this.shell ? 12 : 188;
         const height = this.shell ? 44 : 66;
         const width = this.shell ? 208 : 258;
@@ -407,6 +428,7 @@ export class GameEngine {
         }
     }
     private drawStadium(): void {
+        if (this.options.videoCapture && this.drawCachedStadium()) return;
         const g=this.scenery!;
         g.fillGradientStyle(0x0b2233,0x0b2233,0x04101b,0x04101b).fillRect(0,0,1280,480);
         g.fillGradientStyle(0x12364b,0x071a2c,0x0a1726,0x0b3545,.45,.22,.08,.36).fillRect(0,0,1280,340);
@@ -439,11 +461,174 @@ export class GameEngine {
             g.fillStyle(0x73f2ff,.12).fillCircle(1215-i*35,285+i*10,5);
         }
     }
+    /** Pre-bakes the static stadium into one Canvas2D bitmap for videoCapture FPS. */
+    private drawCachedStadium(): boolean {
+        if (!this.scene) return false;
+        const key = 'cb-stadium-bg';
+        if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
+        const tex = this.scene.textures.createCanvas(key, 1280, 480);
+        if (!tex) return false;
+        const ctx = tex.getContext();
+        const roundRectPath = (x: number, y: number, w: number, h: number, r: number): void => {
+            const radius = Math.min(r, w / 2, h / 2);
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + w - radius, y);
+            ctx.arcTo(x + w, y, x + w, y + radius, radius);
+            ctx.lineTo(x + w, y + h - radius);
+            ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+            ctx.lineTo(x + radius, y + h);
+            ctx.arcTo(x, y + h, x, y + h - radius, radius);
+            ctx.lineTo(x, y + radius);
+            ctx.arcTo(x, y, x + radius, y, radius);
+            ctx.closePath();
+        };
+        const bg = ctx.createLinearGradient(0, 0, 0, 480);
+        bg.addColorStop(0, '#0b2233');
+        bg.addColorStop(1, '#04101b');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, 1280, 480);
+
+        const glowGrad = ctx.createLinearGradient(0, 0, 1280, 340);
+        glowGrad.addColorStop(0, 'rgba(18, 54, 75, 0.45)');
+        glowGrad.addColorStop(0.5, 'rgba(10, 23, 38, 0.15)');
+        glowGrad.addColorStop(1, 'rgba(11, 53, 69, 0.36)');
+        ctx.fillStyle = glowGrad;
+        ctx.fillRect(0, 0, 1280, 340);
+
+        for (let side = 0; side < 2; side++) {
+            const x = side ? 1180 : 100;
+            const rgb = side ? '49, 211, 208' : '184, 255, 0';
+            ctx.fillStyle = `rgba(${rgb}, 0.11)`;
+            ctx.beginPath();
+            ctx.moveTo(x - 70, 55);
+            ctx.lineTo(x + 70, 55);
+            ctx.lineTo(side ? 980 : 300, 350);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = `rgba(${rgb}, 0.65)`;
+            roundRectPath(x - 52, 45, 104, 5, 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.beginPath();
+            ctx.arc(x, 48, 8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(${rgb}, 0.28)`;
+            ctx.lineWidth = 2;
+            roundRectPath(side ? 1110 : 25, 145, 145, 185, 8);
+            ctx.stroke();
+
+            ctx.fillStyle = `rgba(${rgb}, 0.12)`;
+            roundRectPath(side ? 1115 : 30, 150, 135, 175, 5);
+            ctx.fill();
+        }
+
+        ctx.fillStyle = 'rgba(9, 35, 55, 0.8)';
+        ctx.beginPath();
+        ctx.ellipse(640, 175, 710, 142.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (let row = 0; row < 5; row++) {
+            ctx.strokeStyle = `rgba(34, 100, 132, ${0.25 + row * 0.04})`;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(640, 155 + row * 14, (1470 - row * 50) / 2, (250 + row * 6) / 2, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            for (let x = 35; x < 1280; x += 35) {
+                const glow = (x * 37 + row * 19) % 7 === 0;
+                ctx.fillStyle = glow ? 'rgba(155, 198, 212, 0.55)' : 'rgba(40, 68, 84, 0.27)';
+                ctx.beginPath();
+                ctx.arc(x, 125 + row * 29, glow ? 3 : 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        ctx.fillStyle = '#061828';
+        ctx.fillRect(0, 330, 1280, 150);
+
+        ctx.strokeStyle = 'rgba(65, 97, 121, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 345);
+        ctx.lineTo(1280, 345);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(39, 134, 164, 0.22)';
+        ctx.lineWidth = 2;
+        for (let i = -6; i <= 6; i++) {
+            ctx.beginPath();
+            ctx.moveTo(640 + i * 60, 345);
+            ctx.lineTo(640 + i * 150, 480);
+            ctx.stroke();
+        }
+
+        ctx.strokeStyle = 'rgba(39, 134, 164, 0.28)';
+        ctx.lineWidth = 1;
+        for (let y = 365; y < 480; y += 28) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(1280, y);
+            ctx.stroke();
+        }
+
+        ctx.fillStyle = 'rgba(184, 255, 0, 0.08)';
+        ctx.beginPath();
+        ctx.ellipse(320, 410, 220, 40, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(49, 211, 208, 0.09)';
+        ctx.beginPath();
+        ctx.ellipse(960, 410, 220, 40, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(184, 255, 0, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(25, 355);
+        ctx.lineTo(180, 355);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(49, 211, 208, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(1100, 355);
+        ctx.lineTo(1255, 355);
+        ctx.stroke();
+
+        for (let i = 0; i < 5; i++) {
+            ctx.fillStyle = 'rgba(200, 238, 117, 0.12)';
+            ctx.beginPath();
+            ctx.arc(65 + i * 35, 285 + i * 10, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(115, 242, 255, 0.12)';
+            ctx.beginPath();
+            ctx.arc(1215 - i * 35, 285 + i * 10, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        for (const side of ['left', 'right'] as const) {
+            const x = side === 'left' ? 97 : 1183;
+            ctx.fillStyle = side === 'left' ? 'rgba(184, 255, 0, 0.11)' : 'rgba(49, 211, 208, 0.11)';
+            ctx.beginPath();
+            ctx.arc(x, 237, 51, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        tex.refresh();
+        this.stadiumTextureKey = key;
+        this.stadiumImage = this.scene.add.image(640, 240, key).setDepth(0);
+        return true;
+    }
     receive(feed: Feed, reconcile = false): void {
         if (this.disposed || this.captureFrozen) return;
         if (!this.feed || this.feed.matchId !== feed.matchId) { this.history=[]; this.market.clear(); this.clock.clear(); this.territory.reset(); this.active=undefined; this.combatElapsed=0; this.state.reset(); this.autoplayInitialized=false; this.catchUpReplay=false; this.terminal=false; this.lastClosedRoundId=undefined; this.closeDisplayUntil=0; this.resetRoundFreeze(); this.resetFinale(); this.clearDialogue(); this.resetCharacterBehavior(feed.matchId); }
         this.feed = feed; this.pendingReconcile ||= reconcile;
-        this.moneyFlow?.setLiveMatch(feed.matchId, feed.leftSymbol, feed.rightSymbol, this.mode === 'live' && !feed.finished);
+        if (!this.options.videoCapture && !this.options.socialCapture) {
+            this.moneyFlow?.setLiveMatch(feed.matchId, feed.leftSymbol, feed.rightSymbol, this.mode === 'live' && !feed.finished);
+        }
         if (feed.serverTime != null && Number.isFinite(feed.serverTime)) { this.serverAnchorMs=feed.serverTime; this.serverReceivedAt=performance.now(); }
         if (!this.scene) return;
         for (const side of ['left','right'] as const) {
@@ -499,7 +684,7 @@ export class GameEngine {
      * into a completed social match cannot wait for a later focus transition.
      */
     private ensureFrameLoop(): void {
-        if (!this.disposed && !this.paused && !document.hidden) this.game.loop.wake();
+        if (!this.disposed && !this.paused && !document.hidden && !this.captureStepped) this.game.loop.wake();
     }
     // Social capture mounts one poster frame directly: the persisted history is
     // applied without cinematics and the fighters hold their final pose, so the
@@ -631,6 +816,7 @@ export class GameEngine {
     }
     private restart(): void {
         this.captureClock.reset();
+        this.captureStepped = false;
         this.clearDialogue();
         delete this.host.dataset.finished;
         this.resetRoundFreeze();
@@ -641,7 +827,9 @@ export class GameEngine {
         this.left?.resetPresentation(); this.right?.resetPresentation();
         this.left?.root.setPosition(330,this.shell?185:260); this.right?.root.setPosition(950,this.shell?185:260);
         this.resetCharacterBehavior(this.feed?.matchId ?? 0);
-        this.started=true; this.paused=false; this.hud.get('result')?.setText(''); this.drawTerritory(); this.audio.loop('arena');
+        this.started=true; this.paused=false; this.hud.get('result')?.setText('');
+        if (this.options.videoCapture) this.hud.get('status')?.setText('');
+        this.drawTerritory(); this.audio.loop('arena');
         if(this.mode==='live') this.reconcile();
         if(this.mode==='demo') this.history=[];
         this.updateClocks();
@@ -785,24 +973,37 @@ export class GameEngine {
     }
     captureMetadata(): object {
         const total=this.replaySourceRounds().length;
+        const durationSeconds=this.matchLimit()/1000;
+        const roundWindowSeconds=100,finaleWindowSeconds=20;
         return {version:2,matchId:this.feed?.matchId??null,isFinished:this.feed?.finished===true&&this.feed.status==='finished',
-            historyPoints:total,historicalDurationSeconds:this.matchLimit()/1000,durationSeconds:this.matchLimit()/1000,historySpanSeconds:this.matchLimit()/1000,
-            supportsSegmentedCapture:true,plannedVideoDurationSeconds:120,
-            roundWindowSeconds:100,finaleWindowSeconds:20,officialScore:this.feed?.finished?{left:this.feed.scoreLeft??0,right:this.feed.scoreRight??0}:null,
+            historyPoints:total,historicalDurationSeconds:durationSeconds,durationSeconds,historySpanSeconds:durationSeconds,
+            supportsSegmentedCapture:true,plannedVideoDurationSeconds:roundWindowSeconds+finaleWindowSeconds,
+            roundWindowSeconds,finaleWindowSeconds,historicalSpeed:durationSeconds/roundWindowSeconds,
+            officialScore:this.feed?.finished?{left:this.feed.scoreLeft??0,right:this.feed.scoreRight??0}:null,
             leftSymbol:this.feed?.leftSymbol??null,rightSymbol:this.feed?.rightSymbol??null,status:this.feed?.status??null};
     }
     prepareVideoCaptureSegment(settings:VideoCaptureSegmentSettings): object {
         const start=Number(settings.videoStartSeconds),roundWindow=Number(settings.roundWindowSeconds??100),finaleWindow=Number(settings.finaleWindowSeconds??20);
         if(!Number.isFinite(start)||start<0||!Number.isFinite(roundWindow)||roundWindow<=0||!Number.isFinite(finaleWindow)||finaleWindow<2) throw new Error('invalid_segment_settings');
-        const totalRounds=this.replaySourceRounds().length;
-        const battleMs=Math.max(1,totalRounds)*this.state.durationMs;
-        this.captureTimeline={roundWindowMs:roundWindow*1000,finaleWindowMs:finaleWindow*1000,totalMs:(roundWindow+finaleWindow)*1000,
-            historicalMs:this.matchLimit(),animationScale:battleMs/(roundWindow*1000*.9),finaleScale:this.finaleSequence.durationMs/(finaleWindow*1000)};
-        this.replayHistory=this.history.map(r=>({...r,left:{...r.left},right:{...r.right}})); this.mode='replay'; this.restart();
-        this.captureVideoElapsed=0; this.captureFrames=0; this.captureMaxDelta=0; this.captureMaxRawDelta=0; this.captureSubsteps=0; this.capturePreparationSubsteps=0; this.captureStartedAt=0; this.capturePrepared=false; this.captureSegmentEndMs=this.captureTimeline.totalMs;
+        this.replayHistory=this.history.map(r=>({...r,left:{...r.left},right:{...r.right}}));
+        const totalRounds=this.replayHistory.length;
+        const roundWindowMs=roundWindow*1000,finaleWindowMs=finaleWindow*1000,totalMs=roundWindowMs+finaleWindowMs;
+        const historicalMs=this.matchLimit();
+        const historicalSpeed=historicalMs/roundWindowMs;
+        const origin=totalRounds>0?Math.min(this.feed?.matchStartTime??this.replayHistory[0].left.openTime,this.replayHistory[0].left.openTime):(this.feed?.matchStartTime??0);
+        const lastOpenOffset=totalRounds>0?Math.max(0,this.replayHistory[totalRounds-1].left.openTime-origin):0;
+        const remainingAfterLastStart=Math.max(1000,roundWindowMs-(lastOpenOffset/Math.max(1,historicalMs))*roundWindowMs)*.9;
+        const slotMs=Math.min(roundWindowMs*.9/Math.max(1,totalRounds),remainingAfterLastStart);
+        // Compress rounds into 0..roundWindow and the 5 active closing phases into 75% of finaleWindow
+        // so the final 25% (e.g., 115..120s) cleanly holds SOCIAL_FINAL_POSE.
+        this.captureTimeline={roundWindowMs,finaleWindowMs,totalMs,historicalMs,historicalSpeed,
+            animationScale:this.state.durationMs/Math.max(1,slotMs),finaleScale:this.finaleSequence.durationMs/(finaleWindowMs*.75)};
+        this.mode='replay'; this.restart(); this.setSpeed(historicalSpeed);
+        this.captureVideoElapsed=0; this.captureFrames=0; this.captureMaxDelta=0; this.captureMaxRawDelta=0; this.captureSubsteps=0; this.capturePreparationSubsteps=0; this.captureStartedAt=0; this.capturePrepared=false; this.captureStepped=false; this.captureSegmentEndMs=this.captureTimeline.totalMs;
         // Preparation owns the simulation explicitly. Keep the normal frame
         // loop frozen even when restart() previously enabled playback.
         this.started=true; this.paused=true; this.audio.pause(); this.host.dataset.paused='true';
+        this.game.loop.sleep();
         // Preparation advances a deterministic, non-render-delayed simulation in
         // bounded 100 ms ticks. It never sleeps for historical wall-clock time.
         const target=Math.min(start*1000,this.captureTimeline.totalMs); const step=100; const preparationStartedAt=performance.now();
@@ -847,6 +1048,13 @@ export class GameEngine {
             capturePreparing:this.capturePreparing,captureSegmentEndMs:this.captureSegmentEndMs};
         throw new Error(`segment_preparation_no_progress:${JSON.stringify(diagnostic)}`);
     }
+    private renderCaptureFrame(animDeltaMs: number): void {
+        if (this.disposed) return;
+        const prevManual = this.captureManualStepping;
+        this.captureManualStepping = true;
+        try { this.game.step(this.time, Math.max(0, animDeltaMs)); }
+        finally { this.captureManualStepping = prevManual; }
+    }
     private renderPreparedVideoCaptureState(): void {
         for(const effect of this.effects) effect.image.destroy();
         this.effects=[]; this.tile?.destroy(); this.tile=undefined; this.dropTarget=undefined; this.lineFlash?.clear();
@@ -856,16 +1064,71 @@ export class GameEngine {
             this.left?.setCandle(this.active.left,range,true); this.right?.setCandle(this.active.right,range,true);
             this.left?.setPose(this.state.phase,this.active.winner==='left',this.active.winner==='draw');
             this.right?.setPose(this.state.phase,this.active.winner==='right',this.active.winner==='draw');
+        } else if (this.replayHistory.length > 0) {
+            const refIndex = Math.max(0, Math.min(this.replayHistory.length - 1, this.completedRounds > 0 ? this.completedRounds - 1 : 0));
+            const refRound = this.replayHistory[refIndex];
+            const range = sharedRange([refRound.left, refRound.right]);
+            this.left?.setCandle(refRound.left, range, true);
+            this.right?.setCandle(refRound.right, range, true);
         }
-        if(this.finaleSequence.running) this.enterFinale(this.finaleSequence.phase);
         this.capturePreparing=true;
-        try { this.simulate(0,true); }
+        try {
+            if(this.finaleSequence.running) this.enterFinale(this.finaleSequence.phase);
+            if(this.terminal) {
+                this.currentLine = this.finale ? (this.finaleElapsed < 3000 ? this.finale[0] : this.finaleElapsed < 6500 ? this.finale[1] : undefined) : undefined;
+                this.positionBubble();
+            }
+            this.simulate(0,true);
+        }
         finally { this.capturePreparing=false; }
         this.updateClocks(); this.updateDashboard(true);
+        this.renderCaptureFrame(0);
+    }
+    stepVideoCaptureTo(videoSeconds: number): ReturnType<GameEngine['captureState']> {
+        if (this.disposed || !this.capturePrepared || !this.captureTimeline) throw new Error('capture_not_ready');
+        const requested = Number(videoSeconds);
+        if (!Number.isFinite(requested) || requested < 0) throw new Error('invalid_capture_step');
+        const limit = this.captureSegmentEndMs || this.captureTimeline.totalMs;
+        const target = Math.min(limit, requested * 1000);
+        if (this.captureStartedAt === 0) this.captureStartedAt = performance.now();
+        this.captureStepped = true;
+        this.game.loop.sleep();
+        this.captureClock.prepare(target, limit);
+        this.started = true;
+        this.paused = false;
+        this.host.dataset.paused = 'false';
+        const previousTime = this.time;
+        const prevManual = this.captureManualStepping;
+        this.captureManualStepping = true;
+        try {
+            let remaining = Math.max(0, target - this.captureVideoElapsed);
+            let iterations = 0;
+            if (remaining <= 0.001) {
+                this.renderCaptureFrame(0);
+            } else {
+                while (remaining > 0.001) {
+                    if (++iterations > 2400) throw new Error('capture_step_iteration_limit');
+                    const step = Math.min(remaining, 50);
+                    this.simulate(step, true);
+                    remaining = Math.max(0, target - this.captureVideoElapsed);
+                    this.captureSubsteps++;
+                }
+                const animDelta = Math.max(0, this.time - previousTime);
+                this.renderCaptureFrame(animDelta);
+            }
+            this.captureFrames++;
+            this.updateDashboard(true);
+        } finally {
+            this.captureManualStepping = prevManual;
+        }
+        return this.captureState();
     }
     startPreparedVideoCapture(settings:VideoCaptureSegmentSettings): void {
         if(!this.capturePrepared) this.prepareVideoCaptureSegment(settings);
-        this.paused=false; this.started=true; this.captureStartedAt=performance.now(); this.captureClock.start(); this.audio.pause(); this.host.dataset.paused='false';
+        this.captureStepped=false;
+        this.paused=false; this.started=true; this.captureStartedAt=performance.now();
+        this.game.loop.wake();
+        this.captureClock.start(); this.audio.pause(); this.host.dataset.paused='false';
     }
     capturePerfMetrics(): object {
         const realMs=this.captureStartedAt>0?Math.max(0,performance.now()-this.captureStartedAt):0;
@@ -911,8 +1174,12 @@ export class GameEngine {
     }
     private simulate(dt:number, renderPresentation:boolean): void {
         if(this.disposed) return;
-        if(!this.capturePreparing && (this.paused || this.backgrounded)) return;
-        if(this.options.videoCapture&&this.captureTimeline){this.captureVideoElapsed=Math.min(this.captureSegmentEndMs||this.captureTimeline.totalMs,this.captureVideoElapsed+dt);this.captureMaxDelta=Math.max(this.captureMaxDelta,dt);}
+        if(!this.capturePreparing && !this.captureManualStepping && (this.paused || this.backgrounded)) return;
+        if(this.options.videoCapture&&this.captureTimeline){
+            const elapsedCap=this.capturePreparing?this.captureTimeline.totalMs:(this.captureSegmentEndMs||this.captureTimeline.totalMs);
+            this.captureVideoElapsed=Math.min(elapsedCap,this.captureVideoElapsed+dt);
+            this.captureMaxDelta=Math.max(this.captureMaxDelta,dt);
+        }
         const captureScale=this.options.videoCapture&&this.captureTimeline?(this.terminal||this.finaleSequence.running?this.captureTimeline.finaleScale:this.captureTimeline.animationScale):null;
         const battleDt=dt*(captureScale??(this.mode==='replay'?this.speed:1));
         this.time+=battleDt;
@@ -932,13 +1199,14 @@ export class GameEngine {
             if(this.mode==='replay' && this.clock.count===0 && this.replayIndex<this.replayHistory.length) {
                 const candidate=this.replayHistory[this.replayIndex];
                 const start=this.feed?.matchStartTime ?? this.replayHistory[0].left.openTime;
+                const origin=this.options.videoCapture?Math.min(start,this.replayHistory[0].left.openTime):start;
                 // Finished capture already owns confirmed rounds. Schedule each
                 // confrontation at its historical window start so all eighteen
                 // fit inside the 100 s battle window and leave the full 20 s
                 // closing-cinematic window. Normal replay still waits for close.
                 const availableAt=candidate.left.closeTime-(this.options.videoCapture?PERIOD:0);
-                if(this.catchUpReplay || availableAt<=start+this.replayElapsed) {
-                    if(this.catchUpReplay) this.replayElapsed=Math.max(this.replayElapsed,candidate.left.closeTime-start);
+                if(this.catchUpReplay || availableAt<=origin+this.replayElapsed) {
+                    if(this.catchUpReplay) this.replayElapsed=Math.max(this.replayElapsed,candidate.left.closeTime-origin);
                     this.clock.enqueue(candidate); this.replayIndex++;
                 }
             }
@@ -955,7 +1223,10 @@ export class GameEngine {
         }
         if (this.finaleStatus === 'none' && this.active && this.mode === 'live' && roundSupersededAt(this.active, this.liveNow()))
             this.settleLateRound(this.active);
-        if(this.finaleStatus === 'none' && this.active) this.state.advance(battleDt,p=>this.enter(p));
+        if(this.finaleStatus === 'none' && this.active) {
+            this.state.advance(battleDt,p=>this.enter(p));
+            if(this.active) this.combatElapsed += battleDt;
+        }
         const p=this.state.progress;
         // Closing cinematic runs after the last round and never touches score.
         if(this.finaleSequence.running) this.finaleSequence.advance(battleDt,phase=>this.enterFinale(phase));
@@ -963,7 +1234,6 @@ export class GameEngine {
         // intermediate frames are never recorded. Paint only the final target
         // frame instead of issuing thousands of discarded Phaser/DOM updates.
         if(renderPresentation && this.active) {
-            this.combatElapsed += battleDt;
             const frame = combatFrame(this.active.left, this.active.right, this.active.leftStrength, this.active.rightStrength,
                 this.combatElapsed, this.state.durationMs, this.active.left.openTime, this.active.winner);
             const center = 640 + frame.centerOffset;
@@ -998,6 +1268,8 @@ export class GameEngine {
                 e.image.setAlpha(Math.max(0,1-e.age/650));
                 if(e.age>=650){e.image.destroy();this.effects.splice(i,1);}
             }
+        } else if (this.terminal && this.finale && this.finaleStatus === 'none') {
+            this.finaleElapsed += battleDt;
         }
         if(renderPresentation)this.updateClocks();
         if(this.mode==='replay' && this.catchUpReplay && !this.active && this.clock.count===0 && this.replayIndex>=this.replayHistory.length) {
@@ -1016,7 +1288,7 @@ export class GameEngine {
         this.maybeFreezeForCapture();
     }
     private updateMoneyFlow(delta: number): void {
-        if (!this.moneyFlow || !this.feed) return;
+        if (!this.moneyFlow || !this.feed || this.options.videoCapture) return;
         if (this.isRoundFreezeActive()) {
             // Keep the frozen round's counters and particles visible. The
             // controller will consume current-window batches during resume,
@@ -1332,13 +1604,20 @@ export class GameEngine {
         if (decisive) {
             (winningSide === 'left' ? this.left : this.right)?.setFinalState('winner');
             (losingSide === 'left' ? this.left : this.right)?.setFinalState('loser');
-            this.burst(winningSide === 'left' ? 360 : 920, 385, winningSide, this.finaleIntensity);
-            this.burst(winningSide === 'left' ? 390 : 890, 300, winningSide, this.finaleIntensity);
-            this.audio.play('big_win');
+            if (!this.capturePreparing) {
+                this.burst(winningSide === 'left' ? 360 : 920, 385, winningSide, this.finaleIntensity);
+                this.burst(winningSide === 'left' ? 390 : 890, 300, winningSide, this.finaleIntensity);
+                this.audio.play('big_win');
+            }
         } else {
             this.left?.setFinalState('draw'); this.right?.setFinalState('draw');
         }
-        this.hud.get('status')?.setText(this.text('matchFinished','MATCH FINISHED')+(incomplete?'':' — '+winner+(left===right?'':' '+this.text('wins','WINS'))));
+        const championBanner = left === right
+            ? `${this.text('matchFinished', 'MATCH FINISHED')} — ${this.text('draw', 'DRAW')} · ${left} × ${right}`
+            : `${this.text('matchFinished', 'MATCH FINISHED')} — ${this.text('champion', 'CHAMPION')}: ${winner} · ${left} × ${right}`;
+        this.hud.get('status')?.setText(this.options.videoCapture
+            ? (incomplete ? this.text('incomplete', 'INCOMPLETE RESULT') : championBanner)
+            : (this.text('matchFinished','MATCH FINISHED')+(incomplete?'':' — '+winner+(left===right?'':' '+this.text('wins','WINS')))));
         this.hud.get('result')?.setText(incomplete?this.text('incomplete','INCOMPLETE RESULT'):`${this.text('finalScore','FINAL SCORE')}: ${left} × ${right}`);
         this.hud.get('nextBattle')?.setText('');
         this.clearDialogue();
@@ -1356,7 +1635,7 @@ export class GameEngine {
                 winner: left === right ? 'draw' : left > right ? 'left' : 'right'
             });
             this.currentLine = this.finale[0];
-            this.positionBubble();
+            if (!this.capturePreparing) this.positionBubble();
         }
         this.beginFinale(decisive ? (winningSide === 'left' ? 'winner' : 'loser') : 'draw',
             decisive ? (losingSide === 'left' ? 'winner' : 'loser') : 'draw');
@@ -1381,6 +1660,7 @@ export class GameEngine {
         this.left?.applyFinalePose(resolveFinalePose(phase, this.finaleRoles.left, this.left.finishersAvailable));
         this.right?.applyFinalePose(resolveFinalePose(phase, this.finaleRoles.right, this.right.finishersAvailable));
         this.applyFinaleOverlays(phase);
+        if (this.capturePreparing) return;
         const loserSide: Side | null = this.finaleRoles.left === 'loser' ? 'left' : this.finaleRoles.right === 'loser' ? 'right' : null;
         const winnerSide: Side | null = this.finaleRoles.left === 'winner' ? 'left' : this.finaleRoles.right === 'winner' ? 'right' : null;
         if (phase === 'FINISHER_ATTACK' && !this.reduced)
@@ -1879,30 +2159,38 @@ export class GameEngine {
         this.drawTerritory();
         this.updateDashboard(true);
     }
+    private dashboardNode(key: string): HTMLElement | null {
+        if (this.dashboardNodes.has(key)) return this.dashboardNodes.get(key) ?? null;
+        const el = this.controls.querySelector<HTMLElement>(`[data-cb="${key}"]`);
+        this.dashboardNodes.set(key, el);
+        return el;
+    }
     private updateDashboard(force = false): void {
         if(!this.dashboard || !this.scene) return;
         const timeline=this.mode==='live'?this.liveNow():this.mode==='replay'?this.replayElapsed:this.demoElapsed;
         const second=Math.floor(timeline/1000);
         if(!force && second===this.lastDashboardSecond) return;
         this.lastDashboardSecond=second;
-        const node=(key:string):HTMLElement|null=>this.controls.querySelector<HTMLElement>(`[data-cb="${key}"]`);
+        const node=(key:string):HTMLElement|null=>this.dashboardNode(key);
         const put=(key:string,value:string):void=>{const el=node(key);if(el && el.textContent!==value)el.textContent=value;};
         const start=this.feed?.matchStartTime;
         const elapsed=this.mode==='demo'?Math.min(MATCH_DURATION,this.demoIndex*PERIOD+this.demoElapsed/(this.state.durationMs+500)*PERIOD)
             :start==null?0:this.mode==='replay'?this.replayElapsed:this.feed?.finished?this.matchLimit():Math.max(0,this.liveNow()-start);
         const matchTime=`${clockParts(Math.min(this.matchLimit(),elapsed))} / ${clockParts(this.matchLimit())}`;
-        const remaining=this.candleRemaining();
-        const closeFrame = this.mode === 'live' && performance.now() <= this.closeDisplayUntil;
-        const countdown=this.terminal?'--:--':closeFrame?'00:00':remaining==null?'--:--':clockParts(Math.ceil(remaining/1000)*1000);
-        put('countdown',countdown);
-        put('countdownCaption',this.terminal?this.text('finished'):this.text('candleClose'));
-        put('countdownNote',this.terminal?this.text('matchFinished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.active?this.text('fight'):this.text('forming'));
-        const progress=node('progress');
-        const fraction=this.isRoundFreezeActive()?1:remaining==null?0:Math.max(0,Math.min(1,1-remaining/PERIOD));
-        if(progress){progress.setAttribute('aria-valuenow',String(Math.round(fraction*100)));const fill=progress.querySelector<HTMLElement>('i');if(fill)fill.style.width=`${(fraction*100).toFixed(2)}%`;}
-        const countdownCard=this.dashboard.querySelector<HTMLElement>('.candle-battles__countdown');
-        countdownCard?.classList.toggle('is-soon',remaining!=null && remaining>0 && remaining<=30_000);
-        countdownCard?.classList.toggle('is-imminent',remaining!=null && remaining>0 && remaining<=10_000);
+        if (!this.options.videoCapture) {
+            const remaining=this.candleRemaining();
+            const closeFrame = this.mode === 'live' && performance.now() <= this.closeDisplayUntil;
+            const countdown=this.terminal?'--:--':closeFrame?'00:00':remaining==null?'--:--':clockParts(Math.ceil(remaining/1000)*1000);
+            put('countdown',countdown);
+            put('countdownCaption',this.terminal?this.text('finished'):this.text('candleClose'));
+            put('countdownNote',this.terminal?this.text('matchFinished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.active?this.text('fight'):this.text('forming'));
+            const progress=node('progress');
+            const fraction=this.isRoundFreezeActive()?1:remaining==null?0:Math.max(0,Math.min(1,1-remaining/PERIOD));
+            if(progress){progress.setAttribute('aria-valuenow',String(Math.round(fraction*100)));const fill=progress.querySelector<HTMLElement>('i');if(fill)fill.style.width=`${(fraction*100).toFixed(2)}%`;}
+            const countdownCard=this.dashboard.querySelector<HTMLElement>('.candle-battles__countdown');
+            countdownCard?.classList.toggle('is-soon',remaining!=null && remaining>0 && remaining<=30_000);
+            countdownCard?.classList.toggle('is-imminent',remaining!=null && remaining>0 && remaining<=10_000);
+        }
         put('matchTime',matchTime);put('infoMatchTime',matchTime);
         const expected=this.terminal && this.feed?.status==='finished'?this.completedRounds:this.feed?.expectedRounds??MATCH_ROUNDS;
         const current=this.terminal?this.completedRounds:Math.min(expected,this.completedRounds+1);
@@ -1910,10 +2198,16 @@ export class GameEngine {
         put('round',`${this.text('round')} ${roundText}`);put('infoRound',roundText);
         const score=this.territory.score;
         put('leftScore',String(score.left));put('rightScore',String(score.right));put('infoScore',`${score.left} : ${score.right}`);
-        put('mode',this.mode==='replay'?'REPLAY':this.mode==='demo'?'DEMO':'● LIVE');
-        put('infoStatus',this.terminal?this.text('finished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.mode==='replay'?'REPLAY':this.feed?.status==='live'?this.text('forming'):this.text('waiting'));
+        const modeEl = node('mode');
+        const modeLabel = this.options.videoCapture
+            ? (this.terminal ? this.text('matchFinished', 'MATCH FINISHED') : 'CANDLE BATTLE')
+            : (this.mode==='replay'?'REPLAY':this.mode==='demo'?'DEMO':'● LIVE');
+        put('mode', modeLabel);
+        modeEl?.classList.toggle('is-finished', !!this.options.videoCapture && this.terminal);
+        put('infoStatus',this.terminal?this.text('finished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.options.videoCapture?(this.active?this.text('fight'):this.text('forming')):this.mode==='replay'?'REPLAY':this.feed?.status==='live'?this.text('forming'):this.text('waiting'));
         put('candleState',this.terminal?this.text('finished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.active?this.text('fight'):this.feed?.status==='waiting-confirmation'?this.text('awaitingClose'):this.text('forming'));
         put('battleStatus',this.hud.get('status')?.text??'');
+        node('battleStatus')?.classList.toggle('is-finished', !!this.options.videoCapture && this.terminal);
         const recent=this.mode==='replay'?this.replayHistory.slice(0,this.completedRounds):this.history.slice(0,this.completedRounds);
         const candleFor=(side:Side):Candle|undefined=>this.finaleRound?.[side]??this.presentationMarket?.[side]??this.active?.[side]??(this.mode==='replay'?recent[recent.length-1]?.[side]:this.market.get(side));
         for(const side of ['left','right'] as const){
@@ -1922,54 +2216,65 @@ export class GameEngine {
             const c=candleFor(side);
             const pct=c?(c.close/c.open-1)*100:null;
             const change=pct==null?'—':`${pct>=0?'+':''}${pct.toFixed(2)}%`;
-            put(side+'Symbol',shown);put(side+'Asset',shown);
-            put(side+'Price',c?`$ ${c.close.toLocaleString(this.options.culture,{maximumSignificantDigits:8})}`:'—');
-            put(side+'Change',change);put(side+'Delta',change);
+            put(side+'Symbol',shown);
+            put(side === 'left' ? 'territoryLeftSymbol' : 'territoryRightSymbol', shown);
             const strength=this.active?(side==='left'?this.active.leftStrength:this.active.rightStrength):c?.strength;
-            put(side+'Strength',strength==null?'—':strength.toFixed(1));
             put(side+'ArenaStrength',strength==null?'—':strength.toFixed(1));
             const forceFill=node(side+'ForceFill');if(forceFill)forceFill.style.width=`${Math.max(0,Math.min(100,strength??0)).toFixed(1)}%`;
-            put(side+'Volume',c?.volume==null?'—':new Intl.NumberFormat(this.options.culture,{notation:'compact',maximumFractionDigits:1}).format(c.volume));
-            for(const key of [side+'Change',side+'Delta']){const el=node(key);el?.classList.toggle('is-up',pct!=null&&pct>0);el?.classList.toggle('is-down',pct!=null&&pct<0);}
-            const logo=node(side+'Logo') as HTMLImageElement|null;
-            if(logo && logo.dataset.symbol!==symbol){
-                const fallback=node(side+'LogoFallback');
-                logo.dataset.symbol=symbol;
-                if(fallback)fallback.textContent=shown.slice(0,3);
-                logo.onload=()=>{logo.hidden=false;if(fallback)fallback.hidden=true;};
-                logo.onerror=()=>{logo.hidden=true;if(fallback)fallback.hidden=false;};
-                logo.src=this.localLogoUrl(symbol);
+            if (!this.options.videoCapture) {
+                put(side+'Asset',shown);
+                put(side+'Price',c?`$ ${c.close.toLocaleString(this.options.culture,{maximumSignificantDigits:8})}`:'—');
+                put(side+'Change',change);put(side+'Delta',change);
+                put(side+'Strength',strength==null?'—':strength.toFixed(1));
+                put(side+'Volume',c?.volume==null?'—':new Intl.NumberFormat(this.options.culture,{notation:'compact',maximumFractionDigits:1}).format(c.volume));
+                for(const key of [side+'Change',side+'Delta']){const el=node(key);el?.classList.toggle('is-up',pct!=null&&pct>0);el?.classList.toggle('is-down',pct!=null&&pct<0);}
+                const logo=node(side+'Logo') as HTMLImageElement|null;
+                if(logo && logo.dataset.symbol!==symbol){
+                    const fallback=node(side+'LogoFallback');
+                    logo.dataset.symbol=symbol;
+                    if(fallback)fallback.textContent=shown.slice(0,3);
+                    logo.onload=()=>{logo.hidden=false;if(fallback)fallback.hidden=true;};
+                    logo.onerror=()=>{logo.hidden=true;if(fallback)fallback.hidden=false;};
+                    logo.src=this.localLogoUrl(symbol);
+                }
             }
         }
-        const list=node('history');
-        if(list){
-            list.replaceChildren();
-            const entries=this.showAllHistory?recent:recent.slice(-5);
-            for(const r of [...entries].reverse()){
-                const row=document.createElement('div');
-                const number=this.history.findIndex(x=>x.id===r.id)+1;
-                const round=document.createElement('span');round.textContent=`${this.text('round')} ${number}`;
-                const winner=document.createElement('strong');winner.textContent=r.winner==='draw'?this.text('draw'):`${displaySymbol(r[r.winner].symbol)} +1`;
-                const time=document.createElement('time');time.textContent=start==null?new Date(r.left.closeTime).toLocaleTimeString(this.options.culture,{hour:'2-digit',minute:'2-digit'}):clockParts(r.left.closeTime-start);
-                row.append(round);
-                if(r.winner!=='draw'){
-                    const symbol=r[r.winner].symbol;
-                    const logo=document.createElement('img');logo.alt='';logo.src=this.localLogoUrl(symbol);
-                    logo.onerror=()=>{const fallback=document.createElement('span');fallback.className='candle-battles__history-fallback';fallback.textContent=displaySymbol(symbol).slice(0,2);logo.replaceWith(fallback);};
-                    row.append(logo);
+        if (!this.options.videoCapture) {
+            const list=node('history');
+            if(list){
+                list.replaceChildren();
+                const entries=this.showAllHistory?recent:recent.slice(-5);
+                for(const r of [...entries].reverse()){
+                    const row=document.createElement('div');
+                    const number=this.history.findIndex(x=>x.id===r.id)+1;
+                    const round=document.createElement('span');round.textContent=`${this.text('round')} ${number}`;
+                    const winner=document.createElement('strong');winner.textContent=r.winner==='draw'?this.text('draw'):`${displaySymbol(r[r.winner].symbol)} +1`;
+                    const time=document.createElement('time');time.textContent=start==null?new Date(r.left.closeTime).toLocaleTimeString(this.options.culture,{hour:'2-digit',minute:'2-digit'}):clockParts(r.left.closeTime-start);
+                    row.append(round);
+                    if(r.winner!=='draw'){
+                        const symbol=r[r.winner].symbol;
+                        const logo=document.createElement('img');logo.alt='';logo.src=this.localLogoUrl(symbol);
+                        logo.onerror=()=>{const fallback=document.createElement('span');fallback.className='candle-battles__history-fallback';fallback.textContent=displaySymbol(symbol).slice(0,2);logo.replaceWith(fallback);};
+                        row.append(logo);
+                    }
+                    row.append(winner,time);list.append(row);
                 }
-                row.append(winner,time);list.append(row);
             }
         }
         const grid=node('territory');
         if(grid){
-            grid.replaceChildren();
+            if (grid.children.length !== expected) {
+                const fragment = document.createDocumentFragment();
+                for (let i = 0; i < expected; i++) fragment.append(document.createElement('i'));
+                grid.replaceChildren(fragment);
+            }
             for(let i=0;i<expected;i++){
-                const tile=document.createElement('i');
+                const tile=grid.children[i] as HTMLElement;
                 const winner=recent[i]?.winner;
-                if(winner==='left'||winner==='right')tile.className='is-'+winner;
-                tile.setAttribute('aria-label',winner?`${this.text('round')} ${i+1}: ${winner==='draw'?this.text('draw'):displaySymbol(recent[i][winner].symbol)}`:`${this.text('round')} ${i+1}`);
-                grid.append(tile);
+                const nextClass=winner==='left'||winner==='right'?'is-'+winner:'';
+                if(tile.className!==nextClass) tile.className=nextClass;
+                const nextLabel=winner?`${this.text('round')} ${i+1}: ${winner==='draw'?this.text('draw'):displaySymbol(recent[i][winner].symbol)}`:`${this.text('round')} ${i+1}`;
+                if(tile.getAttribute('aria-label')!==nextLabel) tile.setAttribute('aria-label',nextLabel);
             }
         }
         const decided=score.left+score.right;
@@ -1978,10 +2283,12 @@ export class GameEngine {
         put('territoryCount',`${this.completedRounds} / ${expected}`);
         put('territoryPercent',`${leftPercent.toFixed(1)}% / ${rightPercent.toFixed(1)}%`);
         const fill=node('domainFill');if(fill)fill.style.width=`${leftPercent.toFixed(1)}%`;
+        const domainBar = node('domainBar') ?? fill?.parentElement ?? null;
+        domainBar?.classList.toggle('is-empty', decided === 0);
         const final=node('finalPanel');
         if(final){
-            final.hidden=!this.terminal;
-            if(this.terminal){
+            final.hidden=!!this.options.videoCapture || !this.terminal;
+            if(!this.options.videoCapture && this.terminal){
                 const incomplete=this.feed?.status!=='finished';
                 const champion=score.left===score.right?this.text('draw'):displaySymbol(score.left>score.right?this.feed?.leftSymbol??'':this.feed?.rightSymbol??'');
                 put('champion',incomplete?this.text('incomplete'):`${this.text('champion')}: ${champion}`);
@@ -2054,7 +2361,7 @@ export class GameEngine {
         const width=bubble.offsetWidth,height=bubble.offsetHeight;
         const bubbleCenter=x+(line.side==='left'?-105:105)*canvasRect.width/1280;
         const left=Math.max(12,Math.min(this.host.clientWidth-width-12,bubbleCenter-width/2));
-        const hudBottom=this.shell?4:canvasRect.top-hostRect.top+canvasRect.height*235/800;
+        const hudBottom=this.options.videoCapture?50:this.shell?4:canvasRect.top-hostRect.top+canvasRect.height*235/800;
         const tailReach=line.kind==='thought'?25:line.kind==='shout'?0:15;
         const top=Math.max(hudBottom,Math.min(this.host.clientHeight-height-20,y-height-tailReach));
         bubble.style.left=left+'px'; bubble.style.top=top+'px';
@@ -2123,6 +2430,12 @@ export class GameEngine {
         this.controls.removeEventListener('click',this.controlClick);this.controls.removeEventListener('input',this.controlInput);
         this.observer.disconnect();window.removeEventListener('resize',this.viewportResize);document.removeEventListener('visibilitychange',this.visibility);
         this.motionQuery.removeEventListener('change',this.motionChange);this.audio.dispose();this.moneyFlow?.destroy();this.moneyFlow=undefined;
+        this.stadiumImage=undefined;
+        if (this.stadiumTextureKey && this.scene?.textures.exists(this.stadiumTextureKey)) {
+            this.scene.textures.remove(this.stadiumTextureKey);
+        }
+        this.stadiumTextureKey=undefined;
+        this.dashboardNodes.clear();
         const canvas = this.game.canvas;
         this.game.destroy(true);
         canvas?.remove();

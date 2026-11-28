@@ -195,4 +195,151 @@ public class ArenaPressureLifecycleTests
         simulation.Pending();
         Assert.Equal("pending", ArenaPressureLifecycle.State(match(), simulation.NowUtc));
     }
+
+    [Theory]
+    [InlineData("PAXG/USDT", "PAXG")]
+    [InlineData("ANTB/USDT", "ANTB")]
+    [InlineData("PAXG / USDT", "PAXG")]
+    [InlineData("ANTBUSDT", "ANTB")]
+    [InlineData("BTC", "BTC")]
+    [InlineData("", "--")]
+    [InlineData("   ", "--")]
+    [InlineData(null, "--")]
+    public void FormatDisplaySymbolNormalizesCompetitorBaseSymbol(string? raw, string expected)
+    {
+        Assert.Equal(expected, ArenaPressureLifecycle.FormatDisplaySymbol(raw));
+    }
+
+    [Fact]
+    public void FormatResultTextUsesDynamicCompetitorSymbolsAndPreservesDraws()
+    {
+        var webRoot = ResolveWebRoot();
+        using var enJson = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(webRoot, "i18n.en-US.json")));
+        var arenaPressure = enJson.RootElement.GetProperty("arenaPressure");
+        string TranslateEn(string key) => arenaPressure.GetProperty(key).GetString()!;
+
+        var match46156RightWin = new MatchDto
+        {
+            MatchId = 46156,
+            Status = "Completed",
+            TeamAId = 1,
+            TeamBId = 2,
+            TeamA = "PAXG/USDT",
+            TeamB = "ANTB/USDT",
+            WinnerTeamId = 2
+        };
+        Assert.Equal(
+            "ANTB WIN",
+            ArenaPressureLifecycle.FormatResultText(
+                ArenaPressureLifecycle.Result(match46156RightWin),
+                TranslateEn("winner"),
+                match46156RightWin.TeamA,
+                match46156RightWin.TeamB,
+                TranslateEn));
+
+        var match46156LeftWin = new MatchDto
+        {
+            MatchId = 46156,
+            Status = "Completed",
+            TeamAId = 1,
+            TeamBId = 2,
+            TeamA = "PAXG/USDT",
+            TeamB = "ANTB/USDT",
+            WinnerTeamId = 1
+        };
+        Assert.Equal(
+            "PAXG WIN",
+            ArenaPressureLifecycle.FormatResultText(
+                ArenaPressureLifecycle.Result(match46156LeftWin),
+                TranslateEn("winner"),
+                match46156LeftWin.TeamA,
+                match46156LeftWin.TeamB,
+                TranslateEn));
+
+        var drawMatch = new MatchDto
+        {
+            Status = "Completed",
+            TeamAId = 1,
+            TeamBId = 2,
+            TeamA = "BTCUSDT",
+            TeamB = "ETHUSDT",
+            WinnerTeamId = null,
+            ScoreA = 2,
+            ScoreB = 2
+        };
+        Assert.Equal(
+            "DRAW",
+            ArenaPressureLifecycle.FormatResultText(
+                ArenaPressureLifecycle.Result(drawMatch),
+                TranslateEn("winner"),
+                drawMatch.TeamA,
+                drawMatch.TeamB,
+                TranslateEn));
+
+        var pendingMatch = new MatchDto { Status = "Ongoing", TeamA = "SOL/USDT", TeamB = "XRP/USDT" };
+        Assert.Equal(
+            "RESULT PENDING",
+            ArenaPressureLifecycle.FormatResultText(
+                ArenaPressureLifecycle.Result(pendingMatch),
+                TranslateEn("winner"),
+                pendingMatch.TeamA,
+                pendingMatch.TeamB,
+                TranslateEn));
+
+        Assert.Equal(
+            "ANTB VENCE",
+            ArenaPressureLifecycle.FormatResultText(
+                "rightVictory",
+                "{symbol} VENCE",
+                "PAXG/USDT",
+                "ANTB/USDT",
+                _ => "ENCERRADA"));
+
+        Assert.Equal(
+            "FINISHED",
+            ArenaPressureLifecycle.FormatResultText(
+                "rightVictory",
+                "{symbol} WIN",
+                "PAXG/USDT",
+                null,
+                TranslateEn));
+    }
+
+    [Fact]
+    public void AllNineCulturesDefineDynamicWinnerTemplateWithoutLegacyOilOrLemonLabels()
+    {
+        var webRoot = ResolveWebRoot();
+        var files = new[]
+        {
+            "i18n.en-US.json", "i18n.pt-BR.json", "i18n.zh-CN.json",
+            "i18n.es-ES.json", "i18n.fr-FR.json", "i18n.de-DE.json",
+            "i18n.it-IT.json", "i18n.ja-JP.json", "i18n.hi-IN.json"
+        };
+
+        foreach (var file in files)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(webRoot, file)));
+            var block = doc.RootElement.GetProperty("arenaPressure");
+            Assert.False(block.TryGetProperty("leftVictory", out _), $"{file} still contains leftVictory");
+            Assert.False(block.TryGetProperty("rightVictory", out _), $"{file} still contains rightVictory");
+            var winner = block.GetProperty("winner").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(winner), $"{file} has empty winner template");
+            Assert.Contains("{symbol}", winner, StringComparison.Ordinal);
+        }
+    }
+
+    private static string ResolveWebRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "CriptoVersus");
+            if (File.Exists(Path.Combine(candidate, "i18n.en-US.json")))
+                return candidate;
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate CriptoVersus web root.");
+    }
 }

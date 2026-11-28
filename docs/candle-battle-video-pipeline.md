@@ -9,15 +9,30 @@ in-memory presentation buffer, not an auditable match history.
 
 `/{culture}/tv/candle-battle/{matchId}/match?mode=videoCapture` is guarded by the
 same fail-closed capture middleware and `X-Arena-Capture-Key` used by Arena Pressure.
-It exposes `window.__candleBattleCapture` only in video mode. `getState()` reports
-state, match ID, finished flag, source duration, persisted history count, output
-elapsed time, render progress, error and verified final score. `start()`, `pause()`
-and round-boundary `seek()` drive the existing Candle Battle replay engine.
+In `videoCapture` mode, `CandleBattleVideoCapture.razor` and `CandleBattlesHost.razor`
+apply the dedicated 1280×720 cinematic layout (`wwwroot/css/candle-battles-video-capture.css`):
+compact top header (match clock, scoreboard, round, phase badge), full 1280×480
+`Phaser.CANVAS` arena (cached stadium texture, full uncropped fighters, non-blocking
+champion banner), and permanent bottom Territory Control bar. Replay navigation,
+top asset cards, the white blocking result modal, and live-only Money Flow panels
+are excluded in capture mode while interactive replay remains unchanged.
+
+It exposes `window.__candleBattleCapture` (`version: 2`) only in video mode.
+`candle-battle-planner.mjs` splits the 120-second output into:
+
+- **0–100 s**: accelerated historical match reconstruction (`54×` for 90-minute matches).
+- **100–120 s**: closing cinematic (`MATCH_FINISHED`, charge, attack, KO, victory celebration, and `SOCIAL_FINAL_POSE` held across 115–120 s).
+
+`prepareSegment()` reconstructs state deterministically, `stepTo()` advances
+and paints exact frames without wall-clock dependence (captured as `CBFR` JPEG
+bundles via CDP `Page.captureScreenshot` with automatic fallback to `/screencast`),
+and the report records both output `30/1` FPS and measured unique `realCaptureFps`.
 
 ## VPS installation (inactive first)
 
 1. Back up the current stack scripts and n8n workflow export.
-2. Copy `tools/candle-battles/capture-full-candle-battle.mjs`, the unchanged shared
+2. Copy `tools/candle-battles/capture-full-candle-battle.mjs`,
+   `tools/candle-battles/candle-battle-planner.mjs`, the unchanged shared
    `tools/arena-pressure/capture-media.mjs` as `capture-media.mjs`,
    `browserless-video-function.mjs`, `candle-battle-publish.sh`, and
    `publication-utils.mjs` into `/home/admin/stacks/binance-square/candle-battle-tools/`.

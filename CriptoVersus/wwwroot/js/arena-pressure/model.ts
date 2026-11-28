@@ -146,7 +146,7 @@ export const DEFAULT_LABELS: Record<string, string> = {
     balanced: 'BALANCED',
     live: 'LIVE',
     finished: 'FINISHED',
-    winner: '{symbol} WINS',
+    winner: '{symbol} WIN',
     draw: 'DRAW',
     resultPending: 'RESULT PENDING',
     cancelled: 'CANCELLED',
@@ -228,19 +228,68 @@ export function determineCandleState(
 }
 
 /**
- * Formats token symbol cleanly (strips trailing USDT if requested).
+ * Formats token symbol cleanly (extracts base symbol before '/' or strips trailing USDT).
  */
 export function formatDisplaySymbol(symbol?: string | null): string {
     if (!symbol) return '--';
     const trimmed = symbol.trim().toUpperCase();
-    return trimmed.replace(/\/USDT$/i, '').replace(/USDT$/i, '');
+    if (!trimmed) return '--';
+    const base = trimmed.includes('/')
+        ? trimmed.slice(0, trimmed.indexOf('/')).trim()
+        : trimmed.replace(/USDT$/i, '').trim();
+    return base || '--';
 }
 
 /** Formats the official winner without coupling the HUD to placeholder teams. */
-export function formatWinnerLabel(template: string | undefined, symbol: string): string {
+export function formatWinnerLabel(
+    template: string | undefined,
+    symbol: string | null | undefined,
+    finishedFallback: string = DEFAULT_LABELS.finished
+): string {
     const winner = formatDisplaySymbol(symbol);
-    const pattern = template?.includes('{symbol}') ? template : '{symbol} WINS';
+    if (!winner || winner === '--') {
+        return finishedFallback || DEFAULT_LABELS.finished;
+    }
+    const pattern = template?.includes('{symbol}') ? template : DEFAULT_LABELS.winner;
     return pattern.split('{symbol}').join(winner);
+}
+
+export interface ArenaPressureHudStatus {
+    text: string;
+    color: string;
+}
+
+/** Resolves the center HUD plaque status text and color without altering visual rules. */
+export function resolveHudStatus(
+    dominance: DominanceKind,
+    leftSymbol: string | null | undefined,
+    rightSymbol: string | null | undefined,
+    isFinished: boolean,
+    officialResult: ArenaPressureResult,
+    labels: Record<string, string> = DEFAULT_LABELS
+): ArenaPressureHudStatus {
+    if (isFinished) {
+        const finishedFallback = labels.finished || DEFAULT_LABELS.finished;
+        const text = officialResult === 'left'
+            ? formatWinnerLabel(labels.winner, leftSymbol, finishedFallback)
+            : officialResult === 'right'
+                ? formatWinnerLabel(labels.winner, rightSymbol, finishedFallback)
+                : officialResult === 'draw' ? (labels.draw || DEFAULT_LABELS.draw)
+                : officialResult === 'pending' ? (labels.resultPending || DEFAULT_LABELS.resultPending)
+                : officialResult === 'cancelled' ? (labels.cancelled || DEFAULT_LABELS.cancelled)
+                : finishedFallback;
+        const color = officialResult === 'left' ? ARENA_COLORS.leftHex
+            : officialResult === 'right' ? ARENA_COLORS.rightHex : '#ffffff';
+        return { text, color };
+    }
+
+    if (dominance === 'left') {
+        return { text: labels.leftDominance || DEFAULT_LABELS.leftDominance, color: ARENA_COLORS.leftHex };
+    }
+    if (dominance === 'right') {
+        return { text: labels.rightDominance || DEFAULT_LABELS.rightDominance, color: ARENA_COLORS.rightHex };
+    }
+    return { text: labels.balanced || DEFAULT_LABELS.balanced, color: '#ffffff' };
 }
 
 /**

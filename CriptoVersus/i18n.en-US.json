@@ -3111,7 +3111,7 @@
     "startsAt": "STARTS AT",
     "processing": "PROCESSING RESULT",
     "cancelled": "CANCELLED",
-    "winner": "{symbol} WINS",
+    "winner": "{symbol} WIN",
     "draw": "DRAW",
     "resultPending": "RESULT PENDING",
     "endedAt": "ENDED AT",

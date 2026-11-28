@@ -13,6 +13,7 @@ import {
     CAPTURE_MAX_SPEED,
     clampPercent,
     formatWinnerLabel,
+    resolveHudStatus,
     shouldRevealResult
 } from '../../dist/arena-pressure/model.js';
 
@@ -65,18 +66,85 @@ test('determineCandleState assigns appropriate pull and resistance states', () =
     assert.equal(determineCandleState(50, false, true, false), 'idle');
 });
 
-test('formatDisplaySymbol formats and strips USDT suffix', () => {
+test('formatDisplaySymbol formats and strips USDT or quote suffix', () => {
     assert.equal(formatDisplaySymbol('LSK/USDT'), 'LSK');
+    assert.equal(formatDisplaySymbol('PAXG/USDT'), 'PAXG');
+    assert.equal(formatDisplaySymbol('ANTB/USDT'), 'ANTB');
+    assert.equal(formatDisplaySymbol('PAXG / USDT'), 'PAXG');
+    assert.equal(formatDisplaySymbol('ANTBUSDT'), 'ANTB');
     assert.equal(formatDisplaySymbol('BMTUSDT'), 'BMT');
     assert.equal(formatDisplaySymbol('SOL'), 'SOL');
+    assert.equal(formatDisplaySymbol('   '), '--');
+    assert.equal(formatDisplaySymbol('--'), '--');
     assert.equal(formatDisplaySymbol(''), '--');
     assert.equal(formatDisplaySymbol(null), '--');
 });
 
 test('winner label uses the actual official-side symbol', () => {
-    assert.equal(formatWinnerLabel('{symbol} WINS', 'LISTAUSDT'), 'LISTA WINS');
+    assert.equal(formatWinnerLabel('{symbol} WIN', 'ANTB/USDT'), 'ANTB WIN');
+    assert.equal(formatWinnerLabel('{symbol} WIN', 'PAXG/USDT'), 'PAXG WIN');
+    assert.equal(formatWinnerLabel('{symbol} WIN', 'LISTAUSDT'), 'LISTA WIN');
     assert.equal(formatWinnerLabel('GANA {symbol}', 'PROM/USDT'), 'GANA PROM');
-    assert.equal(formatWinnerLabel(undefined, 'PAXGUSDT'), 'PAXG WINS');
+    assert.equal(formatWinnerLabel(undefined, 'PAXGUSDT'), 'PAXG WIN');
+    assert.equal(formatWinnerLabel('OIL WINS', 'ANTB/USDT'), 'ANTB WIN');
+    assert.equal(formatWinnerLabel('{symbol} WIN', ''), 'FINISHED');
+    assert.equal(formatWinnerLabel('{symbol} WIN', '--'), 'FINISHED');
+});
+
+test('resolveHudStatus renders dynamic competitor win, dominance, and draw states', () => {
+    // Match 46156: PAXG/USDT (left) vs ANTB/USDT (right)
+    assert.deepEqual(
+        resolveHudStatus('right', 'PAXG/USDT', 'ANTB/USDT', true, 'right'),
+        { text: 'ANTB WIN', color: '#18d8d2' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('left', 'PAXG/USDT', 'ANTB/USDT', true, 'left'),
+        { text: 'PAXG WIN', color: '#ff9100' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('balanced', 'PAXG/USDT', 'ANTB/USDT', true, 'draw'),
+        { text: 'DRAW', color: '#ffffff' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('right', 'PAXG/USDT', 'ANTB/USDT', true, 'pending'),
+        { text: 'RESULT PENDING', color: '#ffffff' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('right', 'PAXG/USDT', 'ANTB/USDT', true, 'cancelled'),
+        { text: 'CANCELLED', color: '#ffffff' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('right', 'PAXG/USDT', 'ANTB/USDT', true, null),
+        { text: 'FINISHED', color: '#ffffff' }
+    );
+
+    // Live / in-progress historical replay never anticipates winner
+    assert.deepEqual(
+        resolveHudStatus('right', 'PAXG/USDT', 'ANTB/USDT', false, 'right'),
+        { text: 'RIGHT DOMINANCE', color: '#18d8d2' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('left', 'PAXG/USDT', 'ANTB/USDT', false, 'right'),
+        { text: 'LEFT DOMINANCE', color: '#ff9100' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('balanced', 'PAXG/USDT', 'ANTB/USDT', false, 'right'),
+        { text: 'BALANCED', color: '#ffffff' }
+    );
+
+    // Different crypto pairs
+    assert.deepEqual(
+        resolveHudStatus('left', 'BTC/USDT', 'ETH/USDT', true, 'left'),
+        { text: 'BTC WIN', color: '#ff9100' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('right', 'SOLUSDT', 'XRPUSDT', true, 'right'),
+        { text: 'XRP WIN', color: '#18d8d2' }
+    );
+    assert.deepEqual(
+        resolveHudStatus('right', '1000PEPE/USDT', 'WIF/USDT', true, 'right'),
+        { text: 'WIF WIN', color: '#18d8d2' }
+    );
 });
 
 test('completed historical matches reveal their result only at replay completion', () => {

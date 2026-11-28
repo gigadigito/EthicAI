@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280,height=720,initial-scale=1">
+  <link rel="stylesheet" href="/css/candle-battles-dialogue.css">
+  <link rel="stylesheet" href="/css/candle-battles-video-capture.css">
+  <title>Candle Battle | CriptoVersus</title>
+</head>
+<body>
+<main class="candle-video-capture" data-candle-video-capture="true">
+  <section class="candle-battles candle-battles--video-capture" data-video-capture="true" aria-label="Candle Battles">
+    <div class="candle-battles__dashboard" data-cb-shell>
+      <div class="candle-battles__score-row">
+        <div class="candle-battles__match-clock"><small>TEMPO DA PARTIDA</small><strong data-cb="matchTime">--:-- / 90:00</strong></div>
+        <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">—</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">—</span></div><small data-cb="round">RODADA — / 18</small></div>
+        <div class="candle-battles__mode" data-cb="mode">CANDLE BATTLE</div>
+      </div>
+    </div>
+    <div id="arena" class="candle-battles__canvas" role="img" aria-label="Arena Candle Battles">
+      <div class="candle-battles__bubble" data-cb-bubble hidden aria-hidden="true"><span data-cb-bubble-text></span></div>
+      <div class="candle-battles__arena-status" data-cb="battleStatus" aria-live="polite"></div>
+      <div class="candle-battles__force candle-battles__force--left"><small>FORÇA</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
+      <div class="candle-battles__force candle-battles__force--right"><small>FORÇA</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
+    </div>
+    <div class="candle-battles__bottom" data-cb-shell-bottom>
+      <section class="candle-battles__card candle-battles__territory">
+        <h2>CONTROLE DE TERRITÓRIO <small data-cb="territoryCount">0 / 18</small></h2>
+        <div class="candle-battles__tiles" data-cb="territory"></div>
+        <div class="candle-battles__territory-summary">
+          <span class="candle-battles__territory-team candle-battles__territory-team--left" data-cb="territoryLeftSymbol">—</span>
+          <strong data-cb="territoryPercent">0.0% / 0.0%</strong>
+          <span class="candle-battles__territory-team candle-battles__territory-team--right" data-cb="territoryRightSymbol">—</span>
+        </div>
+        <div class="candle-battles__domain" data-cb="domainBar"><i data-cb="domainFill"></i></div>
+      </section>
+    </div>
+  </section>
+</main>
+</body>
+</html>
