@@ -134,6 +134,7 @@ export class GameEngine {
     private captureSubsteps = 0;
     private captureStartedAt = 0;
     private capturePreparationMs = 0;
+    private capturePreparationSubsteps = 0;
     private capturePreparing = false;
     private captureSegmentEndMs = 0;
     private readonly captureClock = new MonotonicCaptureClock();
@@ -798,7 +799,10 @@ export class GameEngine {
         this.captureTimeline={roundWindowMs:roundWindow*1000,finaleWindowMs:finaleWindow*1000,totalMs:(roundWindow+finaleWindow)*1000,
             historicalMs:this.matchLimit(),animationScale:battleMs/(roundWindow*1000*.9),finaleScale:this.finaleSequence.durationMs/(finaleWindow*1000)};
         this.replayHistory=this.history.map(r=>({...r,left:{...r.left},right:{...r.right}})); this.mode='replay'; this.restart();
-        this.captureVideoElapsed=0; this.captureFrames=0; this.captureMaxDelta=0; this.captureMaxRawDelta=0; this.captureSubsteps=0; this.captureStartedAt=0; this.capturePrepared=true; this.captureSegmentEndMs=this.captureTimeline.totalMs; this.audio.pause();
+        this.captureVideoElapsed=0; this.captureFrames=0; this.captureMaxDelta=0; this.captureMaxRawDelta=0; this.captureSubsteps=0; this.capturePreparationSubsteps=0; this.captureStartedAt=0; this.capturePrepared=false; this.captureSegmentEndMs=this.captureTimeline.totalMs;
+        // Preparation owns the simulation explicitly. Keep the normal frame
+        // loop frozen even when restart() previously enabled playback.
+        this.started=true; this.paused=true; this.audio.pause(); this.host.dataset.paused='true';
         // Preparation advances a deterministic, non-render-delayed simulation in
         // bounded 100 ms ticks. It never sleeps for historical wall-clock time.
         const target=Math.min(start*1000,this.captureTimeline.totalMs); const step=100; const preparationStartedAt=performance.now();
@@ -807,16 +811,57 @@ export class GameEngine {
         try {
             while(this.captureVideoElapsed+step<target) {
                 if(++iterations>maxIterations) throw new Error('segment_preparation_iteration_limit');
+                const previous=this.captureVideoElapsed;
                 this.simulate(step, false);
+                this.capturePreparationSubsteps++;
+                this.assertCapturePreparationProgress(previous,target);
             }
-            if(target>this.captureVideoElapsed)this.simulate(target-this.captureVideoElapsed, true);
+            if(target>this.captureVideoElapsed) {
+                const previous=this.captureVideoElapsed;
+                this.simulate(target-this.captureVideoElapsed, true);
+                this.capturePreparationSubsteps++;
+                this.assertCapturePreparationProgress(previous,target);
+            }
+        } catch(error) {
+            // Return to a deterministic frozen origin. A failed partial rebuild
+            // must never be accepted by startPreparedVideoCapture().
+            this.restart();
+            this.captureVideoElapsed=0; this.captureFrames=0; this.captureSubsteps=0; this.capturePreparationSubsteps=0; this.captureStartedAt=0;
+            this.capturePrepared=false; this.captureSegmentEndMs=0; this.paused=true; this.audio.pause(); this.host.dataset.paused='true';
+            throw error;
         } finally { this.capturePreparing=false; }
+        this.renderPreparedVideoCaptureState();
         this.capturePreparationMs=performance.now()-preparationStartedAt;
         const requestedEnd=Number(settings.videoEndSeconds??this.captureTimeline.totalMs/1000);
         this.captureSegmentEndMs=Math.min(this.captureTimeline.totalMs,Math.max(target,requestedEnd*1000));
         this.captureClock.prepare(target,this.captureSegmentEndMs);
+        this.capturePrepared=true;
         this.paused=true; this.audio.pause(); this.host.dataset.paused='true';
-        return {prepared:true,...this.captureState(),requestedVideoStartSeconds:start};
+        return {prepared:true,...this.captureState(),requestedVideoStartSeconds:start,
+            preparationMs:this.capturePreparationMs,preparationSubsteps:this.capturePreparationSubsteps};
+    }
+    private assertCapturePreparationProgress(previous:number,target:number): void {
+        if(this.captureVideoElapsed>previous) return;
+        const diagnostic={previousPositionMs:previous,currentPositionMs:this.captureVideoElapsed,requestedPositionMs:target,
+            paused:this.paused,backgrounded:this.backgrounded,started:this.started,disposed:this.disposed,
+            capturePreparing:this.capturePreparing,captureSegmentEndMs:this.captureSegmentEndMs};
+        throw new Error(`segment_preparation_no_progress:${JSON.stringify(diagnostic)}`);
+    }
+    private renderPreparedVideoCaptureState(): void {
+        for(const effect of this.effects) effect.image.destroy();
+        this.effects=[]; this.tile?.destroy(); this.tile=undefined; this.dropTarget=undefined; this.lineFlash?.clear();
+        this.drawTerritory();
+        if(this.active) {
+            const range=sharedRange([this.active.left,this.active.right]);
+            this.left?.setCandle(this.active.left,range,true); this.right?.setCandle(this.active.right,range,true);
+            this.left?.setPose(this.state.phase,this.active.winner==='left',this.active.winner==='draw');
+            this.right?.setPose(this.state.phase,this.active.winner==='right',this.active.winner==='draw');
+        }
+        if(this.finaleSequence.running) this.enterFinale(this.finaleSequence.phase);
+        this.capturePreparing=true;
+        try { this.simulate(0,true); }
+        finally { this.capturePreparing=false; }
+        this.updateClocks(); this.updateDashboard(true);
     }
     startPreparedVideoCapture(settings:VideoCaptureSegmentSettings): void {
         if(!this.capturePrepared) this.prepareVideoCaptureSegment(settings);
@@ -826,7 +871,7 @@ export class GameEngine {
         const realMs=this.captureStartedAt>0?Math.max(0,performance.now()-this.captureStartedAt):0;
         return {frames:this.captureFrames,maxDeltaMs:this.captureMaxDelta,maxRawDeltaMs:this.captureMaxRawDelta,videoSeconds:this.captureVideoElapsed/1000,
             historicalSeconds:this.replayElapsed/1000,realElapsedMs:realMs,realFps:realMs>0?this.captureFrames*1000/realMs:0,
-            substeps:this.captureSubsteps,preparationMs:this.capturePreparationMs,completedRounds:this.completedRounds,
+            substeps:this.captureSubsteps,preparationMs:this.capturePreparationMs,preparationSubsteps:this.capturePreparationSubsteps,completedRounds:this.completedRounds,
             driftMs:this.captureStartedAt>0?(this.captureVideoElapsed-(this.captureClock.position())):0};
     }
     startVideoCapture(speed:number): void {
@@ -865,7 +910,8 @@ export class GameEngine {
         this.simulate(Math.min(delta,100),true);
     }
     private simulate(dt:number, renderPresentation:boolean): void {
-        if(this.disposed || this.paused || this.backgrounded) return;
+        if(this.disposed) return;
+        if(!this.capturePreparing && (this.paused || this.backgrounded)) return;
         if(this.options.videoCapture&&this.captureTimeline){this.captureVideoElapsed=Math.min(this.captureSegmentEndMs||this.captureTimeline.totalMs,this.captureVideoElapsed+dt);this.captureMaxDelta=Math.max(this.captureMaxDelta,dt);}
         const captureScale=this.options.videoCapture&&this.captureTimeline?(this.terminal||this.finaleSequence.running?this.captureTimeline.finaleScale:this.captureTimeline.animationScale):null;
         const battleDt=dt*(captureScale??(this.mode==='replay'?this.speed:1));
@@ -886,7 +932,12 @@ export class GameEngine {
             if(this.mode==='replay' && this.clock.count===0 && this.replayIndex<this.replayHistory.length) {
                 const candidate=this.replayHistory[this.replayIndex];
                 const start=this.feed?.matchStartTime ?? this.replayHistory[0].left.openTime;
-                if(this.catchUpReplay || candidate.left.closeTime<=start+this.replayElapsed) {
+                // Finished capture already owns confirmed rounds. Schedule each
+                // confrontation at its historical window start so all eighteen
+                // fit inside the 100 s battle window and leave the full 20 s
+                // closing-cinematic window. Normal replay still waits for close.
+                const availableAt=candidate.left.closeTime-(this.options.videoCapture?PERIOD:0);
+                if(this.catchUpReplay || availableAt<=start+this.replayElapsed) {
                     if(this.catchUpReplay) this.replayElapsed=Math.max(this.replayElapsed,candidate.left.closeTime-start);
                     this.clock.enqueue(candidate); this.replayIndex++;
                 }
@@ -908,7 +959,10 @@ export class GameEngine {
         const p=this.state.progress;
         // Closing cinematic runs after the last round and never touches score.
         if(this.finaleSequence.running) this.finaleSequence.advance(battleDt,phase=>this.enterFinale(phase));
-        if (this.active) {
+        // Deterministic preparation advances the state machines above, but
+        // intermediate frames are never recorded. Paint only the final target
+        // frame instead of issuing thousands of discarded Phaser/DOM updates.
+        if(renderPresentation && this.active) {
             this.combatElapsed += battleDt;
             const frame = combatFrame(this.active.left, this.active.right, this.active.leftStrength, this.active.rightStrength,
                 this.combatElapsed, this.state.durationMs, this.active.left.openTime, this.active.winner);
@@ -919,7 +973,7 @@ export class GameEngine {
             this.left?.setLocomotion('idle'); this.right?.setLocomotion('idle');
             this.left?.setCombatMotion(frame.left); this.right?.setCombatMotion(frame.right);
             this.applyCombatBeats(frame, 0);
-        } else {
+        } else if(renderPresentation) {
             const remaining=this.finaleStatus === 'pending' ? 0 : this.candleRemaining();
             const tension=this.finaleStatus === 'pending' ? 1 : remaining==null?0:remaining<=10_000?1:remaining<=60_000?1-(remaining-10_000)/50_000:0;
             const movement = this.updateCharacterBehavior(dt, this.finaleStatus !== 'none' || this.terminal);
@@ -930,18 +984,20 @@ export class GameEngine {
             this.left?.setPreparation(tension,this.time); this.right?.setPreparation(tension,this.time+650);
             this.applyCombatBeats(null, tension);
         }
-        this.left?.update(this.time,dt,p); this.right?.update(this.time,dt,p);
-        this.updateMoneyFlow(dt);
-        if (this.finaleStatus === 'none') this.updateDialogue(battleDt);
-        if(this.tile && this.dropTarget) this.tile.setPosition(this.dropTarget.x,470+(this.dropTarget.y-470)*p*p);
-        this.flash=Math.max(0,this.flash-dt/500);
-        this.lineFlash?.clear();
-        if(this.tile && this.dropTarget)this.lineFlash?.lineStyle(8,0xb9ff65,.2).lineBetween(this.tile.x,this.tile.y-65,this.tile.x,this.tile.y-18);
-        if(this.flash>0){const row=this.territory.history[this.territory.history.length-1]?.row??5;this.lineFlash?.lineStyle(26,0xf3ffae,this.flash*.7).lineBetween(320,550+row*32,958,550+row*32);}
-        for(let i=this.effects.length-1;i>=0;i--) {
-            const e=this.effects[i]; e.age+=dt; e.image.x+=e.vx*dt/1000; e.image.y+=e.vy*dt/1000; e.vy+=dt*.3;
-            e.image.setAlpha(Math.max(0,1-e.age/650));
-            if(e.age>=650){e.image.destroy();this.effects.splice(i,1);}
+        if(renderPresentation) {
+            this.left?.update(this.time,dt,p); this.right?.update(this.time,dt,p);
+            this.updateMoneyFlow(dt);
+            if (this.finaleStatus === 'none') this.updateDialogue(battleDt);
+            if(this.tile && this.dropTarget) this.tile.setPosition(this.dropTarget.x,470+(this.dropTarget.y-470)*p*p);
+            this.flash=Math.max(0,this.flash-dt/500);
+            this.lineFlash?.clear();
+            if(this.tile && this.dropTarget)this.lineFlash?.lineStyle(8,0xb9ff65,.2).lineBetween(this.tile.x,this.tile.y-65,this.tile.x,this.tile.y-18);
+            if(this.flash>0){const row=this.territory.history[this.territory.history.length-1]?.row??5;this.lineFlash?.lineStyle(26,0xf3ffae,this.flash*.7).lineBetween(320,550+row*32,958,550+row*32);}
+            for(let i=this.effects.length-1;i>=0;i--) {
+                const e=this.effects[i]; e.age+=dt; e.image.x+=e.vx*dt/1000; e.image.y+=e.vy*dt/1000; e.vy+=dt*.3;
+                e.image.setAlpha(Math.max(0,1-e.age/650));
+                if(e.age>=650){e.image.destroy();this.effects.splice(i,1);}
+            }
         }
         if(renderPresentation)this.updateClocks();
         if(this.mode==='replay' && this.catchUpReplay && !this.active && this.clock.count===0 && this.replayIndex>=this.replayHistory.length) {
@@ -1357,17 +1413,17 @@ export class GameEngine {
         delete this.host.dataset.finaleIntensity;
     }
     private begin(r:Readonly<Round>, forceResolved = false): void {
-        this.clearDialogue();
-        delete this.host.dataset.candleResolution;
+        if(!this.capturePreparing) { this.clearDialogue(); delete this.host.dataset.candleResolution; }
         this.roundEvent='none';
         this.combatSequencer.left.reset(); this.combatSequencer.right.reset();
         this.active=r; this.combatElapsed=0; this.focusRound=this.completedRounds;
         const resolvedAtClose = forceResolved || (this.mode === 'live' && roundClosedAt(r, this.liveNow()));
-        this.traceRound('animation_started', r, {
+        if(!this.capturePreparing) this.traceRound('animation_started', r, {
             resolutionReceivedAtUtc: this.resolutionReceivedAt.get(r.id) ?? null,
             animationStartedAtUtc: Date.now(),
             startedAtOfficialClose: resolvedAtClose,
         });
+        if(!this.capturePreparing) {
         const range=sharedRange([r.left,r.right]);
         this.hud.get('status')?.setText(`${this.text('round','ROUND')} ${this.completedRounds+1} — ${this.text('fight','FIGHT!')}`);
         this.left?.setCandle(r.left,range,true); this.right?.setCandle(r.right,range,true);
@@ -1380,6 +1436,7 @@ export class GameEngine {
             this.drawCharts({left:this.replayHistory.slice(0,this.replayIndex).slice(-30).map(x=>x.left.close),right:this.replayHistory.slice(0,this.replayIndex).slice(-30).map(x=>x.right.close)});
         }
         this.hud.get('result')?.setText('');
+        }
         if (resolvedAtClose) {
             // Reuse the existing machine but enter its collision phase now;
             // no normal attack cooldown or idle animation may delay the hit.
@@ -1389,7 +1446,7 @@ export class GameEngine {
             this.state.start();
             this.enter('SPAWNING');
         }
-        this.updateDashboard(true);
+        if(!this.capturePreparing) this.updateDashboard(true);
 
     }
 
@@ -1506,9 +1563,11 @@ export class GameEngine {
 
     private enter(phase:Phase): void {
         const r=this.active; if(!r) return;
-        this.left?.setPose(phase,r.winner==='left',r.winner==='draw'); this.right?.setPose(phase,r.winner==='right',r.winner==='draw');
-        if(phase==='SPAWNING') this.audio.play('candle_spawn');
-        if(phase==='APPROACHING') this.audio.play('dash');
+        if(!this.capturePreparing) {
+            this.left?.setPose(phase,r.winner==='left',r.winner==='draw'); this.right?.setPose(phase,r.winner==='right',r.winner==='draw');
+            if(phase==='SPAWNING') this.audio.play('candle_spawn');
+            if(phase==='APPROACHING') this.audio.play('dash');
+        }
         if(phase==='COLLISION') {
             this.freezeDiagnostic('COLLISION_STARTED', {
                 roundId: r.id,
@@ -1527,10 +1586,10 @@ export class GameEngine {
                 resultConfirmed: true,
             });
             this.traceRound('impact_occurred', r, { impactOccurredAtUtc: Date.now() });
-            this.audio.play('punch_impact'); this.burst(640,400,r.winner==='right'?'right':'left'); if(!this.reduced)this.scene?.cameras.main.shake(100,.002);
+            if(!this.capturePreparing) { this.audio.play('punch_impact'); this.burst(640,400,r.winner==='right'?'right':'left'); if(!this.reduced)this.scene?.cameras.main.shake(100,.002); }
         }
-        if(phase==='DESTROYING') { this.audio.play('candle_destroy'); this.burst(r.winner==='left'?720:560,400,r.winner==='left'?'right':'left'); }
-        if(phase==='VICTORY') {
+        if(phase==='DESTROYING' && !this.capturePreparing) { this.audio.play('candle_destroy'); this.burst(r.winner==='left'?720:560,400,r.winner==='left'?'right':'left'); }
+        if(phase==='VICTORY' && !this.capturePreparing) {
             this.traceRound('winner_displayed', r, { winnerDisplayedAtUtc: Date.now() });
             this.hud.get('result')?.setText(r.winner==='draw'?this.text('draw'):(displaySymbol(r[r.winner].symbol)+' +1'));
             this.hud.get('status')?.setText(`${this.text('round','ROUND')} ${this.completedRounds+1} — ${r.winner==='draw'?this.text('draw'):displaySymbol(r[r.winner].symbol)+' '+this.text('wins','WINS')}`);
@@ -1539,7 +1598,7 @@ export class GameEngine {
                 this.hud.get('result')?.setText(displaySymbol(r[r.winner].symbol)+' +1 · '+this.text('crushing'));this.audio.play('big_win');this.burst(640,300,r.winner);
             }
         }
-        if(phase==='BLOCK_FALLING' && !this.shell) {
+        if(phase==='BLOCK_FALLING' && !this.shell && !this.capturePreparing) {
             if(r.winner!=='draw') {
                 const n=this.territory.history.length, col=n%20,row=5-Math.floor(n%120/20);
                 if(n>0 && n%120===0) { for(const image of this.tileImages)image.destroy(); this.tileImages=[]; }
@@ -1551,22 +1610,25 @@ export class GameEngine {
         if(phase==='BLOCK_LOCKING') {
             const oldLines=this.territory.lines; const tile=this.territory.apply(r);
             this.noteRoundEvent(r);
-            this.tile?.destroy();this.tile=undefined;this.dropTarget=undefined;
-            if(tile) this.audio.play('block_lock');
-            if(this.territory.lines>oldLines){this.audio.play('line_complete');this.flash=1;this.burst(640,700,r.winner==='right'?'right':'left');}
-            if(this.territory.special){ this.hud.get('result')?.setText(this.text(this.territory.special));this.audio.play(this.territory.special==='combo'?'combo':'big_win'); }
-            this.drawTerritory();
-            this.updateDashboard(true);
+            if(!this.capturePreparing) {
+                this.tile?.destroy();this.tile=undefined;this.dropTarget=undefined;
+                if(tile) this.audio.play('block_lock');
+                if(this.territory.lines>oldLines){this.audio.play('line_complete');this.flash=1;this.burst(640,700,r.winner==='right'?'right':'left');}
+                if(this.territory.special){ this.hud.get('result')?.setText(this.text(this.territory.special));this.audio.play(this.territory.special==='combo'?'combo':'big_win'); }
+                this.drawTerritory(); this.updateDashboard(true);
+            }
         }
         if(phase==='FORMING_CANDLE') {
             this.active=undefined; this.combatElapsed=0;
             this.completedRounds++;
-            this.hud.get('status')?.setText(this.text('forming'));
-            this.left?.setCombatMotion({ attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 });
-            this.right?.setCombatMotion({ attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 });
-            this.left?.setPose(phase,true); this.right?.setPose(phase,true); this.updateMarket();
+            if(!this.capturePreparing) {
+                this.hud.get('status')?.setText(this.text('forming'));
+                this.left?.setCombatMotion({ attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 });
+                this.right?.setCombatMotion({ attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 });
+                this.left?.setPose(phase,true); this.right?.setPose(phase,true); this.updateMarket();
+            }
             this.traceRound('round_transition', r, { roundTransitionAtUtc: Date.now() });
-            this.updateDashboard(true);
+            if(!this.capturePreparing) this.updateDashboard(true);
         }
     }
 
