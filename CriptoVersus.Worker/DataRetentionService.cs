@@ -35,6 +35,7 @@ public sealed class DataRetentionService
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var rawCutoffUtc = nowUtc.AddDays(-Math.Max(_options.RawSnapshotRetentionDays, 1));
         var aggregateCutoffUtc = nowUtc.AddDays(-Math.Max(_options.HourlyAggregateRetentionDays, 1));
+        var moneyFlowCutoffUtc = nowUtc.AddDays(-Math.Max(_options.MoneyFlowBatchRetentionDays, 1));
         var batchSize = Math.Max(_options.BatchSize, 1);
 
         _logger.LogInformation(
@@ -108,6 +109,7 @@ public sealed class DataRetentionService
         }
 
         totalHourlyAggregatesDeleted = await DeleteExpiredHourlyAggregatesAsync(aggregateCutoffUtc, batchSize, ct);
+        var totalMoneyFlowBatchesDeleted = await DeleteExpiredMoneyFlowBatchesAsync(moneyFlowCutoffUtc, batchSize, ct);
 
         var summary = new DataRetentionRunSummary(
             Enabled: true,
@@ -115,15 +117,17 @@ public sealed class DataRetentionService
             SnapshotsScanned: totalSnapshotsScanned,
             AggregateGroupsUpserted: totalAggregateGroups,
             RawSnapshotsDeleted: totalSnapshotsDeleted,
-            HourlyAggregatesDeleted: totalHourlyAggregatesDeleted);
+            HourlyAggregatesDeleted: totalHourlyAggregatesDeleted,
+            MoneyFlowBatchesDeleted: totalMoneyFlowBatchesDeleted);
 
         _logger.LogInformation(
-            "Data retention finished. dryRun={DryRun} snapshotsScanned={SnapshotsScanned} aggregateGroupsUpserted={AggregateGroupsUpserted} rawSnapshotsDeleted={RawSnapshotsDeleted} hourlyAggregatesDeleted={HourlyAggregatesDeleted}",
+            "Data retention finished. dryRun={DryRun} snapshotsScanned={SnapshotsScanned} aggregateGroupsUpserted={AggregateGroupsUpserted} rawSnapshotsDeleted={RawSnapshotsDeleted} hourlyAggregatesDeleted={HourlyAggregatesDeleted} moneyFlowBatchesDeleted={MoneyFlowBatchesDeleted}",
             summary.DryRun,
             summary.SnapshotsScanned,
             summary.AggregateGroupsUpserted,
             summary.RawSnapshotsDeleted,
-            summary.HourlyAggregatesDeleted);
+            summary.HourlyAggregatesDeleted,
+            summary.MoneyFlowBatchesDeleted);
 
         return summary;
     }
@@ -381,6 +385,61 @@ SET nr_avg_percentage_change =
         return deleted;
     }
 
+    private async Task<int> DeleteExpiredMoneyFlowBatchesAsync(DateTime moneyFlowCutoffUtc, int batchSize, CancellationToken ct)
+    {
+        var eligibleQuery =
+            from batch in _db.WhaleOceanActivityBatch.AsNoTracking()
+            join match in _db.Match.AsNoTracking() on batch.MatchId equals match.MatchId
+            where match.Status != MatchStatus.Ongoing
+                && match.EndTime != null
+                && match.EndTime < moneyFlowCutoffUtc
+            select batch.WhaleOceanActivityBatchId;
+
+        if (_options.DryRun)
+        {
+            var eligibleCount = await eligibleQuery.CountAsync(ct);
+            if (eligibleCount > 0)
+            {
+                _logger.LogInformation(
+                    "Data retention dry-run money-flow cleanup. moneyFlowBatchesEligibleToDelete={MoneyFlowBatchesEligibleToDelete}",
+                    eligibleCount);
+            }
+            return eligibleCount;
+        }
+
+        var deleted = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            var batchIds = await eligibleQuery
+                .OrderBy(id => id)
+                .Take(batchSize)
+                .ToListAsync(ct);
+            if (batchIds.Count == 0)
+                break;
+
+            int batchDeleted;
+            if (_db.Database.IsRelational())
+            {
+                batchDeleted = await _db.WhaleOceanActivityBatch
+                    .Where(x => batchIds.Contains(x.WhaleOceanActivityBatchId))
+                    .ExecuteDeleteAsync(ct);
+            }
+            else
+            {
+                var entities = await _db.WhaleOceanActivityBatch
+                    .Where(x => batchIds.Contains(x.WhaleOceanActivityBatchId))
+                    .ToListAsync(ct);
+                _db.WhaleOceanActivityBatch.RemoveRange(entities);
+                await _db.SaveChangesAsync(ct);
+                batchDeleted = entities.Count;
+            }
+
+            deleted += batchDeleted;
+        }
+
+        return deleted;
+    }
+
     private async Task<int> DeleteExpiredHourlyAggregatesWithFallbackAsync(List<long> batchIds, CancellationToken ct)
     {
         var entities = await _db.MatchMetricHourlyAggregate
@@ -453,7 +512,8 @@ public sealed record DataRetentionRunSummary(
     int SnapshotsScanned,
     int AggregateGroupsUpserted,
     int RawSnapshotsDeleted,
-    int HourlyAggregatesDeleted)
+    int HourlyAggregatesDeleted,
+    int MoneyFlowBatchesDeleted = 0)
 {
     public static readonly DataRetentionRunSummary Disabled = new(
         Enabled: false,
@@ -461,5 +521,6 @@ public sealed record DataRetentionRunSummary(
         SnapshotsScanned: 0,
         AggregateGroupsUpserted: 0,
         RawSnapshotsDeleted: 0,
-        HourlyAggregatesDeleted: 0);
+        HourlyAggregatesDeleted: 0,
+        MoneyFlowBatchesDeleted: 0);
 }

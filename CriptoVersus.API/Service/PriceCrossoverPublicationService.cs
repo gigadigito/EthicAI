@@ -376,3 +376,14 @@ public sealed class CandleBattlePublicationService : SocialPublicationService, I
         : base(db, CandleBattleSocialCategories.Highlight,
             options.Value.Platform, options.Value.ReservationLeaseSeconds) { }
 }
+
+public interface ICandleBattleArcadeTurboPublicationService : ICandleBattlePublicationService
+{
+}
+
+public sealed class CandleBattleArcadeTurboPublicationService : SocialPublicationService, ICandleBattleArcadeTurboPublicationService
+{
+    public CandleBattleArcadeTurboPublicationService(EthicAIDbContext db, IOptions<CandleBattleArcadeTurboOptions> options)
+        : base(db, CandleBattleSocialCategories.ArcadeTurbo,
+            options.Value.Platform, options.Value.ReservationLeaseSeconds) { }
+}

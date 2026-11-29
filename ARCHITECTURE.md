@@ -201,6 +201,23 @@ Responsibilities:
   Arena Pressure, persists an atomic resumable manifest, and outputs an exact-frame
   3600-frame H.264 MP4 while reporting actual unique `realCaptureFps`. Publication
   jobs and idempotency state remain separate.
+- Candle Battle — Arcade Turbo (`arcade_turbo`) is an independent second video
+  format preserved separately from `replay_cinematic`. It captures
+  `/{culture}/tv/candle-battle/{matchId}/match?mode=arcadeTurboCapture` under the
+  same `ArenaPressureCaptureAccess` header guard, adding
+  `candle-battles-arcade-turbo.css` and `arcadeTurboCapture` options while
+  leaving `?mode=videoCapture` (`replay_cinematic`) untouched. It loads
+  historical quote-backed Money Flow from
+  `GET /api/matches/{matchId}/candle-battles/money-flow` (rejecting legacy or
+  incomplete matches without fabricating events), deterministically replays
+  Angels, Demons, and money bags across segmented `ATBF` JPEG bundles
+  (`arcade-turbo-planner.mjs`, `arcade-turbo-browserless-function.mjs`,
+  `capture-candle-battle-arcade-turbo.mjs`), and synthesizes/masters a mandatory
+  3-layer AAC soundtrack (`music`, `combat`, `money_flow`) via
+  `arcade-turbo-audio-engine.mjs` (FFmpeg 2-pass `-16 LUFS` / `-1 dBTP` loudnorm)
+  before fail-closed video, collector, and audio validation. A Development-only
+  calibration sandbox lives at `/dev/candle-battle-arcade-turbo-preview` (404
+  outside Development).
 - Server-side SignalR client for dashboard invalidation events.
 
 The application is an Interactive Server Blazor application. Component C# runs on the Web server. Browser-side JavaScript is used for wallet providers, media, charts, audio, TV effects, and Futurebol.
@@ -260,7 +277,8 @@ Responsibilities:
 - Notify the API after state changes.
 - Request procedural audio resolution from the API.
 - Aggregate and delete old metric data.
-- Optionally ingest Binance Spot `@aggTrade` market-flow data in a separate, feature-flagged hosted service. The Worker deduplicates aggregate-trade identities before its bounded 250 ms aggregation windows. Each window transports real per-trade Whale Ocean creature counts (BUY/SELL and Small/Medium/Large/Shark/Whale) alongside the existing visual snapshot; the count is independent of Babylon entity budgets and does not affect authoritative match scoring, settlement, or lifecycle rules.
+- Optionally ingest Binance Spot `@aggTrade` market-flow data in a separate, feature-flagged hosted service. The Worker deduplicates aggregate-trade identities before its bounded 250 ms aggregation windows. Each window transports real per-trade Whale Ocean creature counts (BUY/SELL and Small/Medium/Large/Shark/Whale) alongside quote-denominated volumes (`TakerBuyQuote`, `TakerSellQuote`, `NetQuote`), base quantities, `WindowEndUtc`, and OHLC prices persisted on `whale_ocean_activity_batch` (additive migration `20261129120000_AddMoneyFlowQuotePersistence`, indexed by `(MatchId, EventTimeUtc)`) without affecting authoritative match scoring, settlement, or lifecycle rules.
+- `DataRetentionService` also enforces bounded retention of completed-match `whale_ocean_activity_batch` rows (`DataRetention:MoneyFlowBatchRetentionDays`, default 14 days, respecting `DryRun`).
 
 The Worker is not called by the API to perform a cycle. It runs independently as hosted services. The general worker cycle keeps its existing cadence for match, scoring, settlement, and retention stages. Candle Battle confirmation runs in the dedicated `CandleBattlesWorker` hosted service, using the shared `CandleBattlesRoundService`. It makes a first confirmation attempt at each UTC candle boundary plus the exchange confirmation grace (1.5 seconds), with a five-second default recovery interval (`CriptoVersusWorker:CandleBattlesIntervalSeconds`, bounded to 1–60 seconds). After a transaction commits a new round, the dedicated worker publishes the existing `dashboard_changed` invalidation through `CriptoVersusWorker:DashboardNotifyUrl`; the Web one-second request remains recovery for missed notifications. The service logs exchange server time, candle close, confirmation eligibility, persistence and publication timestamps. This isolates five-minute candle-result delivery from unrelated cycle latency without creating a second financial clock or changing scoring ownership.
 
@@ -620,7 +638,7 @@ The TypeScript renderer draws financial body/wicks and keeps the OHLC geometry s
 
 `character-behavior-controller.ts` is the presentation-only secondary behavior layer. It reuses the eight audited `fighter-*-neutral-run-*` frames for occasional walk-forward/walk-backward, approach, retreat and return-to-base motion. Pressure is sampled from the existing market heartbeat and strength values, with hysteresis, cooldowns, normalized arena bounds and a minimum fighter separation; no API call, score, OHLC value or Money Flow event is changed. The same simulation clock and seed drive movement and independent 3–7 second blink windows, so replay, pause, seeking and match changes reset without orphaned timers or unseeded randomness. `CandleRenderer` gives combat plans, round results and finishers priority over locomotion and performs an opaque pixel replacement for the eyes during compatible blink poses, suppressing it during incompatible poses. The preparation layer must not reset an active locomotion montage. Reduced-motion mode disables decorative displacement and blinking. Phaser is configured with smoothing disabled and the canvas uses pixelated sampling; the original atlases remain untouched, and the procedural base halo around the OHLC body is not rendered.
 
-The generated Web bundle and the host-side Money Flow buffer import are one immutable runtime unit: `CandleBattlesHost` must import the exact same revision for `game.<revision>.js` and `money-flow.<revision>.js`. The Money Flow buffer is a module singleton consumed by `MoneyFlowController`; loading different revisions creates isolated buffers and makes server-forwarded batches invisible to the renderer and collectors even when both modules load successfully.
+The generated Web bundle and the host-side Money Flow buffer import are one immutable runtime unit: `CandleBattlesHost` must import the exact same revision (`20261129a`) for `game.<revision>.js` and `money-flow.<revision>.js`. The Money Flow buffer is a module singleton consumed by `MoneyFlowController`; loading different revisions creates isolated buffers and makes server-forwarded batches invisible to the renderer and collectors even when both modules load successfully. For `arcade_turbo` (`arcadeTurboCapture` / `arcadeTurboPreview`), `arcade-turbo-money-flow.ts` (`HistoricalMoneyFlowStream`) and `arcade-turbo-audio.ts` (`ArcadeTurboAudioTimeline` + `ArcadeTurboWebAudioPreview`) drive deterministic collector lifecycles (per-side Angel/Demon concurrency caps and deterministic frame animation without Phaser sprite-clock drift) and record a globally deduplicated audio event timeline.
 
 The arcade host now renders the market cards, one five-minute countdown, match clock, score, recent confirmed rounds, territory grid, and final result as localized HTML around the Phaser canvas. `game.ts` projects its existing LIVE server-time anchor or Replay virtual clock into that DOM; the five-minute countdown follows the server or virtual market clock, exposes the exact close as `00:00`, and enters a neutral pending presentation when confirmation is delayed; it never generates a score itself. LIVE has a presentation-only Round Finale Freeze with `pending`, `finale` and `resuming` states: after the close, it holds the closed candle and `00:00`, suspends normal attacks, applies the official result immediately when it arrives, and keeps that state until the existing finale animation completes. The freeze wait has a bounded configurable timeout (`CandleBattles:FinaleFreezeTimeoutMs`, default 20 seconds); a late result after timeout is reconciled into immutable history without replaying an obsolete collision. The financial `MarketHeartbeat`, OHLC, score, territory, labels and Money Flow accounting continue to use the authoritative timeline; only presentation parcels are suppressed during the freeze and the current live window is restored on resume. This also handles the eighteenth and final eligible round without fabricating a nineteenth round. The additive `ConfirmedAtTime` field on `CandleBattlesRoundDto` exposes the Worker persistence instant for opt-in browser diagnostics only. With `CandleBattles:Diagnostics:Enabled`, the client logs bounded transition/resolution/freeze timing records with UTC and monotonic timestamps; the temporary LIVE runtime marker `[CANDLE-FREEZE] VERSION=diagnostic-v1` confirms that the cache-busted bundle actually executed. It does not log per frame. Phaser remains responsible for the stadium, OHLC geometry, sprite combat, audio, and comic dialogue. The DOM territory grid is reconstructed from the same immutable rounds and score used by the engine.
 
@@ -727,9 +745,22 @@ be reserved. Highlight weights and selection limits are configured under
 `CandleBattleSocial`.
 
 `SocialPublicationService` owns the existing `social_post_history` state machine.
-Price Crossover and Candle Battle use separate category/idempotency keys on the
-same table and partial unique index. No new migration is needed. The API owns
-publication writes, while the Worker remains the sole writer of arcade rounds.
+Price Crossover, Candle Battle (`replay_cinematic`, category
+`candle_battle_highlight`), and Candle Battle Arcade Turbo (`arcade_turbo`,
+category `candle_battle_arcade_turbo`) use separate category/idempotency keys
+(`{category}:{matchId}`) on `social_post_history`, allowing both video formats
+to coexist independently for the same match without cross-blocking or extra
+publication migrations.
+
+`CandleBattlesController` exposes `GET /api/matches/{matchId}/candle-battles/money-flow`
+(anonymous, cursor-paginated, bucketed inside 5-minute round boundaries without
+crossing round borders, explicitly classifying legacy null-quote batches as
+`legacy_rows_without_quotes` without inventing financial data).
+`CandleBattleArcadeTurboController` exposes `/api/social/candle-battle-arcade-turbo/highlight`,
+`candidates`, `{matchId}`, `reserve`, `confirm`, and `release` backed by
+`CandleBattleArcadeTurboService` and `CandleBattleArcadeTurboPublicationService`
+(staggered inactive n8n automation in `Itens de Solução/n8n/CriptoVersus_Candle_Battle_Arcade_Turbo_AUTO_6h_FIRECRAWL.json`
+and isolated VPS script `candle-battle-arcade-turbo-publish.sh`).
 
 ## Candle Battle Broadcast Flow (automatic TV director)
 

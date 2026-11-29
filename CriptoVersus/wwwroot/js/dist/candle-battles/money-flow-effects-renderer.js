@@ -108,6 +108,7 @@ export class MoneyFlowTerminalFx {
         this.scene = scene;
         this.items = [];
         this.reducedMotion = options.reducedMotion === true;
+        this.maxActive = Math.max(2, Math.min(12, Math.round(options.maxActive ?? MAX_TERMINAL_FX)));
     }
     get available() { return moneyFlowEffectsAvailable(this.scene); }
     get activeCount() { return this.items.filter(item => item.active).length; }
@@ -118,7 +119,7 @@ export class MoneyFlowTerminalFx {
             return false;
         let item = this.items.find(candidate => !candidate.active);
         if (!item) {
-            if (this.items.length >= MAX_TERMINAL_FX)
+            if (this.items.length >= this.maxActive)
                 return false;
             item = {
                 active: false,

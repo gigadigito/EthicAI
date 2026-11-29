@@ -1,0 +1,548 @@
+@layout BlankLayout
+@page "/dev/candle-battle-arcade-turbo-preview"
+@rendermode InteractiveServer
+@using System.Text.Json
+@using CriptoVersus.Components.Shared
+@using CriptoVersus.Web.Services
+@using DTOs
+@inject IWebHostEnvironment HostEnvironment
+@inject CandleBattleScenarioCatalog Catalog
+@inject CriptoVersusApiClient ApiClient
+@inject ILogger<CandleBattleArcadeTurboPreviewPage> Logger
+@implements IAsyncDisposable
+
+<PageTitle>Candle Battle Arcade Turbo DEV Preview</PageTitle>
+<HeadContent><meta name="robots" content="noindex,nofollow,noarchive" /></HeadContent>
+
+@if (!HostEnvironment.IsDevelopment())
+{
+    <main class="at-dev at-dev--denied">
+        <h1>Not found</h1>
+    </main>
+}
+else
+{
+    <main class="at-dev" data-arcade-turbo-dev="true">
+        <header class="at-dev__header">
+            <div>
+                <strong>Candle Battle — Arcade Turbo DEV Calibration</strong>
+                <span class="at-dev__badge @(_sourceKind == "mock" || _coverage?.IsSyntheticFixture == true ? "is-synthetic" : "is-real")">
+                    @(_sourceKind == "mock" || _coverage?.IsSyntheticFixture == true
+                        ? "SYNTHETIC FIXTURE — DEV ONLY, NOT PUBLISHABLE"
+                        : "REAL MATCH HISTORY")
+                </span>
+            </div>
+            <div class="at-dev__source">
+                <label>
+                    Source
+                    <select @bind="_sourceKind" @bind:after="OnSourceKindChanged">
+                        <option value="mock">Mock Scenario Fixture</option>
+                        <option value="real">Real API MatchId</option>
+                    </select>
+                </label>
+
+                @if (_sourceKind == "mock")
+                {
+                    <label>
+                        Scenario
+                        <select @bind="_selectedScenarioKey" @bind:after="LoadSelectedSource">
+                            @foreach (var s in Catalog.Scenarios)
+                            {
+                                <option value="@s.Key">@s.MatchId — @s.LeftSymbol/@s.RightSymbol (@s.Key, @s.Rounds.Count rounds)</option>
+                            }
+                        </select>
+                    </label>
+                }
+                else
+                {
+                    <label>
+                        MatchId
+                        <input type="number" min="1" @bind="_realMatchIdInput" />
+                    </label>
+                    <button type="button" @onclick="LoadSelectedSource">Load Real Match</button>
+                }
+
+                <label>
+                    Culture
+                    <select @bind="_culture" @bind:after="ReloadHost">
+                        <option value="pt">pt</option>
+                        <option value="en">en</option>
+                        <option value="es">es</option>
+                        <option value="fr">fr</option>
+                        <option value="de">de</option>
+                        <option value="it">it</option>
+                        <option value="ja">ja</option>
+                        <option value="zh">zh</option>
+                        <option value="hi">hi</option>
+                    </select>
+                </label>
+                <button type="button" @onclick="ReloadHost">Reload Engine</button>
+            </div>
+        </header>
+
+        <section class="at-dev__stage-wrap">
+            <div class="at-dev__stage">
+                @if (_activeMatchId > 0)
+                {
+                    <CandleBattlesHost @key="_hostKey"
+                                       @ref="_hostRef"
+                                       MatchId="@_activeMatchId"
+                                       Culture="@_culture"
+                                       ArcadeTurboPreview="true"
+                                       PreviewDataSource="@_sourceKind"
+                                       OnEngineReady="HandleEngineReadyAsync" />
+                }
+            </div>
+        </section>
+
+        <section class="at-dev__grid">
+            <article class="at-dev__card">
+                <h2>Timeline &amp; Playback</h2>
+                <div class="at-dev__row">
+                    <button type="button" @onclick="PlayAsync" disabled="@(!_engineReady)">Play</button>
+                    <button type="button" @onclick="PauseAsync" disabled="@(!_engineReady)">Pause</button>
+                    <button type="button" @onclick="() => JumpAsync(0)" disabled="@(!_engineReady)">Start (0s)</button>
+                    <button type="button" @onclick="() => JumpAsync(50)" disabled="@(!_engineReady)">Mid (50s)</button>
+                    <button type="button" @onclick="() => JumpAsync(100)" disabled="@(!_engineReady)">Finale (100s)</button>
+                    <button type="button" @onclick="ScanFullTimelineAsync" disabled="@(!_engineReady || _scanning)">
+                        @(_scanning ? "Scanning..." : "Scan 120s Timeline")
+                    </button>
+                </div>
+                <div class="at-dev__row">
+                    <button type="button" @onclick="() => StepAsync(-1.0)" disabled="@(!_engineReady)">-1.0s</button>
+                    <button type="button" @onclick="() => StepAsync(-0.1)" disabled="@(!_engineReady)">-0.1s</button>
+                    <label class="at-dev__scrub">
+                        <span>Video Position: <strong>@_scrubSeconds.ToString("0.0")s / 120.0s</strong></span>
+                        <input type="range" min="0" max="120" step="0.1" value="@_scrubSeconds" @onchange="OnScrubChangedAsync" disabled="@(!_engineReady)" />
+                    </label>
+                    <button type="button" @onclick="() => StepAsync(0.1)" disabled="@(!_engineReady)">+0.1s</button>
+                    <button type="button" @onclick="() => StepAsync(1.0)" disabled="@(!_engineReady)">+1.0s</button>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_realDetailStatus))
+                {
+                    <p class="at-dev__note">@_realDetailStatus</p>
+                }
+            </article>
+
+            <article class="at-dev__card">
+                <h2>Collector &amp; Money Flow Density</h2>
+                <div class="at-dev__sliders">
+                    <label>Max Angels/Side: @_maxAngelsPerSide
+                        <input type="range" min="1" max="3" step="1" @bind="_maxAngelsPerSide" @bind:after="ApplyDensityAsync" />
+                    </label>
+                    <label>Max Demons/Side: @_maxDemonsPerSide
+                        <input type="range" min="1" max="3" step="1" @bind="_maxDemonsPerSide" @bind:after="ApplyDensityAsync" />
+                    </label>
+                    <label>Max Waiting Bags/Side: @_maxWaitingBagsPerSide
+                        <input type="range" min="1" max="6" step="1" @bind="_maxWaitingBagsPerSide" @bind:after="ApplyDensityAsync" />
+                    </label>
+                    <label>Collector Cooldown (ms): @_collectorSpawnCooldownMs
+                        <input type="range" min="200" max="3000" step="50" @bind="_collectorSpawnCooldownMs" @bind:after="ApplyDensityAsync" />
+                    </label>
+                    <label>Bag Cooldown (ms): @_bagCooldownMs
+                        <input type="range" min="250" max="4000" step="50" @bind="_bagCooldownMs" @bind:after="ApplyDensityAsync" />
+                    </label>
+                    <label>Stop Before Finale (ms): @_stopBeforeFinaleMs
+                        <input type="range" min="0" max="10000" step="250" @bind="_stopBeforeFinaleMs" @bind:after="ApplyDensityAsync" />
+                    </label>
+                </div>
+            </article>
+
+            <article class="at-dev__card">
+                <h2>3-Layer WebAudio Mixer</h2>
+                <div class="at-dev__row">
+                    <label><input type="checkbox" @bind="_audioMuted" @bind:after="ApplyAudioAsync" /> Master Muted</label>
+                    <label><input type="checkbox" @bind="_sfxEnabled" @bind:after="ApplyAudioAsync" /> SFX Enabled</label>
+                </div>
+                <div class="at-dev__sliders">
+                    <label>Music Layer: @((_musicVolume * 100).ToString("0"))%
+                        <input type="range" min="0" max="1" step="0.05" @bind="_musicVolume" @bind:after="ApplyAudioAsync" />
+                    </label>
+                    <label>Combat Layer: @((_combatVolume * 100).ToString("0"))%
+                        <input type="range" min="0" max="1" step="0.05" @bind="_combatVolume" @bind:after="ApplyAudioAsync" />
+                    </label>
+                    <label>Money Flow Layer: @((_moneyFlowVolume * 100).ToString("0"))%
+                        <input type="range" min="0" max="1" step="0.05" @bind="_moneyFlowVolume" @bind:after="ApplyAudioAsync" />
+                    </label>
+                </div>
+                <p class="at-dev__note">WebAudio preview approximates cues interactively; authoritative FFmpeg 2-pass loudnorm audio is mastered in offline capture.</p>
+            </article>
+
+            <article class="at-dev__card">
+                <h2>Money Flow &amp; Collector Telemetry</h2>
+                <dl class="at-dev__telemetry">
+                    <div><dt>Available</dt><dd>@(_coverage?.Available == true ? "true" : $"false ({_coverage?.UnavailableReason ?? "unknown"})")</dd></div>
+                    <div><dt>Batches / Covered Rounds</dt><dd>@(_coverage?.BatchesWithQuotes ?? 0) batches · @(_coverage?.CoveredRoundCount ?? 0) / @(_coverage?.ExpectedRoundCount ?? 0) rounds</dd></div>
+                    <div><dt>Buy / Sell Quote Left</dt><dd>@(_coverage?.TotalTakerBuyQuoteLeft.ToString("N0") ?? "0") / @(_coverage?.TotalTakerSellQuoteLeft.ToString("N0") ?? "0")</dd></div>
+                    <div><dt>Buy / Sell Quote Right</dt><dd>@(_coverage?.TotalTakerBuyQuoteRight.ToString("N0") ?? "0") / @(_coverage?.TotalTakerSellQuoteRight.ToString("N0") ?? "0")</dd></div>
+                    <div><dt>Events Processed / Deduped</dt><dd>@GetInt(_mfMetrics, "moneyFlowEventsProcessed") / @GetInt(_mfMetrics, "moneyFlowEventsDeduplicated")</dd></div>
+                    <div><dt>Angels (Started / Completed / Active)</dt><dd>@GetInt(_mfMetrics, "angelCyclesStarted") / @GetInt(_mfMetrics, "angelCyclesCompleted") / @GetInt(_mfMetrics, "activeAngels")</dd></div>
+                    <div><dt>Demons (Started / Completed / Active)</dt><dd>@GetInt(_mfMetrics, "demonCyclesStarted") / @GetInt(_mfMetrics, "demonCyclesCompleted") / @GetInt(_mfMetrics, "activeDemons")</dd></div>
+                    <div><dt>Bags (Pos / Neg / Waiting)</dt><dd>@GetInt(_mfMetrics, "positiveBagsEmitted") / @GetInt(_mfMetrics, "negativeBagsEmitted") / @GetInt(_mfMetrics, "waitingBags")</dd></div>
+                </dl>
+            </article>
+        </section>
+
+        <section class="at-dev__card">
+            <div class="at-dev__audit-head">
+                <h2>Deterministic Audio Timeline Audit</h2>
+                <button type="button" @onclick="RefreshTelemetryAsync" disabled="@(!_engineReady)">Refresh Audit</button>
+            </div>
+            @if (_audioAudit.ValueKind == JsonValueKind.Object)
+            {
+                <div class="at-dev__audit-summary">
+                    <span>Total Events: <strong>@GetInt(_audioAudit, "totalEvents")</strong></span>
+                    <span>Combat: <strong>@GetInt(_audioAudit, "combatEvents")</strong></span>
+                    <span>Angels: <strong>@GetInt(_audioAudit, "angelEvents")</strong></span>
+                    <span>Demons: <strong>@GetInt(_audioAudit, "demonEvents")</strong></span>
+                    <span>Money Flow: <strong>@GetInt(_audioAudit, "moneyFlowEvents")</strong></span>
+                    <span>Finale: <strong>@GetInt(_audioAudit, "finaleEvents")</strong></span>
+                    <span>Dupes Suppressed: <strong>@GetInt(_audioAudit, "duplicateIdsSuppressed")</strong></span>
+                    <span>Burst Throttled: <strong>@GetInt(_audioAudit, "burstEventsThrottled")</strong></span>
+                </div>
+            }
+            @if (_audioEvents.Count > 0)
+            {
+                <div class="at-dev__table-wrap">
+                    <table class="at-dev__table">
+                        <thead>
+                            <tr><th>Time</th><th>Layer</th><th>Type</th><th>Pan</th><th>Vol</th><th>Pri</th><th>ID</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ev in _audioEvents.Take(200))
+                            {
+                                <tr>
+                                    <td>@ev.VideoTimeSeconds.ToString("0.00")s</td>
+                                    <td>@ev.Layer</td>
+                                    <td>@ev.Type</td>
+                                    <td>@ev.Pan.ToString("0.00")</td>
+                                    <td>@ev.Volume.ToString("0.00")</td>
+                                    <td>@ev.Priority</td>
+                                    <td><code>@ev.Id</code></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </main>
+}
+
+<style>
+    .at-dev { min-height: 100vh; padding: 1rem; background: #07101c; color: #e8eef7; display: grid; gap: 1rem; font-family: system-ui, sans-serif; }
+    .at-dev__header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; padding: .75rem 1rem; background: #101d30; border: 1px solid #304766; border-radius: 10px; }
+    .at-dev__badge { margin-left: .75rem; padding: .2rem .6rem; border-radius: 999px; font-size: .75rem; font-weight: 700; }
+    .at-dev__badge.is-synthetic { background: #59330c; color: #ffd48a; border: 1px solid #b56c18; }
+    .at-dev__badge.is-real { background: #114732; color: #a8ffd6; border: 1px solid #28996c; }
+    .at-dev__source { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+    .at-dev__source label, .at-dev__sliders label { display: grid; gap: .25rem; font-size: .82rem; color: #b9c9de; }
+    .at-dev select, .at-dev input[type="number"], .at-dev button { background: #172b42; color: #fff; border: 1px solid #486382; border-radius: 6px; padding: .4rem .65rem; font-size: .85rem; }
+    .at-dev button:not(:disabled) { cursor: pointer; }
+    .at-dev button:disabled { opacity: .5; cursor: not-allowed; }
+    .at-dev__stage-wrap { overflow-x: auto; display: flex; justify-content: center; background: #040911; padding: .75rem; border-radius: 10px; border: 1px solid #23364f; }
+    .at-dev__stage { width: 1280px; height: 720px; flex: 0 0 1280px; border: 1px solid #385170; overflow: hidden; }
+    .at-dev__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+    .at-dev__card { background: #101d30; border: 1px solid #304766; border-radius: 10px; padding: .9rem 1rem; display: grid; gap: .65rem; align-content: start; }
+    .at-dev__card h2 { margin: 0; font-size: 1rem; color: #dbe9ff; }
+    .at-dev__row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .at-dev__scrub { flex: 1 1 260px; display: grid; gap: .2rem; font-size: .82rem; }
+    .at-dev__sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .65rem; }
+    .at-dev__telemetry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem .8rem; margin: 0; font-size: .82rem; }
+    .at-dev__telemetry dt { color: #8fa6c4; font-size: .75rem; }
+    .at-dev__telemetry dd { margin: 0; font-family: ui-monospace, monospace; color: #f0f6ff; }
+    .at-dev__audit-head { display: flex; justify-content: space-between; align-items: center; }
+    .at-dev__audit-summary { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .85rem; padding: .5rem .75rem; background: #0a1422; border-radius: 8px; }
+    .at-dev__table-wrap { max-height: 260px; overflow: auto; border: 1px solid #263a54; border-radius: 8px; }
+    .at-dev__table { width: 100%; border-collapse: collapse; font-size: .78rem; font-family: ui-monospace, monospace; }
+    .at-dev__table th, .at-dev__table td { padding: .35rem .55rem; border-bottom: 1px solid #1d2e45; text-align: left; }
+    .at-dev__table thead th { position: sticky; top: 0; background: #0e1a2b; }
+    .at-dev__note { margin: 0; font-size: .78rem; color: #9ab2d0; }
+</style>
+
+@code {
+    private sealed record AudioEventRow(
+        string Id,
+        string Layer,
+        string Type,
+        double VideoTimeSeconds,
+        double Pan,
+        double Volume,
+        int Priority);
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private Task? _pollTask;
+    private CandleBattlesHost? _hostRef;
+    private int _hostKey;
+    private bool _disposed;
+    private bool _engineReady;
+    private bool _playing;
+    private bool _scanning;
+
+    private string _sourceKind = "mock";
+    private string _selectedScenarioKey = string.Empty;
+    private int _realMatchIdInput = 46908;
+    private int _activeMatchId;
+    private string _culture = "pt";
+    private string? _realDetailStatus;
+
+    private double _scrubSeconds;
+    private int _maxAngelsPerSide = 1;
+    private int _maxDemonsPerSide = 1;
+    private int _maxWaitingBagsPerSide = 4;
+    private int _collectorSpawnCooldownMs = 650;
+    private int _bagCooldownMs = 1050;
+    private int _stopBeforeFinaleMs = 2000;
+
+    private bool _audioMuted;
+    private bool _sfxEnabled = true;
+    private double _musicVolume = 0.55;
+    private double _combatVolume = 0.90;
+    private double _moneyFlowVolume = 0.78;
+
+    private MoneyFlowCoverageSummaryDto? _coverage;
+    private JsonElement _mfMetrics;
+    private JsonElement _audioAudit;
+    private List<AudioEventRow> _audioEvents = [];
+
+    protected override void OnInitialized()
+    {
+        if (!HostEnvironment.IsDevelopment())
+            return;
+
+        var defaultScenario = Catalog.FindByKey("complete-match") ?? Catalog.Scenarios.FirstOrDefault();
+        if (defaultScenario is not null)
+        {
+            _selectedScenarioKey = defaultScenario.Key;
+            _activeMatchId = defaultScenario.MatchId;
+        }
+    }
+
+    private void OnSourceKindChanged()
+    {
+        LoadSelectedSource();
+    }
+
+    private void LoadSelectedSource()
+    {
+        _realDetailStatus = null;
+        if (_sourceKind == "mock")
+        {
+            var scenario = Catalog.FindByKey(_selectedScenarioKey) ?? Catalog.Scenarios.FirstOrDefault();
+            if (scenario is not null)
+            {
+                _selectedScenarioKey = scenario.Key;
+                _activeMatchId = scenario.MatchId;
+            }
+        }
+        else if (_realMatchIdInput > 0)
+        {
+            _activeMatchId = _realMatchIdInput;
+            _ = LoadRealDetailAsync(_realMatchIdInput);
+        }
+
+        ReloadHost();
+    }
+
+    private void ReloadHost()
+    {
+        _playing = false;
+        _engineReady = false;
+        _scrubSeconds = 0;
+        _coverage = null;
+        _mfMetrics = default;
+        _audioAudit = default;
+        _audioEvents = [];
+        _hostKey++;
+    }
+
+    private async Task LoadRealDetailAsync(int matchId)
+    {
+        try
+        {
+            var detail = await ApiClient.GetCandleBattleArcadeTurboDetailAsync(matchId, _lifetime.Token);
+            if (!_disposed && detail is not null)
+            {
+                _realDetailStatus = $"{detail.AssetA.Symbol} vs {detail.AssetB.Symbol} · Score {detail.ScoreA}×{detail.ScoreB} · CanPost={detail.CanPost} ({detail.SkipReason ?? "ready"})";
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Arcade Turbo detail lookup failed for MatchId={MatchId}", matchId);
+            if (!_disposed)
+            {
+                _realDetailStatus = "Arcade Turbo eligibility endpoint unavailable for this MatchId (checking raw feed + money-flow history).";
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task HandleEngineReadyAsync()
+    {
+        if (_disposed || _hostRef is null) return;
+        _engineReady = true;
+        _coverage = _hostRef.LoadedMoneyFlowHistory?.Coverage;
+        await ApplyDensityAsync();
+        await ApplyAudioAsync();
+        await RefreshTelemetryAsync();
+        _pollTask ??= PollLoopAsync(_lifetime.Token);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PlayAsync()
+    {
+        if (_hostRef is null) return;
+        _playing = true;
+        await _hostRef.PlayArcadeTurboPreviewAsync();
+        await RefreshTelemetryAsync();
+    }
+
+    private async Task PauseAsync()
+    {
+        if (_hostRef is null) return;
+        _playing = false;
+        await _hostRef.PauseArcadeTurboPreviewAsync();
+        await RefreshTelemetryAsync();
+    }
+
+    private async Task JumpAsync(double videoSeconds)
+    {
+        if (_hostRef is null) return;
+        _playing = false;
+        _scrubSeconds = Math.Clamp(videoSeconds, 0, 120);
+        await _hostRef.ScrubArcadeTurboPreviewAsync(_scrubSeconds);
+        await RefreshTelemetryAsync();
+    }
+
+    private async Task StepAsync(double deltaSeconds)
+    {
+        await JumpAsync(_scrubSeconds + deltaSeconds);
+    }
+
+    private async Task OnScrubChangedAsync(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var sec))
+            await JumpAsync(sec);
+    }
+
+    private async Task ApplyDensityAsync()
+    {
+        if (_hostRef is null) return;
+        await _hostRef.SetArcadeTurboDensityAsync(new
+        {
+            maxSimultaneousAngelsPerSide = _maxAngelsPerSide,
+            maxSimultaneousDemonsPerSide = _maxDemonsPerSide,
+            maxWaitingBagsPerSide = _maxWaitingBagsPerSide,
+            collectorSpawnCooldownMs = _collectorSpawnCooldownMs,
+            positiveBagCooldownMs = _bagCooldownMs,
+            negativeBagCooldownMs = _bagCooldownMs,
+            stopNewSpawnsBeforeFinaleMs = _stopBeforeFinaleMs
+        });
+    }
+
+    private async Task ApplyAudioAsync()
+    {
+        if (_hostRef is null) return;
+        await _hostRef.ConfigureArcadeTurboAudioAsync(new
+        {
+            music = _musicVolume,
+            combat = _combatVolume,
+            moneyFlow = _moneyFlowVolume,
+            sfxEnabled = _sfxEnabled,
+            muted = _audioMuted
+        });
+    }
+
+    private async Task ScanFullTimelineAsync()
+    {
+        if (_hostRef is null) return;
+        _scanning = true;
+        _playing = false;
+        try
+        {
+            var result = await _hostRef.ScanArcadeTurboTimelineAsync();
+            if (result.HasValue && result.Value.ValueKind == JsonValueKind.Object)
+            {
+                if (result.Value.TryGetProperty("moneyFlowMetrics", out var mf))
+                    _mfMetrics = mf.Clone();
+                if (result.Value.TryGetProperty("audioTimeline", out var timeline))
+                    ApplyAudioTimelineJson(timeline);
+            }
+            _scrubSeconds = 0;
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private async Task PollLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(350));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_playing && _hostRef is not null && _engineReady)
+                {
+                    await InvokeAsync(RefreshTelemetryAsync);
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task RefreshTelemetryAsync()
+    {
+        if (_disposed || _hostRef is null || !_engineReady) return;
+        _coverage = _hostRef.LoadedMoneyFlowHistory?.Coverage ?? _coverage;
+        var mf = await _hostRef.GetArcadeTurboMoneyFlowMetricsAsync();
+        if (mf.HasValue) _mfMetrics = mf.Value.Clone();
+        var timeline = await _hostRef.GetArcadeTurboAudioTimelineAsync();
+        if (timeline.HasValue) ApplyAudioTimelineJson(timeline.Value);
+    }
+
+    private void ApplyAudioTimelineJson(JsonElement timeline)
+    {
+        if (timeline.ValueKind != JsonValueKind.Object) return;
+        if (timeline.TryGetProperty("audit", out var audit))
+            _audioAudit = audit.Clone();
+
+        var list = new List<AudioEventRow>();
+        if (timeline.TryGetProperty("events", out var eventsEl) && eventsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in eventsEl.EnumerateArray())
+            {
+                list.Add(new AudioEventRow(
+                    item.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "",
+                    item.TryGetProperty("layer", out var lEl) ? lEl.GetString() ?? "" : "",
+                    item.TryGetProperty("type", out var tEl) ? tEl.GetString() ?? "" : "",
+                    item.TryGetProperty("videoTimeSeconds", out var vEl) && vEl.TryGetDouble(out var v) ? v : 0,
+                    item.TryGetProperty("pan", out var pEl) && pEl.TryGetDouble(out var p) ? p : 0,
+                    item.TryGetProperty("volume", out var volEl) && volEl.TryGetDouble(out var vol) ? vol : 0,
+                    item.TryGetProperty("priority", out var priEl) && priEl.TryGetInt32(out var pri) ? pri : 0));
+            }
+        }
+        _audioEvents = list;
+    }
+
+    private static int GetInt(JsonElement element, string property)
+        => element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(property, out var val)
+            && val.TryGetInt32(out var num)
+                ? num
+                : 0;
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        if (_pollTask is not null)
+        {
+            try { await _pollTask; } catch (OperationCanceledException) { }
+        }
+        _lifetime.Dispose();
+    }
+}

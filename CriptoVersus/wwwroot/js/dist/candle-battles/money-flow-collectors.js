@@ -1,4 +1,4 @@
-import { CollectorRenderer, collectorAtlasesAvailable, } from './money-flow-collector-renderer.js?v=20261128b';
+import { CollectorRenderer, collectorAtlasesAvailable, } from './money-flow-collector-renderer.js?v=20261129a';
 const ARENA_SAFE_LEFT = { left: 180, right: 560 };
 const ARENA_SAFE_RIGHT = { left: 720, right: 1100 };
 /** Bottom of the fixed top HUD panel (24..178) plus one bag body height. */
@@ -167,11 +167,53 @@ export class CollectorController {
         this.cycles = new Map();
         this.cooldown = { left: 0, right: 0 };
         this.sequence = 0;
+        this.angelCyclesStarted = 0;
+        this.angelCyclesCompleted = 0;
+        this.demonCyclesStarted = 0;
+        this.demonCyclesCompleted = 0;
         this.quality = options.quality;
         this.reducedMotion = options.reducedMotion;
+        this.deterministicFrames = options.deterministicFrames === true;
+        this.maxAngelsPerSide = options.maxAngelsPerSide;
+        this.maxDemonsPerSide = options.maxDemonsPerSide;
+        this.maxCollectorsPerSide = options.maxCollectorsPerSide;
+        this.spawnCooldownMs = options.spawnCooldownMs;
+        this.startWaitMs = options.startWaitMs;
+        this.onLifecycleEvent = options.onLifecycleEvent;
         this.enabled = options.enabled && collectorAtlasesAvailable(scene);
-        if (this.enabled)
-            this.renderer = new CollectorRenderer(scene, options.reducedMotion || options.quality === 'low');
+        if (this.enabled) {
+            this.renderer = new CollectorRenderer(scene, options.reducedMotion || options.quality === 'low', this.deterministicFrames);
+        }
+    }
+    updateConfig(config) {
+        if (config.maxAngelsPerSide != null)
+            this.maxAngelsPerSide = config.maxAngelsPerSide;
+        if (config.maxDemonsPerSide != null)
+            this.maxDemonsPerSide = config.maxDemonsPerSide;
+        if (config.maxCollectorsPerSide != null)
+            this.maxCollectorsPerSide = config.maxCollectorsPerSide;
+        if (config.spawnCooldownMs != null)
+            this.spawnCooldownMs = config.spawnCooldownMs;
+        if (config.startWaitMs != null)
+            this.startWaitMs = config.startWaitMs;
+    }
+    getStats() {
+        let activeAngels = 0;
+        let activeDemons = 0;
+        for (const cycle of this.cycles.values()) {
+            if (cycle.positive)
+                activeAngels++;
+            else
+                activeDemons++;
+        }
+        return {
+            angelCyclesStarted: this.angelCyclesStarted,
+            angelCyclesCompleted: this.angelCyclesCompleted,
+            demonCyclesStarted: this.demonCyclesStarted,
+            demonCyclesCompleted: this.demonCyclesCompleted,
+            activeAngels,
+            activeDemons,
+        };
     }
     get available() { return this.enabled && this.renderer != null; }
     setEnabled(enabled) {
@@ -222,6 +264,11 @@ export class CollectorController {
         this.cycles.clear();
         this.cooldown.left = 0;
         this.cooldown.right = 0;
+        this.sequence = 0;
+        this.angelCyclesStarted = 0;
+        this.angelCyclesCompleted = 0;
+        this.demonCyclesStarted = 0;
+        this.demonCyclesCompleted = 0;
     }
     destroy() {
         this.reset();
@@ -231,16 +278,28 @@ export class CollectorController {
         if (this.cooldown[side] > 0)
             return;
         const sideCycles = [...this.cycles.values()].filter(cycle => cycle.side === side);
-        if (sideCycles.length >= collectorLimit(this.quality, this.reducedMotion))
+        const maxPerSide = this.maxCollectorsPerSide ?? collectorLimit(this.quality, this.reducedMotion);
+        if (sideCycles.length >= maxPerSide)
             return;
-        const candidates = this.bags.availableBags(side).filter(bag => bag.active && bag.state === 'AVAILABLE');
-        const activeBags = candidates.length + sideCycles.length;
-        if (!shouldStartCollector(candidates, activeBags))
-            return;
-        const positiveEnergy = frame.energy[side].positive;
-        const negativeEnergy = frame.energy[side].negative;
+        const allCandidates = this.bags.availableBags(side).filter(bag => bag.active && bag.state === 'AVAILABLE');
         const activePositive = sideCycles.filter(cycle => cycle.positive).length;
         const activeNegative = sideCycles.length - activePositive;
+        const canAngel = this.maxAngelsPerSide == null || activePositive < this.maxAngelsPerSide;
+        const canDemon = this.maxDemonsPerSide == null || activeNegative < this.maxDemonsPerSide;
+        const candidates = allCandidates.filter(bag => (bag.positive ? canAngel : canDemon));
+        const activeBags = candidates.length + sideCycles.length;
+        if (this.startWaitMs != null) {
+            if (!candidates.length)
+                return;
+            const oldest = Math.max(...candidates.map(bag => bag.availableAge));
+            if (candidates.length < 2 && oldest < this.startWaitMs)
+                return;
+        }
+        else if (!shouldStartCollector(candidates, activeBags)) {
+            return;
+        }
+        const positiveEnergy = frame.energy[side].positive;
+        const negativeEnergy = frame.energy[side].negative;
         let preferredPositive = positiveEnergy >= negativeEnergy;
         // Do not let a persistent buy stream starve sell bags (or vice versa)
         // while the opposite polarity is waiting on the same side. A side can
@@ -273,7 +332,7 @@ export class CollectorController {
         const cycle = {
             id, side, positive: selection.positive, bagId: selection.id,
             state: selection.positive ? 'angel-fly-empty' : 'demon-emerge',
-            stateAge: 0, age: 0,
+            stateAge: 0, portalAge: 0, age: 0,
             x: selection.positive
                 ? clamp(selection.x + angelSide * (110 + jitter), anchors.collectionBounds.left, anchors.collectionBounds.right)
                 : portalX,
@@ -283,12 +342,17 @@ export class CollectorController {
             grabbed: false,
         };
         this.cycles.set(id, cycle);
+        if (cycle.positive)
+            this.angelCyclesStarted++;
+        else
+            this.demonCyclesStarted++;
         this.renderer?.create(id, side, selection.positive ? 'positive' : 'negative', cycle.x, cycle.y);
         this.enterState(cycle);
+        this.emitLifecycle('started', cycle);
         // Establish the first frame's portal, mask and offset before any update
         // tick: an emerging demon is clipped by the ground mask from frame one.
         this.position(cycle, selection, anchors);
-        this.cooldown[side] = this.quality === 'high' ? 900 : 1300;
+        this.cooldown[side] = this.spawnCooldownMs ?? (this.quality === 'high' ? 900 : 1300);
     }
     updateCycle(cycle, delta, anchors) {
         const bag = this.bags.bagById(cycle.bagId);
@@ -298,6 +362,7 @@ export class CollectorController {
         }
         cycle.age += delta;
         cycle.stateAge += delta;
+        cycle.portalAge += delta;
         this.advanceMotion(cycle, delta, bag, anchors);
         this.position(cycle, bag, anchors);
         const groundY = anchors.ground.y;
@@ -316,8 +381,16 @@ export class CollectorController {
             cycle.state = next;
             cycle.stateAge = 0;
             this.enterState(cycle);
+            if (this.deterministicFrames)
+                this.position(cycle, bag, anchors);
+            this.emitLifecycle('state_changed', cycle);
         }
         if (isCollectorTerminal({ ...stepInput, state: cycle.state, stateAge: cycle.stateAge })) {
+            if (cycle.positive)
+                this.angelCyclesCompleted++;
+            else
+                this.demonCyclesCompleted++;
+            this.emitLifecycle('completed', cycle);
             this.bags.completeCollection(cycle.bagId, cycle.id);
             this.renderer?.remove(cycle.id);
             this.cycles.delete(cycle.id);
@@ -424,6 +497,9 @@ export class CollectorController {
             this.renderer?.setPortal(cycle.id, cycle.portalX, groundY, true, masked, closing);
         }
         this.renderer?.setPosition(cycle.id, cycle.x, cycle.y, direction);
+        if (this.deterministicFrames) {
+            this.renderer?.syncDeterministicFrame(cycle.id, cycle.state, cycle.stateAge, cycle.portalAge, direction);
+        }
         // A carried bag keeps its coordinates on the collector so the terminal
         // effect (demon portal burn) lands where the bag actually is.
         if (bag.state === 'CARRIED') {
@@ -435,6 +511,7 @@ export class CollectorController {
         }
     }
     cancel(cycle) {
+        this.emitLifecycle('cancelled', cycle);
         const bag = this.bags.bagById(cycle.bagId);
         if (bag?.state === 'CARRIED')
             this.bags.completeCollection(cycle.bagId, cycle.id);
@@ -442,5 +519,19 @@ export class CollectorController {
             this.bags.releaseReservation(cycle.bagId, cycle.id);
         this.renderer?.remove(cycle.id);
         this.cycles.delete(cycle.id);
+    }
+    emitLifecycle(kind, cycle) {
+        if (!this.onLifecycleEvent)
+            return;
+        this.onLifecycleEvent({
+            collectorId: cycle.id,
+            kind,
+            side: cycle.side,
+            polarity: cycle.positive ? 'positive' : 'negative',
+            state: cycle.state,
+            bagId: cycle.bagId,
+            x: cycle.x,
+            y: cycle.y,
+        });
     }
 }

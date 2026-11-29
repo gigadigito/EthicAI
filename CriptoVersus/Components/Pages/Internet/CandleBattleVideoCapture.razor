@@ -7,7 +7,16 @@
 
 <PageTitle>Candle Battle | CriptoVersus</PageTitle>
 <link rel="stylesheet" href="/css/candle-battles-video-capture.css?v=20261128b" />
-@if (IsVideoCapture)
+@if (IsArcadeTurboCapture)
+{
+    <link rel="stylesheet" href="/css/candle-battles-arcade-turbo.css?v=20261129a" />
+    <main class="candle-video-capture candle-video-capture--arcade-turbo"
+          data-candle-video-capture="true"
+          data-video-format="arcade_turbo">
+        <CandleBattlesHost MatchId="MatchId" Culture="@NormalizedCulture" ArcadeTurboCapture="true" />
+    </main>
+}
+else if (IsVideoCapture)
 {
     <main class="candle-video-capture" data-candle-video-capture="true">
         <CandleBattlesHost MatchId="MatchId" Culture="@NormalizedCulture" VideoCapture="true" />
@@ -24,6 +33,7 @@ else
     [Parameter, SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
     private string NormalizedCulture => AppCulture.NormalizeRouteCulture(Culture);
     private bool IsVideoCapture => string.Equals(Mode, "videoCapture", StringComparison.Ordinal);
+    private bool IsArcadeTurboCapture => string.Equals(Mode, "arcadeTurboCapture", StringComparison.Ordinal);
 }
 
 <style>

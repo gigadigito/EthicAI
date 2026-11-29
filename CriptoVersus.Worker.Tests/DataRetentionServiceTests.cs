@@ -132,6 +132,74 @@ public sealed class DataRetentionServiceTests
         Assert.Empty(await db.MatchMetricHourlyAggregate.ToListAsync());
     }
 
+    [Fact]
+    public async Task RunOnceAsync_DeletesExpiredMoneyFlowBatchesWhileRespectingRetentionWindowAndDryRun()
+    {
+        using var db = CreateDbContext();
+        SeedCoreGraph(db);
+
+        var nowUtc = new DateTime(2026, 05, 28, 12, 0, 0, DateTimeKind.Utc);
+        var nowOffset = new DateTimeOffset(nowUtc, TimeSpan.Zero);
+
+        var expiredMatch = await db.Match.FirstAsync(m => m.MatchId == 1);
+        expiredMatch.EndTime = nowUtc.AddDays(-20);
+
+        db.Match.Add(new Match
+        {
+            MatchId = 2,
+            TeamAId = 1,
+            TeamBId = 1,
+            ScoreA = 0,
+            ScoreB = 0,
+            Status = MatchStatus.Completed,
+            EndTime = nowUtc.AddDays(-5)
+        });
+
+        db.WhaleOceanActivityBatch.AddRange(
+            new DAL.NftFutebol.WhaleOceanActivityBatch
+            {
+                WhaleOceanActivityBatchId = 1,
+                MatchId = 1,
+                Symbol = "BTCUSDT",
+                SourceId = "w1",
+                Sequence = 1,
+                WindowStartUtc = nowOffset.AddDays(-20),
+                WindowEndUtc = nowOffset.AddDays(-20).AddMilliseconds(250),
+                EventTimeUtc = nowOffset.AddDays(-20),
+                TradeCount = 5,
+                TakerBuyQuote = 1000m,
+                TakerSellQuote = 500m,
+                NetQuote = 500m
+            },
+            new DAL.NftFutebol.WhaleOceanActivityBatch
+            {
+                WhaleOceanActivityBatchId = 2,
+                MatchId = 2,
+                Symbol = "BTCUSDT",
+                SourceId = "w1",
+                Sequence = 2,
+                WindowStartUtc = nowOffset.AddDays(-5),
+                WindowEndUtc = nowOffset.AddDays(-5).AddMilliseconds(250),
+                EventTimeUtc = nowOffset.AddDays(-5),
+                TradeCount = 5,
+                TakerBuyQuote = 2000m,
+                TakerSellQuote = 1000m,
+                NetQuote = 1000m
+            });
+        await db.SaveChangesAsync();
+
+        var dryRunSummary = await CreateService(db, nowUtc, dryRun: true).RunOnceAsync(CancellationToken.None);
+        Assert.True(dryRunSummary.DryRun);
+        Assert.Equal(1, dryRunSummary.MoneyFlowBatchesDeleted);
+        Assert.Equal(2, await db.WhaleOceanActivityBatch.CountAsync());
+
+        var applySummary = await CreateService(db, nowUtc, dryRun: false).RunOnceAsync(CancellationToken.None);
+        Assert.False(applySummary.DryRun);
+        Assert.Equal(1, applySummary.MoneyFlowBatchesDeleted);
+        var remaining = Assert.Single(await db.WhaleOceanActivityBatch.ToListAsync());
+        Assert.Equal(2, remaining.WhaleOceanActivityBatchId);
+    }
+
     private static DataRetentionService CreateService(EthicAIDbContext db, DateTime nowUtc, bool dryRun)
     {
         return new DataRetentionService(

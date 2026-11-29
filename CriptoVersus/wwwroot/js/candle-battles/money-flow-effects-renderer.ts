@@ -151,9 +151,11 @@ const MAX_TERMINAL_FX = 6;
 export class MoneyFlowTerminalFx {
     private readonly items: TerminalFxSprite[] = [];
     private reducedMotion: boolean;
+    private readonly maxActive: number;
 
-    constructor(private readonly scene: PhaserTypes.Scene, options: { reducedMotion: boolean }) {
+    constructor(private readonly scene: PhaserTypes.Scene, options: { reducedMotion: boolean; maxActive?: number }) {
         this.reducedMotion = options.reducedMotion === true;
+        this.maxActive = Math.max(2, Math.min(12, Math.round(options.maxActive ?? MAX_TERMINAL_FX)));
     }
 
     get available(): boolean { return moneyFlowEffectsAvailable(this.scene); }
@@ -168,7 +170,7 @@ export class MoneyFlowTerminalFx {
         if (!this.available) return false;
         let item = this.items.find(candidate => !candidate.active);
         if (!item) {
-            if (this.items.length >= MAX_TERMINAL_FX) return false;
+            if (this.items.length >= this.maxActive) return false;
             item = {
                 active: false,
                 sprite: this.scene.add.sprite(0, 0, MONEY_FLOW_EFFECTS_ATLAS, 'bag-burn-1')

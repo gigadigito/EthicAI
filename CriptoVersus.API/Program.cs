@@ -95,6 +95,9 @@ builder.Services.AddScoped<IPriceCrossoverSocialService, PriceCrossoverSocialSer
 builder.Services.AddScoped<IPriceCrossoverHighlightSelector, PriceCrossoverHighlightSelector>();
 builder.Services.AddScoped<ICandleBattlePublicationService, CandleBattlePublicationService>();
 builder.Services.AddScoped<ICandleBattleSocialService, CandleBattleSocialService>();
+builder.Services.AddScoped<IMoneyFlowHistoryService, MoneyFlowHistoryService>();
+builder.Services.AddScoped<ICandleBattleArcadeTurboPublicationService, CandleBattleArcadeTurboPublicationService>();
+builder.Services.AddScoped<ICandleBattleArcadeTurboService, CandleBattleArcadeTurboService>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.Configure<ArenaPressureRankingOptions>(
     builder.Configuration.GetSection(ArenaPressureRankingOptions.SectionName));
@@ -120,6 +123,8 @@ builder.Services.Configure<PriceCrossoverOptions>(
     builder.Configuration.GetSection(PriceCrossoverOptions.SectionName));
 builder.Services.Configure<CandleBattleSocialOptions>(
     builder.Configuration.GetSection(CandleBattleSocialOptions.SectionName));
+builder.Services.Configure<CandleBattleArcadeTurboOptions>(
+    builder.Configuration.GetSection(CandleBattleArcadeTurboOptions.SectionName));
 builder.Services.Configure<CandleBattleBroadcastOptions>(
     builder.Configuration.GetSection(CandleBattleBroadcastOptions.SectionName));
 builder.Services.Configure<CriptoVersusAiOptions>(

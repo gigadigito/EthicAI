@@ -1,0 +1,70 @@
+/* Candle Battle — Arcade Turbo (arcade_turbo) 1280x720 broadcast overrides.
+   Loaded ONLY alongside ArcadeTurboCapture / ArcadeTurboPreview so the
+   existing Replay Cinematic CSS (candle-battles-video-capture.css) stays untouched. */
+
+.candle-video-capture--arcade-turbo {
+    width: 1280px;
+    height: 720px;
+    overflow: hidden;
+    background: #06101c;
+}
+
+.candle-battles--video-capture.candle-battles--arcade-turbo {
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-rows: 104px 480px 136px;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 24%, rgba(20, 62, 92, 0.34), #06101c 74%);
+}
+
+/* Header badge reads as an authentic arcade broadcast, never a replay tag. */
+.candle-battles--video-capture.candle-battles--arcade-turbo [data-cb="mode"] {
+    background: linear-gradient(90deg, rgba(167, 255, 0, 0.16), rgba(49, 211, 208, 0.16));
+    border: 1px solid rgba(167, 255, 0, 0.45);
+    color: #dfffaa;
+    letter-spacing: 0.08em;
+    font-weight: 800;
+    padding: 0.28rem 0.72rem;
+    border-radius: 999px;
+}
+
+.candle-battles--video-capture.candle-battles--arcade-turbo [data-cb="mode"].is-finished {
+    background: linear-gradient(90deg, rgba(255, 204, 77, 0.2), rgba(255, 138, 61, 0.2));
+    border-color: rgba(255, 204, 77, 0.55);
+    color: #ffe89e;
+}
+
+/* Arena surface keeps Money Flow panels crisp inside the top corners while
+   avoiding collisions with the scoreboard and side strength bars. */
+.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__canvas {
+    position: relative;
+    width: 1280px;
+    height: 480px;
+    overflow: hidden;
+}
+
+.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__arena-status {
+    top: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__force {
+    bottom: 12px;
+}
+
+/* Dynamic confrontation count (17, 18, or any resolved ExpectedRounds). */
+.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__tiles {
+    display: grid;
+    grid-template-columns: repeat(var(--cb-expected-rounds, 18), minmax(0, 1fr));
+    gap: 4px;
+}
+
+.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__tiles > i {
+    min-width: 0;
+    height: 18px;
+}

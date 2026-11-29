@@ -1,4 +1,4 @@
-import { MONEY_FLOW_EFFECTS_ATLAS, INFERNAL_PIT_FRAMES } from './money-flow-effects-renderer.js?v=20261128b';
+import { MONEY_FLOW_EFFECTS_ATLAS, INFERNAL_PIT_FRAMES } from './money-flow-effects-renderer.js?v=20261129a';
 const COLLECTOR_ATLAS = 'money-flow-collectors';
 const EFFECT_ATLAS = MONEY_FLOW_EFFECTS_ATLAS;
 /**
@@ -120,10 +120,11 @@ export function registerCollectorAnimations(scene) {
 }
 /** Phaser-only owner of collector sprites, portal depth and ground clipping. */
 export class CollectorRenderer {
-    constructor(scene, reducedMotion) {
+    constructor(scene, reducedMotion, deterministicMode = false) {
         this.scene = scene;
         this.visuals = new Map();
         this.reducedMotion = reducedMotion;
+        this.deterministicMode = deterministicMode;
         registerCollectorAnimations(scene);
     }
     create(id, side, polarity, x, y) {
@@ -184,9 +185,49 @@ export class CollectorRenderer {
         visual.sprite.setScale(visual.polarity === 'positive' ? .58 : .62);
         if (!key)
             return;
+        if (this.deterministicMode) {
+            visual.sprite.anims.stop();
+            const first = collectorAnimationFrames(key, visual.direction)[0];
+            if (first)
+                visual.sprite.setTexture(COLLECTOR_ATLAS, first);
+            return;
+        }
         visual.sprite.anims.play(`money-flow-${key}-${visual.direction}`, true);
         if (this.reducedMotion)
             visual.sprite.anims.pause();
+    }
+    syncDeterministicFrame(id, state, stateAgeMs, portalAgeMs, direction) {
+        const visual = this.visuals.get(id);
+        if (!visual)
+            return;
+        visual.direction = direction;
+        if (state === 'demon-tug') {
+            visual.sprite.anims.stop();
+            visual.sprite.setTexture(COLLECTOR_ATLAS, 'demon-tug-1').setScale(.52);
+        }
+        else {
+            const key = collectorAnimationForState(state);
+            visual.sprite.setScale(visual.polarity === 'positive' ? .58 : .62);
+            if (key) {
+                const spec = SPECS[key]?.(direction);
+                if (spec && spec.frames.length > 0) {
+                    const frameIdx = this.reducedMotion
+                        ? 0
+                        : spec.repeat === -1
+                            ? Math.floor((Math.max(0, stateAgeMs) / 1000) * spec.frameRate) % spec.frames.length
+                            : Math.min(spec.frames.length - 1, Math.floor((Math.max(0, stateAgeMs) / 1000) * spec.frameRate));
+                    visual.sprite.anims.stop();
+                    visual.sprite.setTexture(COLLECTOR_ATLAS, spec.frames[frameIdx]);
+                }
+            }
+        }
+        if (visual.portal.visible) {
+            const pitIdx = this.reducedMotion
+                ? 0
+                : Math.floor((Math.max(0, portalAgeMs) / 1000) * 10) % INFERNAL_PIT_FRAMES;
+            visual.portal.anims.stop();
+            visual.portal.setTexture(EFFECT_ATLAS, `infernal-pit-${pitIdx + 1}`);
+        }
     }
     setPosition(id, x, y, direction) {
         const visual = this.visuals.get(id);
@@ -229,10 +270,12 @@ export class CollectorRenderer {
         if (visible) {
             visual.portalLip.lineStyle(5, 0x26070a, .95).strokeEllipse(x, groundY + 7, 94 * openness, 24 * openness);
             visual.portalLip.lineStyle(2, 0xff4b1f, .65).strokeEllipse(x, groundY + 5, 82 * openness, 18 * openness);
-            if (!visual.portal.anims.isPlaying)
-                visual.portal.anims.play('money-flow-infernal-pit');
-            if (this.reducedMotion)
-                visual.portal.anims.pause();
+            if (!this.deterministicMode) {
+                if (!visual.portal.anims.isPlaying)
+                    visual.portal.anims.play('money-flow-infernal-pit');
+                if (this.reducedMotion)
+                    visual.portal.anims.pause();
+            }
         }
         else
             visual.portal.anims.stop();

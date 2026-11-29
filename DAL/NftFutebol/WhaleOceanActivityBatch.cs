@@ -26,4 +26,15 @@ public sealed class WhaleOceanActivityBatch
     public long LargeSell { get; set; }
     public long SharkSell { get; set; }
     public long WhaleSell { get; set; }
+    public DateTimeOffset? WindowEndUtc { get; set; }
+    public decimal? TakerBuyQuote { get; set; }
+    public decimal? TakerSellQuote { get; set; }
+    public decimal? NetQuote { get; set; }
+    public decimal? TotalBaseQuantity { get; set; }
+    public decimal? TakerBuyBaseQuantity { get; set; }
+    public decimal? TakerSellBaseQuantity { get; set; }
+    public decimal? FirstPrice { get; set; }
+    public decimal? LastPrice { get; set; }
+    public decimal? HighPrice { get; set; }
+    public decimal? LowPrice { get; set; }
 }

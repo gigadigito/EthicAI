@@ -143,7 +143,9 @@ var mediaContentTypeProvider = CreateMediaContentTypeProvider();
 // unless explicitly enabled and authenticated through a header (never a URL token).
 app.Use(async (context, next) =>
 {
-    if (string.Equals(context.Request.Query["mode"], "videoCapture", StringComparison.Ordinal)
+    var mode = context.Request.Query["mode"].ToString();
+    if ((string.Equals(mode, "videoCapture", StringComparison.Ordinal)
+            || string.Equals(mode, "arcadeTurboCapture", StringComparison.Ordinal))
         && !ArenaPressureCaptureAccess.IsAuthorized(context, app.Environment, app.Configuration))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -171,6 +173,7 @@ if (!app.Environment.IsDevelopment())
     app.Use(async (context, next) =>
     {
         if (context.Request.Path.StartsWithSegments("/dev/candle-battle")
+            || context.Request.Path.StartsWithSegments("/dev/candle-battle-arcade-turbo-preview")
             || context.Request.Path.StartsWithSegments("/dev/match-preview"))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;

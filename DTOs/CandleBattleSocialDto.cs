@@ -3,6 +3,7 @@ namespace DTOs;
 public static class CandleBattleSocialCategories
 {
     public const string Highlight = "candle_battle_highlight";
+    public const string ArcadeTurbo = "candle_battle_arcade_turbo";
 }
 
 public sealed class CandleBattleSocialAssetDto

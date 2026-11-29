@@ -1,6 +1,7 @@
-import { getMoneyFlowBuffer, inspectMoneyFlowBuffer } from './money-flow.js?v=20261128b';
-import { CollectorController, normalizeCollectorQuality, } from './money-flow-collectors.js?v=20261128b';
-import { BAG_ABSORB_MS, BAG_LANDING_MS, MONEY_FLOW_EFFECTS_ATLAS, MoneyFlowTerminalFx, bagFrameForPhase, moneyFlowEffectsAvailable, moneyBagSourceBounds, prepareMoneyFlowEffectsTextures, positiveBagWingsFrame, } from './money-flow-effects-renderer.js?v=20261128b';
+import { getMoneyFlowBuffer, inspectMoneyFlowBuffer } from './money-flow.js?v=20261129a';
+import { CollectorController, normalizeCollectorQuality, } from './money-flow-collectors.js?v=20261129a';
+import { normalizeArcadeTurboDensity } from './arcade-turbo-money-flow.js?v=20261129a';
+import { BAG_ABSORB_MS, BAG_LANDING_MS, MONEY_FLOW_EFFECTS_ATLAS, MoneyFlowTerminalFx, bagFrameForPhase, moneyFlowEffectsAvailable, moneyBagSourceBounds, prepareMoneyFlowEffectsTextures, positiveBagWingsFrame, } from './money-flow-effects-renderer.js?v=20261129a';
 const emptyCounters = () => ({
     left: { buy: 0, sell: 0, partial: false },
     right: { buy: 0, sell: 0, partial: false },
@@ -361,9 +362,14 @@ export class MoneyFlowController {
         this.counter = new MoneyFlowEventCounter();
         this.enabled = false;
         this.particleSequence = 0;
+        this.positiveBagsEmitted = 0;
+        this.negativeBagsEmitted = 0;
         this.collectorsConfigured = options.collectorsEnabled === true;
         this.reducedMotion = options.reducedMotion === true;
         this.diagnostics = options.diagnostics === true;
+        this.historicalMode = options.historicalMode === true;
+        this.densityConfig = normalizeArcadeTurboDensity(options.densityConfig);
+        this.onVisualEvent = options.onVisualEvent;
         this.diagnosticGraphics = this.diagnostics
             ? this.scene.add.graphics().setDepth(15).setVisible(true)
             : undefined;
@@ -372,7 +378,10 @@ export class MoneyFlowController {
         this.spriteMode = moneyFlowEffectsAvailable(scene);
         if (this.spriteMode)
             prepareMoneyFlowEffectsTextures(scene);
-        this.terminalFx = new MoneyFlowTerminalFx(scene, { reducedMotion: this.reducedMotion });
+        this.terminalFx = new MoneyFlowTerminalFx(scene, {
+            reducedMotion: this.reducedMotion,
+            maxActive: this.historicalMode ? this.densityConfig.maxTerminalFx : undefined,
+        });
         this.effects = {
             left: this.createSideFx(),
             right: this.createSideFx()
@@ -393,6 +402,15 @@ export class MoneyFlowController {
             enabled: this.collectorsConfigured,
             quality: normalizeCollectorQuality(options.collectorQuality),
             reducedMotion: options.reducedMotion === true,
+            deterministicFrames: options.deterministicFrames === true || this.historicalMode,
+            maxAngelsPerSide: this.historicalMode ? this.densityConfig.maxSimultaneousAngelsPerSide : undefined,
+            maxDemonsPerSide: this.historicalMode ? this.densityConfig.maxSimultaneousDemonsPerSide : undefined,
+            maxCollectorsPerSide: this.historicalMode ? this.densityConfig.maxSimultaneousCollectorsPerSide : undefined,
+            spawnCooldownMs: this.historicalMode ? this.densityConfig.collectorSpawnCooldownMs : undefined,
+            startWaitMs: this.historicalMode ? this.densityConfig.collectorStartWaitMs : undefined,
+            onLifecycleEvent: this.onVisualEvent
+                ? collector => this.onVisualEvent?.({ kind: 'collector_lifecycle', collector })
+                : undefined,
         });
     }
     createBagView() {
@@ -451,6 +469,97 @@ export class MoneyFlowController {
             this.effects[side].state.reset();
         if (this.enabled)
             this.consumeBufferedBatches();
+    }
+    /**
+     * Arcade Turbo historical match setup. Unlike setLiveMatch, this never reads
+     * the live SignalR buffer.
+     */
+    setHistoricalMatch(matchId, leftSymbol, rightSymbol, enabled) {
+        const normalizedSymbols = { left: leftSymbol.toUpperCase(), right: rightSymbol.toUpperCase() };
+        const changed = this.matchId !== matchId
+            || this.symbols.left !== normalizedSymbols.left
+            || this.symbols.right !== normalizedSymbols.right;
+        this.matchId = matchId;
+        this.symbols = normalizedSymbols;
+        this.enabled = enabled;
+        if (changed) {
+            this.round = undefined;
+            this.reset();
+        }
+        this.collectors.setEnabled(enabled && this.collectorsConfigured);
+        if (!enabled)
+            this.clearParticles();
+    }
+    /**
+     * Arcade Turbo historical round transition. Never clears in-flight bags or
+     * active angels/demons across 5-minute round boundaries.
+     */
+    setHistoricalRound(round) {
+        if (round && (!Number.isFinite(round.startMs) || !Number.isFinite(round.endMs) || round.endMs <= round.startMs))
+            return;
+        if (this.round?.id === round?.id)
+            return;
+        this.round = round;
+        if (round)
+            this.counter.setRound(round.id);
+    }
+    /** Directly ingests one persisted historical Money Flow batch for a specific side/round. */
+    ingestHistoricalBatch(round, batch, explicitSide) {
+        if (!this.enabled || !this.matchId)
+            return false;
+        this.setHistoricalRound(round);
+        const sides = explicitSide ? [explicitSide] : moneyFlowSidesForBatch(batch, this.symbols);
+        if (sides.length === 0)
+            return false;
+        const acceptedSides = [];
+        for (const side of sides) {
+            const key = `${side}:${batch.symbol.toUpperCase()}:${batch.sequence}`;
+            if (this.lastSequence.has(key))
+                continue;
+            this.lastSequence.set(key, batch.sequence);
+            acceptedSides.push(side);
+        }
+        if (acceptedSides.length === 0)
+            return false;
+        const decision = decideMoneyFlow(batch);
+        const buy = this.volumeNormalizer.observe(batch.symbol, 'buy', batch.takerBuyQuote, batch.isPartial);
+        const sell = this.volumeNormalizer.observe(batch.symbol, 'sell', batch.takerSellQuote, batch.isPartial);
+        for (const side of acceptedSides) {
+            this.effects[side].state.ingest(batch, decision.buyIntensity, decision.sellIntensity);
+            if (buy.amount > 0)
+                this.counter.accept(round.id, side, batch, 'buy', buy.amount);
+            if (sell.amount > 0)
+                this.counter.accept(round.id, side, batch, 'sell', sell.amount);
+        }
+        return true;
+    }
+    updateDensityConfig(partial) {
+        this.densityConfig = normalizeArcadeTurboDensity({ ...this.densityConfig, ...partial });
+        if (this.historicalMode) {
+            this.collectors.updateConfig({
+                maxAngelsPerSide: this.densityConfig.maxSimultaneousAngelsPerSide,
+                maxDemonsPerSide: this.densityConfig.maxSimultaneousDemonsPerSide,
+                maxCollectorsPerSide: this.densityConfig.maxSimultaneousCollectorsPerSide,
+                spawnCooldownMs: this.densityConfig.collectorSpawnCooldownMs,
+                startWaitMs: this.densityConfig.collectorStartWaitMs,
+            });
+        }
+        return this.densityConfig;
+    }
+    getArcadeTurboStats() {
+        const cStats = this.collectors.getStats();
+        let waitingBags = 0;
+        this.bags.forEach(bag => {
+            if (bag.active && (bag.state === 'FLOWING' || bag.state === 'AVAILABLE'))
+                waitingBags++;
+        });
+        return {
+            ...cStats,
+            positiveBagsEmitted: this.positiveBagsEmitted,
+            negativeBagsEmitted: this.negativeBagsEmitted,
+            waitingBags,
+            activeTerminalFx: this.terminalFx.activeCount,
+        };
     }
     /** Reconciles the current official window without replaying frozen parcels. */
     resumeAfterFreeze(round) {
@@ -523,6 +632,81 @@ export class MoneyFlowController {
         // clipping before labels are positioned, keeping both in the same tick.
         this.updateFinancialLabels(anchors);
     }
+    /**
+     * Deterministic Arcade Turbo visual step. Steps bags, collectors, terminal effects,
+     * and labels without consulting the live SignalR buffer or wall clock.
+     */
+    updateHistorical(deltaMs, left, right, allowBagSpawns, allowCollectorSpawns, renderVisuals = true) {
+        if (!this.enabled || !this.matchId)
+            return;
+        const anchors = { left, right };
+        const maxWaiting = this.densityConfig.maxWaitingBagsPerSide;
+        for (const side of SIDES) {
+            const fx = this.effects[side];
+            fx.state.advance(deltaMs);
+            fx.positiveCooldown = Math.max(0, fx.positiveCooldown - deltaMs);
+            fx.negativeCooldown = Math.max(0, fx.negativeCooldown - deltaMs);
+            if (renderVisuals)
+                this.drawGlow(fx, anchors[side].body.x, anchors[side].body.y);
+            if (!allowBagSpawns)
+                continue;
+            let sideWaiting = 0;
+            this.bags.forEach(item => {
+                if (item.active && item.side === side && (item.state === 'FLOWING' || item.state === 'AVAILABLE'))
+                    sideWaiting++;
+            });
+            if (fx.state.pendingPositiveVolume > 0 && fx.positiveCooldown === 0 && sideWaiting < maxWaiting) {
+                const amount = fx.state.pendingPositiveVolume;
+                const intensity = this.volumeNormalizer.scaleFor(this.symbols[side], 'buy', amount).intensity;
+                const bag = this.spawnBag(side, true, anchors[side], amount, intensity);
+                if (bag) {
+                    fx.state.takePending('buy');
+                    this.positiveBagsEmitted++;
+                    sideWaiting++;
+                    this.onVisualEvent?.({
+                        kind: 'bag_spawned',
+                        side,
+                        positive: true,
+                        bagId: bag.id,
+                        sizeCategory: bag.sizeCategory,
+                        amount,
+                        intensity,
+                    });
+                }
+                fx.positiveCooldown = this.densityConfig.positiveBagCooldownMs;
+            }
+            if (fx.state.pendingNegativeVolume > 0 && fx.negativeCooldown === 0 && sideWaiting < maxWaiting) {
+                const amount = fx.state.pendingNegativeVolume;
+                const intensity = this.volumeNormalizer.scaleFor(this.symbols[side], 'sell', amount).intensity;
+                const bag = this.spawnBag(side, false, anchors[side], amount, intensity);
+                if (bag) {
+                    fx.state.takePending('sell');
+                    this.negativeBagsEmitted++;
+                    this.onVisualEvent?.({
+                        kind: 'bag_spawned',
+                        side,
+                        positive: false,
+                        bagId: bag.id,
+                        sizeCategory: bag.sizeCategory,
+                        amount,
+                        intensity,
+                    });
+                }
+                fx.negativeCooldown = this.densityConfig.negativeBagCooldownMs;
+            }
+        }
+        this.updateBags(deltaMs, anchors);
+        this.terminalFx.update(deltaMs);
+        this.collectors.update(deltaMs, {
+            allowSpawn: allowCollectorSpawns,
+            anchors,
+            energy: {
+                left: { positive: this.effects.left.state.positive, negative: this.effects.left.state.negative },
+                right: { positive: this.effects.right.state.positive, negative: this.effects.right.state.negative },
+            },
+        });
+        this.updateFinancialLabels(anchors);
+    }
     inspect() {
         return {
             active: this.enabled,
@@ -550,10 +734,15 @@ export class MoneyFlowController {
         this.counter.reset();
         this.round = undefined;
         this.particleSequence = 0;
+        this.positiveBagsEmitted = 0;
+        this.negativeBagsEmitted = 0;
         this.volumeNormalizer.reset();
         this.clearParticles();
-        for (const side of SIDES)
+        for (const side of SIDES) {
             this.effects[side].state.reset();
+            this.effects[side].positiveCooldown = 0;
+            this.effects[side].negativeCooldown = 0;
+        }
     }
     destroy() {
         this.reset();

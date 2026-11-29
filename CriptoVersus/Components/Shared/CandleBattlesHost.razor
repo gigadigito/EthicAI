@@ -1,6 +1,8 @@
 @using CriptoVersus.Web.Services
 @using DTOs
+@using System.Text.Json
 @inject ICandleBattleDataSource DataSource
+@inject IServiceProvider ServiceProvider
 @inject DashboardHubClient Hub
 @inject LocalizationService L
 @inject IJSRuntime JS
@@ -9,9 +11,13 @@
 @implements IAsyncDisposable
 
 <link rel="stylesheet" href="/css/candle-battles-dialogue.css?v=20261023c" />
-@if (VideoCapture)
+@if (IsCompactVideo)
 {
     <link rel="stylesheet" href="/css/candle-battles-video-capture.css?v=20261128b" />
+}
+@if (IsArcadeTurbo)
+{
+    <link rel="stylesheet" href="/css/candle-battles-arcade-turbo.css?v=20261129a" />
 }
 @if (SocialCapture)
 {
@@ -21,10 +27,11 @@
 }
 else
 {
-<section class="@(VideoCapture ? "candle-battles candle-battles--video-capture" : "candle-battles")"
-         data-video-capture="@(VideoCapture ? "true" : null)"
+<section class="@SectionCssClass"
+         data-video-capture="@(IsCompactVideo ? "true" : null)"
+         data-video-format="@(IsArcadeTurbo ? "arcade_turbo" : null)"
          aria-label="Candle Battles">
-    @if (!VideoCapture)
+    @if (!IsCompactVideo)
     {
         <header class="candle-battles__toolbar">
             <strong class="candle-battles__brand"><span aria-hidden="true">▂▅▇</span> CANDLE BATTLES <small>@T("arcade")</small></strong>
@@ -46,7 +53,7 @@ else
         </div>
     }
     <div class="candle-battles__dashboard" data-cb-shell>
-        @if (!VideoCapture)
+        @if (!IsCompactVideo)
         {
             <div class="candle-battles__top">
                 @AssetPanel("left")
@@ -63,7 +70,7 @@ else
         <div class="candle-battles__score-row">
             <div class="candle-battles__match-clock"><small>@T("matchTime")</small><strong data-cb="matchTime">--:-- / 90:00</strong></div>
             <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">—</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">—</span></div><small data-cb="round">@T("round") — / 18</small></div>
-            <div class="candle-battles__mode" data-cb="mode">@(VideoCapture ? "CANDLE BATTLE" : "LIVE")</div>
+            <div class="candle-battles__mode" data-cb="mode">@(IsArcadeTurbo ? "ARCADE TURBO" : VideoCapture ? "CANDLE BATTLE" : "LIVE")</div>
         </div>
     </div>
     <div class="candle-battles__canvas" @ref="_canvas" role="img" aria-label="@T("arena")">
@@ -71,20 +78,20 @@ else
         <div class="candle-battles__arena-status" data-cb="battleStatus" aria-live="polite"></div>
         <div class="candle-battles__force candle-battles__force--left"><small>@T("strength")</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
         <div class="candle-battles__force candle-battles__force--right"><small>@T("strength")</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
-        @if (!VideoCapture)
+        @if (!IsCompactVideo)
         {
             <div class="candle-battles__final" data-cb="finalPanel" hidden><div><small>@T("matchFinished")</small><h2 data-cb="champion">—</h2><strong data-cb="finalScore">—</strong><p data-cb="finalDetails"></p><button type="button" data-cb-action="replay">@T("watchReplay")</button></div></div>
         }
     </div>
     <div class="candle-battles__bottom" data-cb-shell-bottom>
-        @if (!VideoCapture)
+        @if (!IsCompactVideo)
         {
             <section class="candle-battles__card candle-battles__recent"><h2>@T("recent") <button type="button" data-cb-action="history">@T("viewAll")</button></h2><div data-cb="history"></div></section>
         }
         <section class="candle-battles__card candle-battles__territory">
             <h2>@T("territory") <small data-cb="territoryCount">0 / 18</small></h2>
             <div class="candle-battles__tiles" data-cb="territory"></div>
-            @if (VideoCapture)
+            @if (IsCompactVideo)
             {
                 <div class="candle-battles__territory-summary">
                     <span class="candle-battles__territory-team candle-battles__territory-team--left" data-cb="territoryLeftSymbol">—</span>
@@ -98,12 +105,12 @@ else
             }
             <div class="candle-battles__domain" data-cb="domainBar"><i data-cb="domainFill"></i></div>
         </section>
-        @if (!VideoCapture)
+        @if (!IsCompactVideo)
         {
             <section class="candle-battles__card candle-battles__info"><h2>@T("information")</h2><dl><div><dt>@T("candleState")</dt><dd data-cb="candleState">—</dd></div><div><dt>@T("matchTime")</dt><dd data-cb="infoMatchTime">—</dd></div><div><dt>@T("round")</dt><dd data-cb="infoRound">—</dd></div><div><dt>@T("finalScore")</dt><dd data-cb="infoScore">—</dd></div><div><dt>@T("status")</dt><dd data-cb="infoStatus">—</dd></div></dl></section>
         }
     </div>
-    @if (!VideoCapture)
+    @if (!IsCompactVideo)
     {
         <footer class="candle-battles__footer" role="status" aria-live="polite">
             <span>@(MatchId == 0 ? T("demo") : T("independent"))</span>
@@ -119,6 +126,11 @@ else
     [Parameter] public string Culture { get; set; } = "en";
     [Parameter] public bool SocialCapture { get; set; }
     [Parameter] public bool VideoCapture { get; set; }
+    [Parameter] public bool ArcadeTurboCapture { get; set; }
+    [Parameter] public bool ArcadeTurboPreview { get; set; }
+    /// <summary>Dev preview tooling: override DataSource with "mock" or "real".</summary>
+    [Parameter] public string? PreviewDataSource { get; set; }
+    [Parameter] public EventCallback OnEngineReady { get; set; }
     [Parameter] public EventCallback<string> OnFailure { get; set; }
     /// <summary>Dev tooling: start the replay timeline paused so the panel drives every step.</summary>
     [Parameter] public bool ManualTimeline { get; set; }
@@ -126,6 +138,22 @@ else
     [Parameter] public int? CaptureRound { get; set; }
     /// <summary>Dev tooling: hold a specific battle phase pose for capture.</summary>
     [Parameter] public string? CapturePhase { get; set; }
+
+    private bool IsArcadeTurbo => ArcadeTurboCapture || ArcadeTurboPreview;
+    private bool IsCompactVideo => VideoCapture || IsArcadeTurbo;
+    private string SectionCssClass => IsArcadeTurbo
+        ? "candle-battles candle-battles--video-capture candle-battles--arcade-turbo"
+        : VideoCapture
+            ? "candle-battles candle-battles--video-capture"
+            : "candle-battles";
+    public MatchMoneyFlowHistoryDto? LoadedMoneyFlowHistory { get; private set; }
+
+    private ICandleBattleDataSource EffectiveDataSource => PreviewDataSource switch
+    {
+        "mock" when ArcadeTurboPreview => ServiceProvider.GetRequiredService<MockCandleBattleDataSource>(),
+        "real" when ArcadeTurboPreview => ServiceProvider.GetRequiredService<RealCandleBattleDataSource>(),
+        _ => DataSource
+    };
     private ElementReference _canvas;
     private IJSObjectReference? _module;
     private IJSObjectReference? _moneyFlowModule;
@@ -175,7 +203,7 @@ else
         var stage = "module_import";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261128b.js");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261129a.js");
             stage = "renderer_initialization";
             _engine ??= await _module.InvokeAsync<IJSObjectReference>("create", _canvas,
                 new
@@ -188,29 +216,36 @@ else
                     finaleFreezeTimeoutMs = Math.Clamp(Config.GetValue("CandleBattles:FinaleFreezeTimeoutMs", 20000), 1000, 60000),
                     socialCapture = SocialCapture,
                     shell = SocialCapture ? true : (bool?)null,
-                    autoplay = VideoCapture ? false : !ManualTimeline,
+                    autoplay = IsCompactVideo ? false : !ManualTimeline,
                     videoCapture = VideoCapture,
+                    arcadeTurboCapture = ArcadeTurboCapture,
+                    arcadeTurboPreview = ArcadeTurboPreview,
                     moneyFlowVisualEffects = IsMoneyFlowVisualEffectsEnabled,
                     moneyFlowCollectorsEnabled = IsMoneyFlowCollectorsEnabled,
                     moneyFlowCollectorQuality = MoneyFlowCollectorQuality,
                     diagnostics = Config.GetValue("CandleBattles:Diagnostics:Enabled", false),
-                    localLogos = DataSource.GetLocalLogos(MatchId),
+                    localLogos = EffectiveDataSource.GetLocalLogos(MatchId),
                     captureTarget = CaptureRound is null && CapturePhase is null
                         ? null
                         : new { round = CaptureRound, phase = CapturePhase }
                 });
-            if (IsMoneyFlowEnabled && !SocialCapture && !VideoCapture)
-                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261128b.js");
+            if (IsMoneyFlowEnabled && !SocialCapture && !IsCompactVideo)
+                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261129a.js");
             if (_disposed) return;
             _failed = false; _lastFailure = null;
             if (MatchId > 0)
             {
                 await RefreshAsync();
                 if (_disposed) return;
-                await EnsureMoneyFlowSubscriptionAsync();
-                if (!_finished)
+                if (IsArcadeTurbo)
                 {
-                    if (DataSource.UsesLiveNotifications)
+                    await LoadArcadeTurboMoneyFlowAsync();
+                    if (_disposed) return;
+                }
+                await EnsureMoneyFlowSubscriptionAsync();
+                if (!_finished && !IsArcadeTurbo)
+                {
+                    if (EffectiveDataSource.UsesLiveNotifications)
                     {
                         Hub.DashboardChanged -= OnDashboardChanged;
                         Hub.DashboardChanged += OnDashboardChanged;
@@ -219,6 +254,8 @@ else
                     _poll ??= PollAsync(_lifetime.Token);
                 }
             }
+            if (!_disposed && OnEngineReady.HasDelegate)
+                await OnEngineReady.InvokeAsync();
         }
         catch (JSDisconnectedException ex) { Logger.LogDebug(ex, "Candle Battles renderer disconnected. MatchId={MatchId}, Stage={Stage}", MatchId, stage); }
         catch (Exception ex)
@@ -230,7 +267,7 @@ else
         if (!_disposed) await InvokeAsync(StateHasChanged);
     }
     private bool IsMoneyFlowEnabled
-        => !SocialCapture && !VideoCapture && MatchId > 0
+        => !SocialCapture && !IsCompactVideo && MatchId > 0
             && Config.GetValue("CandleBattles:MoneyFlow:Enabled", false)
             && Config.GetValue("CandleBattles:MoneyFlow:TransportEnabled", false);
 
@@ -294,7 +331,7 @@ else
     }
     private async Task PollAsync(CancellationToken ct)
     {
-        var interval = DataSource.UpdateInterval;
+        var interval = EffectiveDataSource.UpdateInterval;
         if (interval is null) return;
         using var timer = new PeriodicTimer(interval.Value);
         try { while (!_finished && await timer.WaitForNextTickAsync(ct)) await InvokeAsync(RefreshAsync); }
@@ -311,7 +348,7 @@ else
             CandleBattlesFeedDto feed;
             do
             {
-                feed = await DataSource.GetFeedAsync(MatchId, _cursor, _lifetime.Token)
+                feed = await EffectiveDataSource.GetFeedAsync(MatchId, _cursor, _lifetime.Token)
                     ?? throw new InvalidOperationException();
                 foreach (var round in feed.Rounds)
                     if (_rounds.All(r => r.Id != round.Id)) _rounds.Add(round);
@@ -360,7 +397,90 @@ else
         catch (JSDisconnectedException) { return null; }
     }
     /// <summary>Dev tooling: re-read the data source and push the feed again.</summary>
-    public Task ReloadAsync() => RefreshAsync();
+    public async Task ReloadAsync()
+    {
+        await RefreshAsync();
+        if (IsArcadeTurbo && MatchId > 0)
+            await LoadArcadeTurboMoneyFlowAsync();
+    }
+
+    private async Task LoadArcadeTurboMoneyFlowAsync()
+    {
+        if (_disposed || _engine is null || MatchId <= 0) return;
+        try
+        {
+            var history = await EffectiveDataSource.GetMoneyFlowHistoryAsync(MatchId, 1000, _lifetime.Token);
+            LoadedMoneyFlowHistory = history;
+            if (!_disposed)
+                await _engine.InvokeVoidAsync("receiveMoneyFlowHistory", _lifetime.Token, history);
+        }
+        catch (OperationCanceledException) { }
+        catch (JSDisconnectedException) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Arcade Turbo Money Flow load failed. MatchId={MatchId}", MatchId);
+            LoadedMoneyFlowHistory = null;
+            if (!_disposed)
+            {
+                try { await _engine.InvokeVoidAsync("receiveMoneyFlowHistory", _lifetime.Token, (object?)null); }
+                catch (JSDisconnectedException) { }
+            }
+        }
+    }
+
+    public async Task PlayArcadeTurboPreviewAsync()
+    {
+        if (_disposed || _engine is null) return;
+        try { await _engine.InvokeVoidAsync("playArcadeTurboPreview"); } catch (JSDisconnectedException) { }
+    }
+
+    public async Task PauseArcadeTurboPreviewAsync()
+    {
+        if (_disposed || _engine is null) return;
+        try { await _engine.InvokeVoidAsync("pauseArcadeTurboPreview"); } catch (JSDisconnectedException) { }
+    }
+
+    public async Task<JsonElement?> ScrubArcadeTurboPreviewAsync(double videoSeconds)
+    {
+        if (_disposed || _engine is null) return null;
+        try { return await _engine.InvokeAsync<JsonElement?>("scrubArcadeTurboPreview", videoSeconds); } catch (JSDisconnectedException) { return null; }
+    }
+
+    public async Task<JsonElement?> SetArcadeTurboDensityAsync(object config)
+    {
+        if (_disposed || _engine is null) return null;
+        try { return await _engine.InvokeAsync<JsonElement?>("setArcadeTurboDensity", config); } catch (JSDisconnectedException) { return null; }
+    }
+
+    public async Task ConfigureArcadeTurboAudioAsync(object config)
+    {
+        if (_disposed || _engine is null) return;
+        try { await _engine.InvokeVoidAsync("configureArcadeTurboAudio", config); } catch (JSDisconnectedException) { }
+    }
+
+    public async Task<JsonElement?> ScanArcadeTurboTimelineAsync()
+    {
+        if (_disposed || _engine is null) return null;
+        try { return await _engine.InvokeAsync<JsonElement?>("scanArcadeTurboTimeline"); } catch (JSDisconnectedException) { return null; }
+    }
+
+    public async Task<JsonElement?> GetArcadeTurboMoneyFlowMetricsAsync()
+    {
+        if (_disposed || _engine is null) return null;
+        try { return await _engine.InvokeAsync<JsonElement?>("getArcadeTurboMoneyFlowMetrics"); } catch (JSDisconnectedException) { return null; }
+    }
+
+    public async Task<JsonElement?> GetArcadeTurboAudioTimelineAsync(double? startSeconds = null, double? endSeconds = null)
+    {
+        if (_disposed || _engine is null) return null;
+        try
+        {
+            return startSeconds.HasValue && endSeconds.HasValue
+                ? await _engine.InvokeAsync<JsonElement?>("getArcadeTurboAudioTimeline", startSeconds.Value, endSeconds.Value)
+                : await _engine.InvokeAsync<JsonElement?>("getArcadeTurboAudioTimeline");
+        }
+        catch (JSDisconnectedException) { return null; }
+    }
     private async Task ReportFailureAsync(string failure, Exception ex)
     {
         _failed = true; _status = T("error");

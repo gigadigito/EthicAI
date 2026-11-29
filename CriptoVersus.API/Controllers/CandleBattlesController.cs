@@ -7,12 +7,15 @@ using EthicAI.EntityModel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CriptoVersus.API.Controllers;
 
 [ApiController]
 [Route("api/matches/{matchId:int}/candle-battles")]
-public sealed class CandleBattlesController(EthicAIDbContext db) : ControllerBase
+public sealed class CandleBattlesController(
+    EthicAIDbContext db,
+    IMoneyFlowHistoryService? moneyFlowHistory = null) : ControllerBase
 {
     [HttpGet, AllowAnonymous]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -60,6 +63,28 @@ public sealed class CandleBattlesController(EthicAIDbContext db) : ControllerBas
             match.StartTime.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(match.StartTime.Value, DateTimeKind.Utc)).ToUnixTimeMilliseconds() : null,
             match.EndTime.HasValue ? new DateTimeOffset(DateTime.SpecifyKind(match.EndTime.Value, DateTimeKind.Utc)).ToUnixTimeMilliseconds() : null,
             CandleBattlesResolver.ExpectedRounds, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+    }
+
+    [HttpGet("money-flow"), AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(MatchMoneyFlowHistoryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MatchMoneyFlowHistoryDto>> GetMoneyFlowHistory(
+        int matchId,
+        [FromQuery] int bucketMs = 1000,
+        [FromQuery] long? afterMs = null,
+        [FromQuery] long? afterId = null,
+        [FromQuery] int take = 5000,
+        CancellationToken ct = default)
+    {
+        if (matchId <= 0 || !MoneyFlowHistoryService.IsSupportedBucketMs(bucketMs) || take is < 1 or > 5000 || afterMs is < 0)
+            return BadRequest(new { error = "invalid_money_flow_history_query" });
+
+        var historyService = moneyFlowHistory
+            ?? new MoneyFlowHistoryService(db, Options.Create(new CandleBattleArcadeTurboOptions()));
+        var history = await historyService.GetHistoryAsync(matchId, bucketMs, afterMs, afterId, take, ct);
+        return history is null ? NotFound() : Ok(history);
     }
 
 }

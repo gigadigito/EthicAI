@@ -22,6 +22,9 @@ public interface ICandleBattleDataSource
     /// <summary>Social card payload for one match. Returns <c>null</c> when the match is unknown to this source.</summary>
     Task<CandleBattleSocialResponse?> GetSocialAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken);
 
+    /// <summary>Historical Money Flow timeline for one match. Returns <c>null</c> when unavailable/unknown.</summary>
+    Task<MatchMoneyFlowHistoryDto?> GetMoneyFlowHistoryAsync(int matchId, int bucketMs, CancellationToken cancellationToken);
+
     /// <summary>Symbol → logo URL for presentation assets served without external calls. Empty map means the standard logo routes apply.</summary>
     IReadOnlyDictionary<string, string> GetLocalLogos(int matchId);
 }
@@ -29,6 +32,8 @@ public interface ICandleBattleDataSource
 /// <summary>Production source: delegates to the existing CriptoVersus API client without changing any rule or contract.</summary>
 public sealed class RealCandleBattleDataSource(CriptoVersusApiClient api) : ICandleBattleDataSource
 {
+    private const int MaxMoneyFlowPages = 50;
+
     // Result delivery is presentation-critical at the five-minute boundary.
     // The browser clock remains server anchored, so this only bounds delivery
     // latency and never becomes a second financial clock.
@@ -41,6 +46,47 @@ public sealed class RealCandleBattleDataSource(CriptoVersusApiClient api) : ICan
 
     public Task<CandleBattleSocialResponse?> GetSocialAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken)
         => api.GetCandleBattleSocialAsync(matchId, language, includeRounds, cancellationToken);
+
+    public async Task<MatchMoneyFlowHistoryDto?> GetMoneyFlowHistoryAsync(int matchId, int bucketMs, CancellationToken cancellationToken)
+    {
+        var first = await api.GetCandleBattleMoneyFlowHistoryAsync(matchId, bucketMs, null, null, 5000, cancellationToken);
+        if (first is null)
+            return null;
+        if (!first.HasMore)
+            return first;
+
+        var merged = new List<MoneyFlowHistoryBatchDto>(first.Batches);
+        var afterMs = first.NextAfterEventTimeMs;
+        var afterId = first.NextAfterId;
+        var hasMore = first.HasMore;
+
+        for (var pageIndex = 1; hasMore && pageIndex < MaxMoneyFlowPages; pageIndex++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!afterMs.HasValue)
+                break;
+
+            var page = await api.GetCandleBattleMoneyFlowHistoryAsync(matchId, bucketMs, afterMs, afterId, 5000, cancellationToken);
+            if (page is null || page.Batches.Count == 0)
+                break;
+
+            merged.AddRange(page.Batches);
+            if (page.NextAfterEventTimeMs == afterMs && page.NextAfterId == afterId)
+                break;
+
+            afterMs = page.NextAfterEventTimeMs;
+            afterId = page.NextAfterId;
+            hasMore = page.HasMore;
+        }
+
+        return first with
+        {
+            Batches = merged,
+            HasMore = false,
+            NextAfterEventTimeMs = merged.LastOrDefault()?.EventTimeUtc.ToUnixTimeMilliseconds(),
+            NextAfterId = merged.LastOrDefault()?.Id
+        };
+    }
 
     public IReadOnlyDictionary<string, string> GetLocalLogos(int matchId) => EmptyLogos;
 

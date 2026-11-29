@@ -76,9 +76,21 @@ namespace DAL.Migrations
                 b.Property<long>("LargeSell").HasColumnType("bigint").HasColumnName("nr_large_sell");
                 b.Property<long>("SharkSell").HasColumnType("bigint").HasColumnName("nr_shark_sell");
                 b.Property<long>("WhaleSell").HasColumnType("bigint").HasColumnName("nr_whale_sell");
+                b.Property<DateTimeOffset?>("WindowEndUtc").HasColumnType("timestamp with time zone").HasColumnName("dt_window_end");
+                b.Property<decimal?>("TakerBuyQuote").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_taker_buy_quote");
+                b.Property<decimal?>("TakerSellQuote").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_taker_sell_quote");
+                b.Property<decimal?>("NetQuote").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_net_quote");
+                b.Property<decimal?>("TotalBaseQuantity").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_total_base_quantity");
+                b.Property<decimal?>("TakerBuyBaseQuantity").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_taker_buy_base_quantity");
+                b.Property<decimal?>("TakerSellBaseQuantity").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_taker_sell_base_quantity");
+                b.Property<decimal?>("FirstPrice").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_first_price");
+                b.Property<decimal?>("LastPrice").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_last_price");
+                b.Property<decimal?>("HighPrice").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_high_price");
+                b.Property<decimal?>("LowPrice").HasPrecision(38, 10).HasColumnType("numeric(38,10)").HasColumnName("vl_low_price");
                 b.HasKey("WhaleOceanActivityBatchId");
                 b.HasIndex("MatchId", "SourceId", "Symbol", "Sequence").IsUnique();
                 b.HasIndex("MatchId", "Symbol", "EventTimeUtc");
+                b.HasIndex("MatchId", "EventTimeUtc", "WhaleOceanActivityBatchId").HasDatabaseName("IX_whale_ocean_activity_batch_match_event_time");
                 b.ToTable("whale_ocean_activity_batch");
             });
 

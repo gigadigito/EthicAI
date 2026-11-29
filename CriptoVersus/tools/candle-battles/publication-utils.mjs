@@ -29,3 +29,76 @@ export function parseBinanceReceipt(payload){
  }
  return null;
 }
+
+
+export function buildArcadeTurboCaption(battle, topHashtag) {
+    if (!battle || Number(battle.matchId) <= 0) {
+        throw new Error('arcade_turbo_caption_invalid_match');
+    }
+    if (String(battle.status ?? '') !== 'Completed') {
+        throw new Error('arcade_turbo_caption_match_not_completed');
+    }
+    const coverage = battle.moneyFlowCoverage ?? {};
+    if (battle.arcadeTurboAvailable !== true || coverage.available !== true || coverage.isSyntheticFixture === true) {
+        throw new Error('arcade_turbo_caption_money_flow_unavailable');
+    }
+
+    const cleanTag = String(topHashtag ?? '').trim();
+    if (!cleanTag.startsWith('#') || cleanTag.length < 2) {
+        throw new Error('arcade_turbo_caption_missing_top_hashtag');
+    }
+
+    const normalizeAsset = (sym) => String(sym ?? '').trim().toUpperCase().replace(/USDT$/i, '');
+    const left = normalizeAsset(battle.assetA?.symbol ?? battle.leftSymbol);
+    const right = normalizeAsset(battle.assetB?.symbol ?? battle.rightSymbol);
+    if (!left || !right || left === right) {
+        throw new Error('arcade_turbo_caption_invalid_pair');
+    }
+
+    const scoreA = Number(battle.scoreA ?? 0);
+    const scoreB = Number(battle.scoreB ?? 0);
+    const totalRounds = Number(battle.confrontationCount ?? battle.rounds?.length ?? 0);
+    if (!Number.isFinite(scoreA) || !Number.isFinite(scoreB) || totalRounds <= 0) {
+        throw new Error('arcade_turbo_caption_invalid_score_or_rounds');
+    }
+
+    let prevLeader = null;
+    let leadChanges = 0;
+    let runningA = 0;
+    let runningB = 0;
+    for (const r of Array.isArray(battle.rounds) ? battle.rounds : []) {
+        if (r?.winner === 'left') runningA++;
+        else if (r?.winner === 'right') runningB++;
+        const leader = runningA === runningB ? null : runningA > runningB ? 'left' : 'right';
+        if (prevLeader && leader && leader !== prevLeader) {
+            leadChanges++;
+        }
+        if (leader) prevLeader = leader;
+    }
+
+    const totalBuy = Number(coverage.totalTakerBuyQuoteLeft ?? 0) + Number(coverage.totalTakerBuyQuoteRight ?? 0);
+    const totalSell = Number(coverage.totalTakerSellQuoteLeft ?? 0) + Number(coverage.totalTakerSellQuoteRight ?? 0);
+    const totalFlowM = ((totalBuy + totalSell) / 1_000_000);
+    const flowLine = totalFlowM >= 0.01
+        ? `Fluxo real monitorado: ~US$ ${totalFlowM.toFixed(2)}M entre Anjos (compras) e Demonios (vendas).`
+        : `Fluxo financeiro real sincronizado com Anjos e Demonios na arena.`;
+
+    const resultLine = scoreA === scoreB
+        ? `Empate oficial em ${scoreA} x ${scoreB} ao longo de ${totalRounds} confrontos.`
+        : `Placar oficial: ${scoreA} x ${scoreB} em ${totalRounds} confrontos${leadChanges > 0 ? ` (${leadChanges} virada${leadChanges > 1 ? 's' : ''})` : ''}.`;
+
+    const hashtagSuffix = cleanTag.toLowerCase() === '#criptoversus'
+        ? '#CriptoVersus'
+        : `${cleanTag} #CriptoVersus`;
+
+    return [
+        `🎮 Candle Battle Arcade Turbo: $${left} vs $${right}`,
+        '',
+        `⚡ 90 minutos reais acelerados no formato Arcade com trilha sonora e efeitos na arena!`,
+        `🏆 ${resultLine}`,
+        `👼👹 ${flowLine}`,
+        '',
+        hashtagSuffix,
+        'Visualizacao historica de dados de mercado. Nao e recomendacao financeira.',
+    ].join('\n');
+}

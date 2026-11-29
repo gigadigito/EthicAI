@@ -49,6 +49,18 @@ public sealed class WhaleOceanScoreStore
             batches.Sum(batch => batch.CreatureCounts.Points));
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        if (!db.Database.IsNpgsql())
+        {
+            foreach (var batch in batches)
+            {
+                var symbol = MoneyFlowMatchRegistry.Normalize(batch.Symbol);
+                if (!matchesBySymbol.TryGetValue(symbol, out var matchIds)) continue;
+                foreach (var matchId in matchIds)
+                    await InsertIfNewFallbackAsync(db, matchId, sourceId.Trim(), batch with { Symbol = symbol }, ct);
+            }
+            return;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         foreach (var batch in batches)
         {
@@ -171,14 +183,71 @@ public sealed class WhaleOceanScoreStore
         var counts = batch.CreatureCounts;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO whale_ocean_activity_batch
-            (cd_match, tx_source_id, tx_symbol, nr_sequence, dt_window_start, dt_event_time, dt_received_at,
+            (cd_match, tx_source_id, tx_symbol, nr_sequence, dt_window_start, dt_window_end, dt_event_time, dt_received_at,
              bl_partial, nr_trade_count, nr_small_buy, nr_medium_buy, nr_large_buy, nr_shark_buy, nr_whale_buy,
-             nr_small_sell, nr_medium_sell, nr_large_sell, nr_shark_sell, nr_whale_sell)
+             nr_small_sell, nr_medium_sell, nr_large_sell, nr_shark_sell, nr_whale_sell,
+             vl_taker_buy_quote, vl_taker_sell_quote, vl_net_quote,
+             vl_total_base_quantity, vl_taker_buy_base_quantity, vl_taker_sell_base_quantity,
+             vl_first_price, vl_last_price, vl_high_price, vl_low_price)
             VALUES
-            ({matchId}, {sourceId}, {batch.Symbol}, {batch.Sequence}, {batch.WindowStartUtc}, {batch.EventTimeUtc}, {batch.ReceivedAtUtc},
+            ({matchId}, {sourceId}, {batch.Symbol}, {batch.Sequence}, {batch.WindowStartUtc}, {batch.WindowEndUtc}, {batch.EventTimeUtc}, {batch.ReceivedAtUtc},
              {batch.IsPartial}, {batch.TradeCount}, {counts.Buy.Small}, {counts.Buy.Medium}, {counts.Buy.Large}, {counts.Buy.Shark}, {counts.Buy.Whale},
-             {counts.Sell.Small}, {counts.Sell.Medium}, {counts.Sell.Large}, {counts.Sell.Shark}, {counts.Sell.Whale})
+             {counts.Sell.Small}, {counts.Sell.Medium}, {counts.Sell.Large}, {counts.Sell.Shark}, {counts.Sell.Whale},
+             {batch.TakerBuyQuote}, {batch.TakerSellQuote}, {batch.NetQuote},
+             {batch.TotalBaseQuantity}, {batch.TakerBuyBaseQuantity}, {batch.TakerSellBaseQuantity},
+             {batch.FirstPrice}, {batch.LastPrice}, {batch.HighPrice}, {batch.LowPrice})
             ON CONFLICT (cd_match, tx_source_id, tx_symbol, nr_sequence) DO NOTHING
             """, ct);
+    }
+
+    private static async Task InsertIfNewFallbackAsync(
+        EthicAIDbContext db,
+        int matchId,
+        string sourceId,
+        MoneyFlowBatchDto batch,
+        CancellationToken ct)
+    {
+        var exists = await db.WhaleOceanActivityBatch.AsNoTracking().AnyAsync(x =>
+            x.MatchId == matchId
+            && x.SourceId == sourceId
+            && x.Symbol == batch.Symbol
+            && x.Sequence == batch.Sequence, ct);
+        if (exists) return;
+
+        var counts = batch.CreatureCounts;
+        db.WhaleOceanActivityBatch.Add(new WhaleOceanActivityBatch
+        {
+            MatchId = matchId,
+            SourceId = sourceId,
+            Symbol = batch.Symbol,
+            Sequence = batch.Sequence,
+            WindowStartUtc = batch.WindowStartUtc,
+            WindowEndUtc = batch.WindowEndUtc,
+            EventTimeUtc = batch.EventTimeUtc,
+            ReceivedAtUtc = batch.ReceivedAtUtc,
+            IsPartial = batch.IsPartial,
+            TradeCount = batch.TradeCount,
+            SmallBuy = counts.Buy.Small,
+            MediumBuy = counts.Buy.Medium,
+            LargeBuy = counts.Buy.Large,
+            SharkBuy = counts.Buy.Shark,
+            WhaleBuy = counts.Buy.Whale,
+            SmallSell = counts.Sell.Small,
+            MediumSell = counts.Sell.Medium,
+            LargeSell = counts.Sell.Large,
+            SharkSell = counts.Sell.Shark,
+            WhaleSell = counts.Sell.Whale,
+            TakerBuyQuote = batch.TakerBuyQuote,
+            TakerSellQuote = batch.TakerSellQuote,
+            NetQuote = batch.NetQuote,
+            TotalBaseQuantity = batch.TotalBaseQuantity,
+            TakerBuyBaseQuantity = batch.TakerBuyBaseQuantity,
+            TakerSellBaseQuantity = batch.TakerSellBaseQuantity,
+            FirstPrice = batch.FirstPrice,
+            LastPrice = batch.LastPrice,
+            HighPrice = batch.HighPrice,
+            LowPrice = batch.LowPrice
+        });
+        await db.SaveChangesAsync(ct);
     }
 }

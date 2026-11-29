@@ -115,6 +115,30 @@ public sealed class CriptoVersusApiClient
         => GetFromJsonWithBearerAsync<CandleBattlesFeedDto>($"api/matches/{matchId}/candle-battles?take=200" +
             (after.HasValue ? $"&after={after.Value}" : string.Empty), ct);
 
+    public Task<MatchMoneyFlowHistoryDto?> GetCandleBattleMoneyFlowHistoryAsync(
+        int matchId,
+        int bucketMs = 1000,
+        long? afterEventTimeMs = null,
+        long? afterId = null,
+        int take = 5000,
+        CancellationToken ct = default)
+    {
+        var safeTake = Math.Clamp(take, 1, 5000);
+        var url = $"api/matches/{matchId}/candle-battles/money-flow?bucketMs={bucketMs}&take={safeTake}";
+        if (afterEventTimeMs.HasValue)
+            url += $"&afterEventTimeMs={afterEventTimeMs.Value}";
+        if (afterId.HasValue)
+            url += $"&afterId={afterId.Value}";
+        return GetFromJsonWithBearerAsync<MatchMoneyFlowHistoryDto>(url, ct);
+    }
+
+    public Task<CandleBattleArcadeTurboDetailResponse?> GetCandleBattleArcadeTurboDetailAsync(
+        int matchId,
+        CancellationToken ct = default)
+        => GetFromJsonWithBearerAsync<CandleBattleArcadeTurboDetailResponse>(
+            $"api/social/candle-battle-arcade-turbo/{matchId}",
+            ct);
+
     public async Task<List<MatchMetricSnapshotDto>?> GetMatchMetricSnapshotsAsync(
         int matchId,
         int take = 500,

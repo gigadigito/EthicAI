@@ -87,8 +87,21 @@ namespace EthicAI.EntityModel
                 entity.Property(e => e.LargeSell).HasColumnName("nr_large_sell");
                 entity.Property(e => e.SharkSell).HasColumnName("nr_shark_sell");
                 entity.Property(e => e.WhaleSell).HasColumnName("nr_whale_sell");
+                entity.Property(e => e.WindowEndUtc).HasColumnName("dt_window_end").HasColumnType("timestamp with time zone");
+                entity.Property(e => e.TakerBuyQuote).HasColumnName("vl_taker_buy_quote").HasPrecision(38, 10);
+                entity.Property(e => e.TakerSellQuote).HasColumnName("vl_taker_sell_quote").HasPrecision(38, 10);
+                entity.Property(e => e.NetQuote).HasColumnName("vl_net_quote").HasPrecision(38, 10);
+                entity.Property(e => e.TotalBaseQuantity).HasColumnName("vl_total_base_quantity").HasPrecision(38, 10);
+                entity.Property(e => e.TakerBuyBaseQuantity).HasColumnName("vl_taker_buy_base_quantity").HasPrecision(38, 10);
+                entity.Property(e => e.TakerSellBaseQuantity).HasColumnName("vl_taker_sell_base_quantity").HasPrecision(38, 10);
+                entity.Property(e => e.FirstPrice).HasColumnName("vl_first_price").HasPrecision(38, 10);
+                entity.Property(e => e.LastPrice).HasColumnName("vl_last_price").HasPrecision(38, 10);
+                entity.Property(e => e.HighPrice).HasColumnName("vl_high_price").HasPrecision(38, 10);
+                entity.Property(e => e.LowPrice).HasColumnName("vl_low_price").HasPrecision(38, 10);
                 entity.HasIndex(e => new { e.MatchId, e.SourceId, e.Symbol, e.Sequence }).IsUnique();
                 entity.HasIndex(e => new { e.MatchId, e.Symbol, e.EventTimeUtc });
+                entity.HasIndex(e => new { e.MatchId, e.EventTimeUtc, e.WhaleOceanActivityBatchId })
+                    .HasDatabaseName("IX_whale_ocean_activity_batch_match_event_time");
                 entity.HasOne<Match>().WithMany().HasForeignKey(e => e.MatchId).OnDelete(DeleteBehavior.Cascade);
             });
             modelBuilder.Entity<CandleBattlesState>(e =>
