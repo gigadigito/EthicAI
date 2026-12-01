@@ -22,6 +22,9 @@ public interface ICandleBattleDataSource
     /// <summary>Social card payload for one match. Returns <c>null</c> when the match is unknown to this source.</summary>
     Task<CandleBattleSocialResponse?> GetSocialAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken);
 
+    /// <summary>Authoritative official Arcade Turbo match detail (official rounds, scores, winner, coverage).</summary>
+    Task<CandleBattleArcadeTurboDetailResponse?> GetArcadeTurboDetailAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken);
+
     /// <summary>Historical Money Flow timeline for one match. Returns <c>null</c> when unavailable/unknown.</summary>
     Task<MatchMoneyFlowHistoryDto?> GetMoneyFlowHistoryAsync(int matchId, int bucketMs, CancellationToken cancellationToken);
 
@@ -46,6 +49,9 @@ public sealed class RealCandleBattleDataSource(CriptoVersusApiClient api) : ICan
 
     public Task<CandleBattleSocialResponse?> GetSocialAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken)
         => api.GetCandleBattleSocialAsync(matchId, language, includeRounds, cancellationToken);
+
+    public Task<CandleBattleArcadeTurboDetailResponse?> GetArcadeTurboDetailAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken)
+        => api.GetCandleBattleArcadeTurboDetailAsync(matchId, language, includeRounds, cancellationToken);
 
     public async Task<MatchMoneyFlowHistoryDto?> GetMoneyFlowHistoryAsync(int matchId, int bucketMs, CancellationToken cancellationToken)
     {

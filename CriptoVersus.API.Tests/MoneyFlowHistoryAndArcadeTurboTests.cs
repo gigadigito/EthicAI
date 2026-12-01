@@ -109,7 +109,13 @@ public sealed class MoneyFlowHistoryAndArcadeTurboTests
         db.WhaleOceanActivityBatch.Add(MakeBatchRow(6, 201, "SOLUSDT", "w1", 1, startMs + 299_500, 5000m, 5000m));
         await db.SaveChangesAsync();
 
-        var service = CreateHistoryService(db, new CandleBattleArcadeTurboOptions { MinBatchesWithQuotes = 2, MinCoveredRounds = 1, MinCoverageRatio = 0.05 });
+        var service = CreateHistoryService(db, new CandleBattleArcadeTurboOptions
+        {
+            MinBatchesWithQuotes = 2,
+            MinCoveredRounds = 1,
+            MinCoverageRatio = 0.05,
+            RequireAllTimelineThirds = false
+        });
         var full = await service.GetHistoryAsync(201, bucketMs: 1000, take: 100, ct: CancellationToken.None);
 
         Assert.NotNull(full);
@@ -183,7 +189,7 @@ public sealed class MoneyFlowHistoryAndArcadeTurboTests
 
         await db.SaveChangesAsync();
 
-        var service = CreateHistoryService(db);
+        var service = CreateHistoryService(db, new CandleBattleArcadeTurboOptions { MinBatchesWithQuotes = 10, MinCoveredRounds = 3, MinCoverageRatio = 0.15, RequireAllTimelineThirds = false });
         var history = await service.GetHistoryAsync(301, bucketMs: 1000, ct: CancellationToken.None);
 
         Assert.NotNull(history);
@@ -260,6 +266,136 @@ public sealed class MoneyFlowHistoryAndArcadeTurboTests
         var payload = Assert.IsType<MatchMoneyFlowHistoryDto>(ok.Value);
         Assert.Equal(401, payload.MatchId);
         Assert.True(payload.Coverage.Available);
+
+        var okAfter = Assert.IsType<OkObjectResult>((await controller.GetMoneyFlowHistory(401, bucketMs: 1000, afterEventTimeMs: new DateTimeOffset(start18).ToUnixTimeMilliseconds() + CandleBattlesResolver.PeriodMs, ct: CancellationToken.None)).Result);
+        var pagedPayload = Assert.IsType<MatchMoneyFlowHistoryDto>(okAfter.Value);
+        Assert.NotEmpty(pagedPayload.Batches);
+    }
+
+    [Fact]
+    public async Task MoneyFlowHistoryService_Rejects47274StyleLateOnlyAndMissingThirdCoverage()
+    {
+        using var db = CreateDbContext();
+        // Match 501: 4/17 rounds covered only in the late third (47274 regression signature)
+        var aligned = SeedCompletedCandleMatch(db, 501, "PARTIUSDT", "WLDUSDT", rounds: 17, durationMinutes: 85);
+        var startMs = new DateTimeOffset(aligned).ToUnixTimeMilliseconds();
+        long idCounter = 50_000;
+        for (var r = 13; r < 17; r++)
+        {
+            var roundStart = startMs + r * CandleBattlesResolver.PeriodMs;
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 501, "PARTIUSDT", "w1", r * 6L + 1, roundStart + 40_000, 10_000m, 4_000m, mediumBuy: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 501, "PARTIUSDT", "w1", r * 6L + 2, roundStart + 90_000, 6_000m, 5_000m, smallBuy: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 501, "PARTIUSDT", "w1", r * 6L + 3, roundStart + 120_000, 3_000m, 11_000m, mediumSell: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 501, "WLDUSDT", "w1", r * 6L + 4, roundStart + 80_000, 12_000m, 5_000m, largeBuy: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 501, "WLDUSDT", "w1", r * 6L + 5, roundStart + 150_000, 5_000m, 7_000m, mediumSell: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 501, "WLDUSDT", "w1", r * 6L + 6, roundStart + 180_000, 2_000m, 9_000m, largeSell: 1));
+        }
+
+        // Match 502: 12/17 rounds covered (70.6%), but early third (rounds 0..4) is completely missing (rounds 5..16 covered)
+        var aligned2 = SeedCompletedCandleMatch(db, 502, "SOLUSDT", "ADAUSDT", rounds: 17, durationMinutes: 85);
+        var startMs2 = new DateTimeOffset(aligned2).ToUnixTimeMilliseconds();
+        for (var r = 5; r < 17; r++)
+        {
+            var roundStart = startMs2 + r * CandleBattlesResolver.PeriodMs;
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 502, "SOLUSDT", "w1", r * 4L + 1, roundStart + 35_000, 11_000m, 4_000m, mediumBuy: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 502, "SOLUSDT", "w1", r * 4L + 2, roundStart + 110_000, 3_000m, 12_000m, mediumSell: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 502, "ADAUSDT", "w1", r * 4L + 3, roundStart + 70_000, 13_000m, 4_000m, largeBuy: 1));
+            db.WhaleOceanActivityBatch.Add(MakeBatchRow(++idCounter, 502, "ADAUSDT", "w1", r * 4L + 4, roundStart + 190_000, 2_500m, 10_000m, largeSell: 1));
+        }
+        await db.SaveChangesAsync();
+
+        var service = CreateHistoryService(db);
+
+        var partial47274 = await service.GetHistoryAsync(501, bucketMs: 1000, ct: CancellationToken.None);
+        Assert.NotNull(partial47274);
+        Assert.False(partial47274.Coverage.Available);
+        Assert.Equal("insufficient_coverage", partial47274.Coverage.UnavailableReason);
+        Assert.Equal(4, partial47274.Coverage.CoveredRoundCount);
+        Assert.Equal(17, partial47274.Coverage.ExpectedRoundCount);
+        Assert.Equal(0, partial47274.Coverage.EarlyCoveredRoundCount);
+
+        var thirdDistributionService = CreateHistoryService(db, new CandleBattleArcadeTurboOptions
+        {
+            MinCoveredRounds = 10,
+            MinCoverageRatio = 0.65,
+            RequireAllTimelineThirds = true
+        });
+        var missingEarlyThird = await thirdDistributionService.GetHistoryAsync(502, bucketMs: 1000, ct: CancellationToken.None);
+        Assert.NotNull(missingEarlyThird);
+        Assert.False(missingEarlyThird.Coverage.Available);
+        Assert.Equal("insufficient_timeline_distribution", missingEarlyThird.Coverage.UnavailableReason);
+        Assert.Equal(12, missingEarlyThird.Coverage.CoveredRoundCount);
+        Assert.Equal(0, missingEarlyThird.Coverage.EarlyCoveredRoundCount);
+        Assert.Equal(6, missingEarlyThird.Coverage.MiddleCoveredRoundCount);
+        Assert.Equal(6, missingEarlyThird.Coverage.LateCoveredRoundCount);
+    }
+
+    [Fact]
+    public async Task ArcadeTurboService_ExcludesPreStartPartialIntervalAndMatches17OfficialRounds()
+    {
+        using var db = CreateDbContext();
+        // Mid-interval match like 47274: started at +7s into first 5m window, ended at +90m35s -> FirstRequiredOpen skips slot 0, yielding 17 official rounds.
+        var baseUtc = new DateTime(2026, 11, 29, 13, 15, 0, DateTimeKind.Utc);
+        var matchStart = baseUtc.AddSeconds(7);
+        var matchEnd = baseUtc.AddMinutes(90).AddSeconds(35);
+        SeedMatch(db, 601, "PARTIUSDT", "WLDUSDT", MatchStatus.Completed, scoreA: 6, scoreB: 2,
+            startTimeUtc: matchStart, endTimeUtc: matchEnd, skipSnapshots: true);
+
+        var baseMs = new DateTimeOffset(baseUtc).ToUnixTimeMilliseconds();
+        // Persist 18 rows including pre-start slot 0 (which left won), plus 17 official rounds (7 left, 10 right => final 7x10, vs naive 18-round 8x10)
+        for (var i = 0; i < 18; i++)
+        {
+            var open = baseMs + i * CandleBattlesResolver.PeriodMs;
+            var leftWins = i == 0 || i % 3 == 1;
+            var leftCandle = new CandleBattlesCandleDto("PARTIUSDT", open, open + CandleBattlesResolver.PeriodMs, open + CandleBattlesResolver.PeriodMs, 10m, 11m, 9m, leftWins ? 10.5m : 9.5m, 1000m, true, 50m);
+            var rightCandle = new CandleBattlesCandleDto("WLDUSDT", open, open + CandleBattlesResolver.PeriodMs, open + CandleBattlesResolver.PeriodMs, 10m, 11m, 9m, !leftWins ? 10.5m : 9.5m, 1000m, true, 50m);
+            db.Set<CandleBattlesRound>().Add(new CandleBattlesRound
+            {
+                MatchId = 601,
+                OpenTimeUtc = DateTimeOffset.FromUnixTimeMilliseconds(open).UtcDateTime,
+                LeftCandleJson = JsonSerializer.Serialize(leftCandle),
+                RightCandleJson = JsonSerializer.Serialize(rightCandle),
+                LeftStrength = 55m,
+                RightStrength = 45m,
+                Winner = CandleBattlesResolver.ResolveWinner(leftCandle, rightCandle, 55m, 45m),
+                RuleVersion = CandleBattlesResolver.Version,
+                ConfirmedAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(open + CandleBattlesResolver.PeriodMs).UtcDateTime
+            });
+        }
+        db.Set<CandleBattlesState>().Add(new CandleBattlesState
+        {
+            MatchId = 601,
+            NextOpenUtc = baseUtc.AddMinutes(90),
+            UpdatedAtUtc = DateTime.UtcNow,
+            Complete = true,
+            Status = "finished"
+        });
+        var firstRequiredMs = baseMs + CandleBattlesResolver.PeriodMs;
+        SeedHealthyMoneyFlow(db, 601, "PARTIUSDT", "WLDUSDT", firstRequiredMs, rounds: 17);
+        await db.SaveChangesAsync();
+
+        var historyService = CreateHistoryService(db);
+        var arcadePub = new CandleBattleArcadeTurboPublicationService(db, Options.Create(new CandleBattleArcadeTurboOptions()));
+        var arcadeService = new CandleBattleArcadeTurboService(
+            db,
+            arcadePub,
+            historyService,
+            Options.Create(new CandleBattleArcadeTurboOptions()),
+            Options.Create(new CandleBattleSocialOptions()),
+            NullLogger<CandleBattleArcadeTurboService>.Instance);
+
+        var detail = await arcadeService.GetByMatchIdAsync(601, "pt-BR", includeRounds: true, CancellationToken.None);
+        Assert.NotNull(detail);
+        Assert.Equal(17, detail.ExpectedConfrontations);
+        Assert.Equal(17, detail.ConfrontationCount);
+        Assert.NotNull(detail.Rounds);
+        Assert.Equal(17, detail.Rounds!.Count);
+        Assert.Equal(firstRequiredMs, detail.Rounds[0].Left.OpenTime);
+        Assert.True(detail.Rounds.All(r => r.Left.OpenTime >= firstRequiredMs));
+        Assert.Equal(detail.ScoreA, detail.Rounds.Count(r => r.Winner == "left"));
+        Assert.Equal(detail.ScoreB, detail.Rounds.Count(r => r.Winner == "right"));
+        Assert.Equal("WLDUSDT", detail.WinnerSymbol);
+        Assert.True(detail.ArcadeTurboAvailable);
     }
 
     private static MoneyFlowHistoryService CreateHistoryService(EthicAIDbContext db, CandleBattleArcadeTurboOptions? opts = null)

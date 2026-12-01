@@ -1,70 +1,836 @@
-/* Candle Battle — Arcade Turbo (arcade_turbo) 1280x720 broadcast overrides.
-   Loaded ONLY alongside ArcadeTurboCapture / ArcadeTurboPreview so the
-   existing Replay Cinematic CSS (candle-battles-video-capture.css) stays untouched. */
+/* Candle Battle — Arcade Turbo (arcade_turbo) 1280x720 Normal-Game Accelerated Layout.
+   Strictly independent from candle-battles-video-capture.css (replay_cinematic).
+   Preserves full normal-match HUD (asset panels, 5m countdown, scoreboard, recent battles,
+   territory control, match information, and final champion card) in a fixed 1280x720 broadcast frame. */
 
-.candle-video-capture--arcade-turbo {
-    width: 1280px;
-    height: 720px;
+html,
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
-    background: #06101c;
+    background: #040d18;
 }
 
-.candle-battles--video-capture.candle-battles--arcade-turbo {
+.candle-arcade-turbo-capture {
+    position: relative;
     width: 1280px;
     height: 720px;
     margin: 0;
     padding: 0;
-    display: grid;
-    grid-template-rows: 104px 480px 136px;
     overflow: hidden;
-    background: radial-gradient(circle at 50% 24%, rgba(20, 62, 92, 0.34), #06101c 74%);
+    background: #040d18;
 }
 
-/* Header badge reads as an authentic arcade broadcast, never a replay tag. */
-.candle-battles--video-capture.candle-battles--arcade-turbo [data-cb="mode"] {
-    background: linear-gradient(90deg, rgba(167, 255, 0, 0.16), rgba(49, 211, 208, 0.16));
-    border: 1px solid rgba(167, 255, 0, 0.45);
-    color: #dfffaa;
-    letter-spacing: 0.08em;
+.candle-battles.candle-battles--arcade-turbo {
+    --lime: #b8ff00;
+    --cyan: #31d3d0;
+    --muted: #9eadc1;
+    box-sizing: border-box;
+    position: relative;
+    width: 1280px;
+    height: 720px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    display: grid;
+    grid-template-rows: 132px 480px 108px;
+    overflow: hidden;
+    background: #040d18;
+    color: #f5f7fa;
+    font-family: system-ui, sans-serif;
+}
+
+.candle-battles.candle-battles--arcade-turbo * {
+    box-sizing: border-box;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__toolbar,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__audio,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__footer,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final button,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent h2 button {
+    display: none !important;
+}
+
+/* Row 1 (132px): Full normal-match top dashboard (Asset panels + 5m Countdown + Scoreboard row) */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__dashboard {
+    height: 132px;
+    padding: 6px 14px 4px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    background: linear-gradient(180deg, #071423 0%, #050f1b 100%);
+    border-bottom: 1px solid #18485d;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 316px minmax(0, 1fr);
+    gap: 10px;
+    height: 74px;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset {
+    min-width: 0;
+    height: 74px;
+    padding: 5px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px solid #1c4a60;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #0d1b2c, #071321);
+    overflow: hidden;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--left {
+    border-color: rgba(184, 255, 0, 0.45);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--right {
+    border-color: rgba(49, 211, 208, 0.45);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--right .candle-battles__asset-heading {
+    flex-direction: row-reverse;
+    text-align: right;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset-heading img,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__logo-fallback {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 2px;
+    border: 1px solid #47758b;
+    border-radius: 50%;
+    background: #07101b;
+    object-fit: contain;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset-heading img:not([src]) {
+    visibility: hidden;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__logo-fallback {
+    display: grid;
+    place-items: center;
+    color: #d7f4f1;
+    font-size: 10px;
+    font-weight: 900;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__logo-fallback[hidden] {
+    display: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset-heading > div {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    overflow: hidden;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--right .candle-battles__asset-heading > div {
+    justify-content: flex-start;
+    flex-direction: row-reverse;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset h2 {
+    margin: 0;
+    color: var(--lime);
+    font-size: 16px;
+    font-weight: 850;
+    line-height: 1.05;
+    white-space: nowrap;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--right h2 {
+    color: var(--cyan);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset-heading strong {
+    color: #f4f9ff;
+    font-size: 13px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset-heading em {
+    margin: 0;
+    font-style: normal;
+    font-size: 12px;
     font-weight: 800;
-    padding: 0.28rem 0.72rem;
-    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
-.candle-battles--video-capture.candle-battles--arcade-turbo [data-cb="mode"].is-finished {
+.candle-battles.candle-battles--arcade-turbo .is-down {
+    color: #ff4d5a;
+}
+
+.candle-battles.candle-battles--arcade-turbo .is-up {
+    color: #72fa86;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 2px;
+    padding: 3px 0 0;
+    border: 0;
+    border-top: 1px solid #1d3c50;
+    border-radius: 0;
+    text-align: center;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__metrics > div + div {
+    border-left: 1px solid #274055;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__metrics small {
+    display: block;
+    color: #9bc3df;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.05;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__metrics strong {
+    display: block;
+    margin-top: 2px;
+    color: #f0f7ff;
+    font-size: 11.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--left [data-cb="leftStrength"] {
+    color: var(--lime);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__asset--right [data-cb="rightStrength"] {
+    color: var(--cyan);
+}
+
+/* Center 5-Minute Countdown Card */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__countdown {
+    height: 74px;
+    padding: 5px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid var(--cyan);
+    border-radius: 10px;
+    background: linear-gradient(145deg, #0d1f32, #071422);
+    box-shadow: 0 0 14px rgba(0, 200, 255, 0.22), inset 0 0 16px rgba(12, 167, 194, 0.12);
+    text-align: center;
+    overflow: hidden;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__countdown h2 {
+    margin: 0;
+    color: #a6d7f5;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    line-height: 1.1;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__clock {
+    margin-top: 1px;
+    color: #b4ffff;
+    font-size: 27px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.02;
+    text-shadow: 0 0 14px rgba(49, 211, 208, 0.6);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__countdown p {
+    display: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__progress {
+    width: 100%;
+    height: 7px;
+    margin: 4px 0 3px;
+    overflow: hidden;
+    border: 1px solid #426783;
+    border-radius: 99px;
+    background: #0c2031;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__progress i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: linear-gradient(90deg, #3cee29, var(--lime));
+    box-shadow: 0 0 10px var(--lime);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__countdown small {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    color: #9bc3df;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.05;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__countdown.is-soon {
+    border-color: #ffd24b;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__countdown.is-imminent .candle-battles__clock {
+    color: #fff0a3;
+    text-shadow: 0 0 18px rgba(255, 210, 75, 0.75);
+}
+
+/* Score Row (43px) */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__score-row {
+    width: 100%;
+    height: 43px;
+    padding: 0;
+    display: grid;
+    grid-template-columns: 230px 1fr 230px;
+    gap: 10px;
+    align-items: stretch;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__match-clock,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__mode {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border: 1px solid #1c4a60;
+    border-radius: 9px;
+    background: #0a192a;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__match-clock {
+    padding: 3px 12px;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__match-clock small {
+    color: #9dc5eb;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1.05;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__match-clock strong {
+    margin-top: 1px;
+    color: #f4f9ff;
+    font-size: 17px;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard {
+    min-width: 0;
+    padding: 2px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid #2d6770;
+    border-radius: 9px;
+    background: linear-gradient(90deg, #13281d 0%, #0b1e2f 50%, #0b2930 100%);
+    text-align: center;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard > div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-weight: 850;
+    line-height: 1;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard span {
+    max-width: 190px;
+    overflow: hidden;
+    color: var(--lime);
+    font-size: 15px;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard span:last-child {
+    color: var(--cyan);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard strong {
+    color: var(--lime);
+    font-size: 25px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard strong:nth-of-type(2) {
+    color: var(--cyan);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard b {
+    color: #afc9e6;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__scoreboard small {
+    margin-top: 2px;
+    color: #b7d2eb;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__mode {
+    align-items: center;
+    padding: 4px 12px;
+    background: linear-gradient(90deg, rgba(167, 255, 0, 0.14), rgba(49, 211, 208, 0.14));
+    border-color: rgba(167, 255, 0, 0.45);
+    color: #dfffaa;
+    font-size: 13px;
+    font-weight: 850;
+    letter-spacing: 0.08em;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__mode.is-finished {
     background: linear-gradient(90deg, rgba(255, 204, 77, 0.2), rgba(255, 138, 61, 0.2));
-    border-color: rgba(255, 204, 77, 0.55);
+    border-color: rgba(255, 204, 77, 0.65);
     color: #ffe89e;
 }
 
-/* Arena surface keeps Money Flow panels crisp inside the top corners while
-   avoiding collisions with the scoreboard and side strength bars. */
-.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__canvas {
+/* Row 2 (480px): Native 1:1 1280x480 Phaser Arena */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__canvas {
     position: relative;
     width: 1280px;
     height: 480px;
+    border-block: 0;
+    overflow: hidden;
+    background: #06111e;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__canvas canvas {
+    display: block;
+    width: 1280px;
+    height: 480px;
+    max-width: 1280px;
+    image-rendering: pixelated;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__arena-status {
+    position: absolute;
+    z-index: 4;
+    top: 10px;
+    left: 50%;
+    max-width: 62%;
+    padding: 5px 18px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(58, 129, 148, 0.65);
+    border-radius: 999px;
+    background: rgba(6, 19, 33, 0.9);
+    color: #e6f8ff;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-align: center;
+    white-space: nowrap;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__arena-status:empty {
+    display: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__arena-status.is-finished {
+    padding: 6px 20px;
+    border-color: #ffd24b;
+    background: rgba(7, 19, 34, 0.94);
+    color: #fff3bd;
+    font-size: 14px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__force {
+    position: absolute;
+    z-index: 3;
+    bottom: 10px;
+    left: 20px;
+    width: 204px;
+    padding: 5px 10px;
+    border: 1px solid rgba(184, 255, 0, 0.48);
+    border-radius: 8px;
+    background: rgba(7, 21, 34, 0.9);
+    color: var(--lime);
+    pointer-events: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__force--right {
+    left: auto;
+    right: 20px;
+    border-color: rgba(49, 211, 208, 0.48);
+    color: var(--cyan);
+    text-align: right;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__force small {
+    display: block;
+    color: #c3d8e9;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__force strong {
+    display: block;
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__force > div {
+    height: 6px;
+    margin-top: 3px;
+    border-radius: 2px;
+    background: #223b49;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__force i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: repeating-linear-gradient(90deg, currentColor 0 15px, transparent 15px 18px);
+}
+
+/* Final Normal-Game Champion Card (shown on settled final pose, dark theme, non-occluding) */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final {
+    position: absolute;
+    z-index: 6;
+    inset: 0;
+    display: grid;
+    place-items: start center;
+    padding: 52px 16px 0;
+    background: transparent;
+    pointer-events: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final[hidden] {
+    display: none !important;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final > div {
+    width: min(430px, 88%);
+    padding: 12px 22px;
+    border: 1.5px solid #ffd24b;
+    border-radius: 14px;
+    background: linear-gradient(155deg, rgba(8, 22, 38, 0.94), rgba(5, 13, 24, 0.96));
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65);
+    text-align: center;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final small {
+    display: block;
+    color: #ffd36b;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final h2 {
+    margin: 4px 0 2px;
+    color: #f4fbff;
+    font-size: 21px;
+    font-weight: 850;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final strong {
+    display: block;
+    color: var(--lime);
+    font-size: 23px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__final p {
+    margin: 4px 0 0;
+    color: #a9c7e5;
+    font-size: 11.5px;
+}
+
+/* Row 3 (108px): Full 3-column normal-match bottom dashboard */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__bottom {
+    height: 108px;
+    padding: 5px 14px 6px;
+    display: grid;
+    grid-template-columns: 300px 1fr 270px;
+    gap: 10px;
+    background: linear-gradient(180deg, #05101d 0%, #030913 100%);
+    border-top: 1px solid #18485d;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__card {
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 5px 10px;
+    border: 1px solid #1c4a60;
+    border-radius: 10px;
+    background: #081625;
+    box-shadow: none;
     overflow: hidden;
 }
 
-.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__arena-status {
-    top: 12px;
+.candle-battles.candle-battles--arcade-turbo .candle-battles__card h2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 3px;
+    padding: 0 0 2px;
+    border-bottom: 1px solid #1c3a4c;
+    color: #cde3f5;
+    font-size: 10.5px;
     font-weight: 800;
-    letter-spacing: 0.04em;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+    letter-spacing: 0.06em;
+    line-height: 1.1;
+    text-transform: uppercase;
 }
 
-.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__force {
-    bottom: 12px;
+.candle-battles.candle-battles--arcade-turbo .candle-battles__card h2 small {
+    color: #b7d2eb;
+    font-size: 11px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
 }
 
-/* Dynamic confrontation count (17, 18, or any resolved ExpectedRounds). */
-.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__tiles {
+/* Recent Battles */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent [data-cb="history"] {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 68px;
+    overflow: hidden;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent [data-cb="history"] > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 0;
+    border-bottom: 1px solid #152e3f;
+    font-size: 11px;
+    line-height: 1.15;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent [data-cb="history"] > div:last-child {
+    border-bottom: 0;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent span,
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent time {
+    color: #a0bad0;
+    font-variant-numeric: tabular-nums;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent strong {
+    color: var(--cyan);
+    font-weight: 800;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent img {
+    width: 15px;
+    height: 15px;
+    object-fit: contain;
+    border-radius: 50%;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__recent .candle-battles__history-fallback {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #e7f3ff;
+    color: #0b2540;
+    font-size: 8px;
+    font-weight: 900;
+}
+
+/* Territory Control (dynamic 17/18/N rounds) */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__territory {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__tiles {
     display: grid;
     grid-template-columns: repeat(var(--cb-expected-rounds, 18), minmax(0, 1fr));
     gap: 4px;
+    margin: 2px 0;
 }
 
-.candle-battles--video-capture.candle-battles--arcade-turbo .candle-battles__tiles > i {
+.candle-battles.candle-battles--arcade-turbo .candle-battles__tiles i {
+    display: block;
     min-width: 0;
-    height: 18px;
+    height: 22px;
+    aspect-ratio: auto;
+    border: 1px solid #294c60;
+    border-radius: 4px;
+    background: #0d2232;
+    box-shadow: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__tiles i.is-left {
+    border-color: #d3ff5c;
+    background: var(--lime);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__tiles i.is-right {
+    border-color: #79f2ef;
+    background: var(--cyan);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__territory-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0;
+    line-height: 1.05;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__territory-team {
+    font-size: 11.5px;
+    font-weight: 850;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__territory-team--left {
+    color: var(--lime);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__territory-team--right {
+    color: var(--cyan);
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__territory-summary > strong {
+    display: block;
+    margin: 0;
+    color: #f4f9ff;
+    font-size: 12.5px;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__domain {
+    height: 10px;
+    overflow: hidden;
+    border: 1px solid #136567;
+    border-radius: 99px;
+    background: #0b6f70;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__domain.is-empty {
+    border-color: #294c60;
+    background: #0d2232;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__domain i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--lime);
+}
+
+/* Match Information Panel */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__info dl {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__info dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 1px 0;
+    border-bottom: 1px solid #152e3f;
+    font-size: 10px;
+    line-height: 1.15;
+}
+
+/* Match time already sits prominently in the header score-row; keep 4 crisp info rows inside 68px. */
+.candle-battles.candle-battles--arcade-turbo .candle-battles__info dl > div:nth-child(2) {
+    display: none;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__info dl > div:last-child {
+    border-bottom: 0;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__info dt {
+    color: #9dc0d8;
+    white-space: nowrap;
+}
+
+.candle-battles.candle-battles--arcade-turbo .candle-battles__info dd {
+    max-width: 60%;
+    margin: 0;
+    overflow: hidden;
+    color: #f2f8ff;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

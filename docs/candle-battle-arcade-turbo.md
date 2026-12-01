@@ -10,8 +10,10 @@
 |---|---|---|
 | Format Identifier | `replay_cinematic` | `arcade_turbo` |
 | Web Capture URL | `/{culture}/tv/candle-battle/{matchId}/match?mode=videoCapture` | `/{culture}/tv/candle-battle/{matchId}/match?mode=arcadeTurboCapture` |
-| Stylesheet | `candle-battles-video-capture.css?v=20261128b` | `candle-battles-video-capture.css?v=20261128b` + `candle-battles-arcade-turbo.css?v=20261129a` |
+| Host & Visual Mode | Compact cinematic capture layout (`candle-battles--video-capture`) | Full normal-game accelerated HUD (`candle-battles--arcade-turbo`), decoupled from `videoCapture` |
+| Stylesheet | `candle-battles-video-capture.css?v=20261128b` | Standalone `candle-battles-arcade-turbo.css?v=20261129b` |
 | Header Badge | `CANDLE BATTLE` | `ARCADE TURBO` |
+| Official Round Source | `/api/matches/{matchId}/candle-battles` | Authoritative `/api/social/candle-battle-arcade-turbo/{matchId}?includeRounds=true` (`FirstRequiredOpen..RequiredWindowClose`) |
 | Historical Money Flow & Collectors | Explicitly disabled (`moneyFlowVisualEffects: false`) | Enabled via persisted quote-backed Money Flow history |
 | Audio Output | Silent Browserless screencast / frame capture | Mandatory 3-layer soundtrack (`Music` + `Combat` + `Money Flow`), AAC 48 kHz stereo ~192 kbps, ~`-16 LUFS` |
 | API Social Endpoints | `/api/social/candle-battle/*` | `/api/social/candle-battle-arcade-turbo/*` |
@@ -38,7 +40,9 @@ Both formats can evaluate and publish the same match independently without colli
 - **DAL (`DAL/NftFutebol/WhaleOceanActivityBatch.cs` + `DAL/EthicAIDbContext.cs`)**: Added 11 nullable columns (`WindowEndUtc`, `TakerBuyQuote`, `TakerSellQuote`, `NetQuote`, `TotalBaseQuantity`, `TakerBuyBaseQuantity`, `TakerSellBaseQuantity`, `FirstPrice`, `LastPrice`, `HighPrice`, `LowPrice`, numeric precision `(38, 10)`) and index `IX_whale_ocean_activity_batch_match_event_time` on `(MatchId, EventTimeUtc)`.
 - **Migration**: `DAL/Migrations/20261129120000_AddMoneyFlowQuotePersistence.cs` (additive expand-only schema migration).
 - **Retention**: `DataRetentionService` + `DataRetentionOptions.MoneyFlowBatchRetentionDays` (default `14` days) prune completed-match `whale_ocean_activity_batch` rows older than the retention window while respecting `DryRun = true`.
-- **No Fabricated Financial Events**: Pre-migration rows (`TakerBuyQuote IS NULL`) are never converted into synthetic quote volumes. `MoneyFlowHistoryService` classifies matches explicitly as `no_money_flow_history`, `legacy_rows_without_quotes`, `insufficient_events`, `missing_left_side`, `missing_right_side`, `missing_both_polarities`, or `insufficient_coverage`.
+- **No Fabricated Financial Events & Strict Timeline Coverage**: Pre-migration rows (`TakerBuyQuote IS NULL`) are never converted into synthetic quote volumes. `MoneyFlowHistoryService` (`CandleBattleArcadeTurboOptions`: `MinBatchesWithQuotes = 20`, `MinCoveredRounds = 12`, `MinCoverageRatio = 0.75`, `RequireAllTimelineThirds = true`) aligns coverage to `FirstRequiredOpen..RequiredWindowClose`, computes `EarlyCoveredRoundCount`, `MiddleCoveredRoundCount`, `LateCoveredRoundCount`, and `TimelineSpanRatio`, and classifies ineligible matches explicitly as `no_money_flow_history`, `legacy_rows_without_quotes`, `missing_left_side`, `missing_right_side`, `missing_both_polarities`, `insufficient_events`, `insufficient_coverage`, or `insufficient_timeline_distribution`.
+- **Separated Clocks & Normal-Game Accelerated Presentation (`game.ts`, `renderer.ts`)**: `GameEngine` keeps `logicalMatchState` (official rounds/score via `receiveOfficialMatch` + `roundInRequiredMatch`), `historicalClock` (`replayElapsed` / BTC-pair timestamps), and `visualClock` (`combatVisualScale ~ 1.2x`, `finaleVisualScale ~ 0.62x`, `moneyFlowVisualScale = 1.0x`) cleanly separated, preserving candle formation, live countdown/progress bar, asset cards, recent top-3 rounds, full combat combos, side-lane Angels/Demons, and settled dark champion card across `deterministicFrames` without turning characters into static poses.
+- **Separated Publication Validation Gates (`arcade-turbo-planner.mjs`, `capture-candle-battle-arcade-turbo.mjs`, `candle-battle-arcade-turbo-publish.sh`)**: Emits and enforces 6 distinct `CV_*` flags — `CV_CAPTURE_VALID`, `CV_AUDIO_VALID`, `CV_COLLECTORS_VALID` (including `coveredBattleThirds == 3`), `CV_HISTORICAL_COVERAGE_VALID`, `CV_OFFICIAL_MATCH_VALID` (1:1 round count, per-round ID/openTime/winner, score, and winner symbol vs API), and `CV_PUBLISH_READY` (all 5 gates valid and `!IsSyntheticFixture`). Partial matches such as late-only `4/17` (`23.53%`) return `CV_PUBLISH_READY=0`.
 - **Synthetic Fixtures Strictly Isolated**: `MockCandleBattleDataSource.GetMoneyFlowHistoryAsync` runs only in `Development` and sets `Coverage.IsSyntheticFixture = true`. Both `arcade-turbo-planner.mjs` and `capture-candle-battle-arcade-turbo.mjs` reject `IsSyntheticFixture === true` unless an explicit `--allow-synthetic` homologation flag is passed.
 
 ---
@@ -107,28 +111,34 @@ Both formats can evaluate and publish the same match independently without colli
 
 ---
 
-## 9. Local 120-Second Homologation & Visual/Audio Audit Results
+## 9. Local 120-Second Real-Match Homologation & Visual/Audio Audit Results
 
-Executed via `node CriptoVersus/tools/candle-battles/homologate-arcade-turbo-local.mjs` using a 17-round synthetic homologation match (`SOLUSDT` vs `LTCUSDT`, 136 Money Flow batches, explicitly flagged `IsSyntheticFixture: true`):
+Executed via `node CriptoVersus/tools/candle-battles/homologate-arcade-turbo-local.mjs --real-match-snapshot tmp/arcade-turbo-real-audit/match-47295-snapshot.json --output tmp/arcade-turbo-real-audit/match-47295` using unmodified production API data from completed match **`47295` (`DOGEUSDT` vs `SOLUSDT`)** (`IsSyntheticFixture: false`):
 
+- **Publication Validation Gates (`CV_*`)**:
+  - `CV_CAPTURE_VALID=1`, `CV_AUDIO_VALID=1`, `CV_COLLECTORS_VALID=1`, `CV_HISTORICAL_COVERAGE_VALID=1`, `CV_OFFICIAL_MATCH_VALID=1`, `CV_PUBLISH_READY=1`.
+  - Match `47274` (`PARTIUSDT` vs `WLDUSDT`) verified separately against the same gate suite: `HistoricalCoverageValid=false` (`4/17 = 23.53%`, early=0, mid=0, late=4), `OfficialMatchValid` enforces `17/17` (`8 x 9`, winner `WLDUSDT`) while rejecting 18-round `9 x 9` draw divergence, and `CV_PUBLISH_READY=0`.
+- **Official Parity (`officialMatchCheck`)**:
+  - `17/17` rounds (`DOGEUSDT 9 x 8 SOLUSDT`, winner `DOGEUSDT`), `all17RoundsExactMatch: true` across round ID, `openTime`, and `winner`.
 - **Video Validation (`ffprobe` + `ffmpeg -xerror`)**:
   - `codec`: `h264`, `width`: `1280`, `height`: `720`, `pixFmt`: `yuv420p` (`tv` range), `nbFrames`: `3600`, `duration`: `120.0s`, zero decode errors.
-- **Collector Metrics**:
-  - `moneyFlowEventsProcessed`: `136`, `positiveBagsEmitted`: `128`, `negativeBagsEmitted`: `86`, `angelCyclesCompleted`: `59/59`, `demonCyclesCompleted`: `79/79`, `coveredRoundCount`: `17/17`.
+- **Collector & Coverage Metrics**:
+  - Historical API coverage: `4816` quote batches, `17/17` rounds covered (`100%`, `early=5`, `middle=6`, `late=6`).
+  - Playback collector metrics: `moneyFlowEventsProcessed`: `3847`, `positiveBagsEmitted`: `113`, `negativeBagsEmitted`: `71`, `angelCyclesCompleted`: `67` (`early: 20`, `middle: 22`, `late: 25`), `demonCyclesCompleted`: `70` (`early: 26`, `middle: 26`, `late: 18`), `coveredBattleThirds`: `3 / 3`.
 - **Audio Scheduler & Mastering (`validateArcadeTurboAudio`)**:
-  - `inputCount`: `997` -> `cooldownThrottled`: `103`, `polyphonyDropped`: `185`, `scheduledCount`: `709` (`combat`: `101`, `angel`: `233`, `demon`: `289`, `money_flow`: `86`, `finale`: `5`).
-  - `codec`: `aac`, `sampleRate`: `48000` Hz, `channels`: `2` (stereo), `bitRate`: `197945` bps, `avDriftSeconds`: `0`.
-  - `integratedLufs`: `-16.03` LUFS, `truePeakDbtp`: `-6.21` dBTP, `lra`: `8.9`, `silenceIntervals` (`-45dB`, `> 2.0s`): `[]` (none).
-- **Visual & Waveform Audit (`tmp/arcade-turbo-homologation/audit/`)**:
-  - Inspected 6 keyframes (`keyframe-01-start-02s.png`, `keyframe-02-angel.png`, `keyframe-03-demon.png`, `keyframe-04-midbattle-55s.png`, `keyframe-05-ko-107s.png`, `keyframe-06-victory-116s.png`): confirmed clean 1280×720 HUD (`ARCADE TURBO`, 17 territory tiles, zero `"REPLAY"` text), non-overlapping corner BUY/SELL Pressure panels, Angels collecting bags from above, Demons rising from underworld floor portals, active Candle fighter combat, finisher beam + comic bubble + KO/victory celebration overlays.
-  - Inspected `audio-waveform.png`: confirmed non-clipped stereo channel separation, sustained battle energy, finale spikes around `100–112s`, and smooth 3-second fade-out ending cleanly at `120s`.
-  - **Verification Boundary Note**: All objective acoustic and technical checks (`ffprobe`, `ffmpeg -xerror`, `silencedetect`, 2-pass `loudnorm`, event audit, stereo `showwavespic`) passed; **human speaker listening on the generated MP4 (`tmp/arcade-turbo-homologation/candle-battle-arcade-turbo-homologation.mp4`) is recommended** to judge subjective mix taste before enabling production automation.
+  - `inputCount`: `953` -> `cooldownThrottled`: `83`, `polyphonyDropped`: `166`, `scheduledCount`: `704` (`combat`: `107`, `angel`: `291`, `demon`: `229`, `money_flow`: `77`, `finale`: `5`).
+  - `codec`: `aac`, `sampleRate`: `48000` Hz, `channels`: `2` (stereo), `bitRate`: `196451` bps, `avDriftSeconds`: `0`.
+  - `integratedLufs`: `-16.04` LUFS, `truePeakDbtp`: `-5.57` dBTP, `lra`: `8`, `silenceIntervals` (`-45dB`, `> 2.0s`): `[]` (none).
+- **Visual & Waveform Audit (`tmp/arcade-turbo-real-audit/match-47295/audit/`)**:
+  - Inspected 8 keyframes (`keyframe-01-start-02s.png` through `keyframe-08-final-117s.png`): confirmed full normal-game accelerated HUD (`Asset` cards, ticking `CANDLES 5M` countdown + bar, `TEMPO DE PARTIDA`, `ARCADE TURBO` badge, top-3 `ÚLTIMAS BATALHAS`, 17 `CONTROLE DE TERRITÓRIO` tiles, non-clipped 4-row `INFORMAÇÕES`, dark top-centered settled `CAMPEÃO: DOGE` card), zero `"REPLAY"` text, Angel/Demon/bag cycles across all 3 thirds, active Candle combat, and KO/victory animations.
+  - Inspected `audio-waveform.png`: confirmed clean stereo channels, sustained action dynamics, finale climax spikes around `100–112s`, and smooth 3-second fade-out ending cleanly at `120s`.
+  - **Verification Boundary Note**: All objective acoustic and technical checks (`ffprobe`, `ffmpeg -xerror`, `silencedetect`, 2-pass `loudnorm`, event audit, stereo `showwavespic`) passed; **human speaker listening on the generated MP4 is still recommended** before enabling production automation.
 
 ---
 
 ## 10. Manual VPS Deployment & Activation Checklist (Not Auto-Applied)
 
 1. Apply database migration (`20261129120000_AddMoneyFlowQuotePersistence`) during coordinated API + Worker startup/deployment window so `whale_ocean_activity_batch` receives the 11 nullable quote/OHLC/window columns and index `IX_whale_ocean_activity_batch_match_event_time`.
-2. Deploy updated `CriptoVersus.API`, `CriptoVersus.Worker`, and `CriptoVersus.Web` (ensure rebuilt `wwwroot/js/dist/candle-battles/*.20261129a.js` and `wwwroot/css/candle-battles-arcade-turbo.css` are included).
+2. Deploy updated `CriptoVersus.API`, `CriptoVersus.Worker`, and `CriptoVersus.Web` (ensure rebuilt `wwwroot/js/dist/candle-battles/*.20261129b.js` and `wwwroot/css/candle-battles-arcade-turbo.css` are included).
 3. Copy the Arcade Turbo tools (`arcade-turbo-planner.mjs`, `arcade-turbo-browserless-function.mjs`, `arcade-turbo-audio-engine.mjs`, `capture-candle-battle-arcade-turbo.mjs`, `candle-battle-arcade-turbo-publish.sh`, `publication-utils.mjs`) to `$CANDLE_BATTLE_TOOLS_ROOT` and ensure `candle-battle-arcade-turbo-publish.sh` is `chmod +x` with LF endings and `assets/audio/{music,sfx}/*.wav` accessible (either via repo path or `CANDLE_BATTLE_AUDIO_ASSETS_DIR`).
 4. Verify capture key & homologation against a real completed match with persisted Money Flow quotes before importing/activating `Itens de Solução/n8n/CriptoVersus_Candle_Battle_Arcade_Turbo_AUTO_6h_FIRECRAWL.json` in n8n (leave inactive until homologated on VPS).

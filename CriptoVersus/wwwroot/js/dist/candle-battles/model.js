@@ -9,6 +9,23 @@ export function roundInMatch(round, start, end) {
     const window = matchWindow(start, end);
     return validRound(round) && round.left.openTime >= window.firstOpen && round.left.closeTime <= window.lastClose;
 }
+/** Matches C# CandleBattlesResolver.FirstRequiredOpen / RequiredWindowClose / RequiredRounds. */
+export function requiredMatchWindow(start, end) {
+    const firstOpen = Math.floor(start / PERIOD) * PERIOD;
+    const firstRequiredOpen = Math.ceil(start / PERIOD) * PERIOD;
+    const lastClose = Math.min(firstOpen + MATCH_DURATION, end ?? Number.POSITIVE_INFINITY);
+    const requiredRounds = lastClose <= firstRequiredOpen
+        ? 0
+        : Math.min(MATCH_ROUNDS, Math.floor((lastClose - firstRequiredOpen) / PERIOD));
+    return { firstRequiredOpen, lastClose, requiredRounds };
+}
+export function roundInRequiredMatch(round, start, end) {
+    const window = requiredMatchWindow(start, end);
+    return validRound(round)
+        && window.requiredRounds > 0
+        && round.left.openTime >= window.firstRequiredOpen
+        && round.left.closeTime <= window.firstRequiredOpen + window.requiredRounds * PERIOD;
+}
 export function clockParts(elapsedMs) {
     const seconds = Math.floor(Math.max(0, elapsedMs) / 1000);
     return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;

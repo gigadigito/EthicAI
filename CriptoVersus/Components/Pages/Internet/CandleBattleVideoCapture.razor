@@ -6,18 +6,18 @@
 @inject AppCultureService AppCulture
 
 <PageTitle>Candle Battle | CriptoVersus</PageTitle>
-<link rel="stylesheet" href="/css/candle-battles-video-capture.css?v=20261128b" />
 @if (IsArcadeTurboCapture)
 {
-    <link rel="stylesheet" href="/css/candle-battles-arcade-turbo.css?v=20261129a" />
-    <main class="candle-video-capture candle-video-capture--arcade-turbo"
-          data-candle-video-capture="true"
+    <link rel="stylesheet" href="/css/candle-battles-arcade-turbo.css?v=20261129b" />
+    <main class="candle-arcade-turbo-capture"
+          data-candle-arcade-turbo-capture="true"
           data-video-format="arcade_turbo">
         <CandleBattlesHost MatchId="MatchId" Culture="@NormalizedCulture" ArcadeTurboCapture="true" />
     </main>
 }
 else if (IsVideoCapture)
 {
+    <link rel="stylesheet" href="/css/candle-battles-video-capture.css?v=20261128b" />
     <main class="candle-video-capture" data-candle-video-capture="true">
         <CandleBattlesHost MatchId="MatchId" Culture="@NormalizedCulture" VideoCapture="true" />
     </main>

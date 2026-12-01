@@ -1,19 +1,21 @@
 import { expect, test } from '@playwright/test';
 
-function buildFixtureData({ matchId, leftSymbol, rightSymbol, roundCount }) {
+function buildFixtureData({ matchId, leftSymbol, rightSymbol, roundCount, startOffsetMs = 0, includePreStartRound = false }) {
   const period = 300_000;
-  const start = Date.UTC(2026, 10, 28, 12, 0, 0);
-  const rounds = [];
+  const alignedOrigin = Date.UTC(2026, 10, 28, 12, 0, 0);
+  const matchStart = alignedOrigin + startOffsetMs;
+  const firstRequiredOpen = Math.ceil(matchStart / period) * period;
+  const officialRounds = [];
   let scoreLeft = 0;
   let scoreRight = 0;
 
   for (let i = 0; i < roundCount; i++) {
-    const open = start + i * period;
+    const open = firstRequiredOpen + i * period;
     const close = open + period;
     const winner = i % 5 === 2 ? 'draw' : i % 2 === 0 ? 'left' : 'right';
     if (winner === 'left') scoreLeft++;
     if (winner === 'right') scoreRight++;
-    rounds.push({
+    officialRounds.push({
       id: `${matchId}:${open}`,
       matchId,
       winner,
@@ -50,17 +52,55 @@ function buildFixtureData({ matchId, leftSymbol, rightSymbol, roundCount }) {
     });
   }
 
-  const end = start + roundCount * period;
+  const extraPreStartRound = includePreStartRound && firstRequiredOpen > alignedOrigin
+    ? [{
+        id: `${matchId}:${alignedOrigin}`,
+        matchId,
+        winner: 'right',
+        ruleVersion: 'candle-battles-v1',
+        leftStrength: 35,
+        rightStrength: 80,
+        confirmedAtTime: firstRequiredOpen,
+        left: {
+          symbol: leftSymbol,
+          openTime: alignedOrigin,
+          closeTime: firstRequiredOpen,
+          updatedAt: firstRequiredOpen,
+          open: 100,
+          high: 100.5,
+          low: 96,
+          close: 97,
+          volume: 900,
+          confirmed: true,
+          strength: 35,
+        },
+        right: {
+          symbol: rightSymbol,
+          openTime: alignedOrigin,
+          closeTime: firstRequiredOpen,
+          updatedAt: firstRequiredOpen,
+          open: 200,
+          high: 207,
+          low: 199,
+          close: 206,
+          volume: 1100,
+          confirmed: true,
+          strength: 80,
+        },
+      }]
+    : [];
+
+  const end = firstRequiredOpen + roundCount * period + 35_000;
   const feed = {
     matchId,
     leftSymbol,
     rightSymbol,
-    left: rounds[roundCount - 1].left,
-    right: rounds[roundCount - 1].right,
-    rounds,
+    left: officialRounds[roundCount - 1].left,
+    right: officialRounds[roundCount - 1].right,
+    rounds: [...extraPreStartRound, ...officialRounds],
     status: 'finished',
     finished: true,
-    matchStartTime: start,
+    matchStartTime: matchStart,
     matchEndTime: end,
     expectedRounds: roundCount,
     serverTime: end + 5000,
@@ -68,10 +108,31 @@ function buildFixtureData({ matchId, leftSymbol, rightSymbol, roundCount }) {
     scoreRight,
   };
 
+  const winnerSymbol = scoreLeft === scoreRight ? null : scoreLeft > scoreRight ? leftSymbol : rightSymbol;
+  const officialMatch = {
+    matchId,
+    status: 'Completed',
+    battleStatus: 'finished',
+    leftSymbol,
+    rightSymbol,
+    scoreLeft,
+    scoreRight,
+    winnerSymbol,
+    confrontationCount: roundCount,
+    expectedConfrontations: roundCount,
+    isFinished: true,
+    rounds: officialRounds.map((r) => ({
+      id: r.id,
+      openTime: r.left.openTime,
+      closeTime: r.left.closeTime,
+      winner: r.winner,
+    })),
+  };
+
   const batches = [];
   let seq = 1;
   for (let i = 0; i < roundCount; i++) {
-    const open = start + i * period;
+    const open = firstRequiredOpen + i * period;
     for (const side of ['left', 'right']) {
       const symbol = side === 'left' ? leftSymbol : rightSymbol;
       for (const slot of [0, 1, 2, 3]) {
@@ -106,12 +167,15 @@ function buildFixtureData({ matchId, leftSymbol, rightSymbol, roundCount }) {
     }
   }
 
+  const earlyCount = Math.max(1, Math.floor(roundCount / 3));
+  const middleCount = Math.max(1, Math.floor((roundCount * 2) / 3) - earlyCount);
+  const lateCount = Math.max(1, roundCount - earlyCount - middleCount);
   const moneyFlowHistory = {
     matchId,
     leftSymbol,
     rightSymbol,
-    matchStartTimeUtc: new Date(start).toISOString(),
-    matchEndTimeUtc: new Date(end).toISOString(),
+    matchStartTimeUtc: new Date(firstRequiredOpen).toISOString(),
+    matchEndTimeUtc: new Date(firstRequiredOpen + roundCount * period).toISOString(),
     bucketMs: 1000,
     coverage: {
       available: true,
@@ -132,12 +196,16 @@ function buildFixtureData({ matchId, leftSymbol, rightSymbol, roundCount }) {
       coveredRoundCount: roundCount,
       expectedRoundCount: roundCount,
       coverageRatio: 1,
+      earlyCoveredRoundCount: earlyCount,
+      middleCoveredRoundCount: middleCount,
+      lateCoveredRoundCount: lateCount,
+      timelineSpanRatio: 0.96,
       bucketMs: 1000,
     },
     batches,
   };
 
-  return { feed, moneyFlowHistory };
+  return { feed, officialMatch, moneyFlowHistory };
 }
 
 async function mountCompactSurface(page, { arcadeTurboCapture, leftSymbol, rightSymbol, rounds }) {
@@ -157,46 +225,121 @@ async function mountCompactSurface(page, { arcadeTurboCapture, leftSymbol, right
       link.onerror = resolve;
       document.head.appendChild(link);
     });
-    await addCss('/css/candle-battles-video-capture.css');
+    await addCss('/css/candle-battles-dialogue.css');
     if (arcadeTurboCapture) {
       await addCss('/css/candle-battles-arcade-turbo.css');
+    } else {
+      await addCss('/css/candle-battles-video-capture.css');
     }
 
-    const modeBadge = arcadeTurboCapture ? 'ARCADE TURBO' : 'CANDLE BATTLE';
-    document.body.innerHTML = `
-      <main class="candle-video-capture ${arcadeTurboCapture ? 'candle-video-capture--arcade-turbo' : ''}" data-candle-video-capture="true">
-        <section class="candle-battles candle-battles--video-capture ${arcadeTurboCapture ? 'candle-battles--arcade-turbo' : ''}"
-                 data-video-capture="true"
-                 ${arcadeTurboCapture ? 'data-video-format="arcade_turbo"' : ''}>
-          <div class="candle-battles__dashboard" data-cb-shell>
-            <div class="candle-battles__score-row">
-              <div class="candle-battles__match-clock"><small>MATCH TIME</small><strong data-cb="matchTime">--:-- / 90:00</strong></div>
-              <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">${leftSymbol}</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">${rightSymbol}</span></div><small data-cb="round">ROUND — / ${rounds}</small></div>
-              <div class="candle-battles__mode" data-cb="mode">${modeBadge}</div>
-            </div>
+    const leftShort = leftSymbol.replace(/USDT$/i, '');
+    const rightShort = rightSymbol.replace(/USDT$/i, '');
+    const assetPanelHtml = (side, shortName) => `
+      <section class="candle-battles__asset candle-battles__asset--${side}">
+        <div class="candle-battles__asset-heading">
+          <img data-cb="${side}Logo" alt="" />
+          <span class="candle-battles__logo-fallback" data-cb="${side}LogoFallback" hidden>${shortName.slice(0, 3)}</span>
+          <div>
+            <h2 data-cb="${side}Asset">${shortName}</h2>
+            <strong data-cb="${side}Price">—</strong>
+            <em data-cb="${side}Change">—</em>
           </div>
-          <div id="arena" class="candle-battles__canvas">
-            <div class="candle-battles__bubble" data-cb-bubble hidden><span data-cb-bubble-text></span></div>
-            <div class="candle-battles__arena-status" data-cb="battleStatus"></div>
-            <div class="candle-battles__force candle-battles__force--left"><small>STRENGTH</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
-            <div class="candle-battles__force candle-battles__force--right"><small>STRENGTH</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
-          </div>
-          <div class="candle-battles__bottom" data-cb-shell-bottom>
-            <section class="candle-battles__card candle-battles__territory">
-              <h2>TERRITORY CONTROL <small data-cb="territoryCount">0 / ${rounds}</small></h2>
-              <div class="candle-battles__tiles" data-cb="territory"></div>
-              <div class="candle-battles__territory-summary">
-                <span class="candle-battles__territory-team candle-battles__territory-team--left" data-cb="territoryLeftSymbol">${leftSymbol}</span>
-                <strong data-cb="territoryPercent">0.0% / 0.0%</strong>
-                <span class="candle-battles__territory-team candle-battles__territory-team--right" data-cb="territoryRightSymbol">${rightSymbol}</span>
-              </div>
-              <div class="candle-battles__domain" data-cb="domainBar"><i data-cb="domainFill"></i></div>
-            </section>
-          </div>
-        </section>
-      </main>`;
+        </div>
+        <div class="candle-battles__metrics">
+          <div><small>STRENGTH</small><strong data-cb="${side}Strength">—</strong></div>
+          <div><small>VOLUME</small><strong data-cb="${side}Volume">—</strong></div>
+          <div><small>5M</small><strong data-cb="${side}Delta">—</strong></div>
+        </div>
+      </section>`;
 
-    const mod = await import('/js/dist/candle-battles/game.20261129a.js');
+    if (arcadeTurboCapture) {
+      document.body.innerHTML = `
+        <main class="candle-arcade-turbo-capture" data-candle-arcade-turbo-capture="true" data-video-format="arcade_turbo">
+          <section class="candle-battles candle-battles--arcade-turbo" data-arcade-turbo="true" data-video-format="arcade_turbo">
+            <div class="candle-battles__dashboard" data-cb-shell>
+              <div class="candle-battles__top">
+                ${assetPanelHtml('left', leftShort)}
+                <section class="candle-battles__countdown">
+                  <h2>NEXT BATTLE</h2>
+                  <div class="candle-battles__clock" data-cb="countdown">--:--</div>
+                  <p data-cb="countdownCaption">CANDLE CLOSE</p>
+                  <div class="candle-battles__progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-cb="progress"><i></i></div>
+                  <small data-cb="countdownNote">Forming</small>
+                </section>
+                ${assetPanelHtml('right', rightShort)}
+              </div>
+              <div class="candle-battles__score-row">
+                <div class="candle-battles__match-clock"><small>MATCH TIME</small><strong data-cb="matchTime">--:-- / 85:00</strong></div>
+                <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">${leftShort}</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">${rightShort}</span></div><small data-cb="round">ROUND — / ${rounds}</small></div>
+                <div class="candle-battles__mode" data-cb="mode">ARCADE TURBO</div>
+              </div>
+            </div>
+            <div id="arena" class="candle-battles__canvas">
+              <div class="candle-battles__bubble" data-cb-bubble hidden><span data-cb-bubble-text></span></div>
+              <div class="candle-battles__arena-status" data-cb="battleStatus"></div>
+              <div class="candle-battles__force candle-battles__force--left"><small>STRENGTH</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
+              <div class="candle-battles__force candle-battles__force--right"><small>STRENGTH</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
+              <div class="candle-battles__final" data-cb="finalPanel" hidden><div><small>MATCH FINISHED</small><h2 data-cb="champion">—</h2><strong data-cb="finalScore">—</strong><p data-cb="finalDetails"></p></div></div>
+            </div>
+            <div class="candle-battles__bottom" data-cb-shell-bottom>
+              <section class="candle-battles__card candle-battles__recent"><h2>RECENT BATTLES</h2><div data-cb="history"></div></section>
+              <section class="candle-battles__card candle-battles__territory">
+                <h2>TERRITORY CONTROL <small data-cb="territoryCount">0 / ${rounds}</small></h2>
+                <div class="candle-battles__tiles" data-cb="territory"></div>
+                <div class="candle-battles__territory-summary">
+                  <span class="candle-battles__territory-team candle-battles__territory-team--left" data-cb="territoryLeftSymbol">${leftShort}</span>
+                  <strong data-cb="territoryPercent">0.0% / 0.0%</strong>
+                  <span class="candle-battles__territory-team candle-battles__territory-team--right" data-cb="territoryRightSymbol">${rightShort}</span>
+                </div>
+                <div class="candle-battles__domain" data-cb="domainBar"><i data-cb="domainFill"></i></div>
+              </section>
+              <section class="candle-battles__card candle-battles__info">
+                <h2>MATCH INFO</h2>
+                <dl>
+                  <div><dt>CANDLE</dt><dd data-cb="candleState">—</dd></div>
+                  <div><dt>TIME</dt><dd data-cb="infoMatchTime">—</dd></div>
+                  <div><dt>ROUND</dt><dd data-cb="infoRound">—</dd></div>
+                  <div><dt>SCORE</dt><dd data-cb="infoScore">—</dd></div>
+                  <div><dt>STATUS</dt><dd data-cb="infoStatus">—</dd></div>
+                </dl>
+              </section>
+            </div>
+          </section>
+        </main>`;
+    } else {
+      document.body.innerHTML = `
+        <main class="candle-video-capture" data-candle-video-capture="true">
+          <section class="candle-battles candle-battles--video-capture" data-video-capture="true">
+            <div class="candle-battles__dashboard" data-cb-shell>
+              <div class="candle-battles__score-row">
+                <div class="candle-battles__match-clock"><small>MATCH TIME</small><strong data-cb="matchTime">--:-- / 90:00</strong></div>
+                <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">${leftShort}</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">${rightShort}</span></div><small data-cb="round">ROUND — / ${rounds}</small></div>
+                <div class="candle-battles__mode" data-cb="mode">CANDLE BATTLE</div>
+              </div>
+            </div>
+            <div id="arena" class="candle-battles__canvas">
+              <div class="candle-battles__bubble" data-cb-bubble hidden><span data-cb-bubble-text></span></div>
+              <div class="candle-battles__arena-status" data-cb="battleStatus"></div>
+              <div class="candle-battles__force candle-battles__force--left"><small>STRENGTH</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
+              <div class="candle-battles__force candle-battles__force--right"><small>STRENGTH</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
+            </div>
+            <div class="candle-battles__bottom" data-cb-shell-bottom>
+              <section class="candle-battles__card candle-battles__territory">
+                <h2>TERRITORY CONTROL <small data-cb="territoryCount">0 / ${rounds}</small></h2>
+                <div class="candle-battles__tiles" data-cb="territory"></div>
+                <div class="candle-battles__territory-summary">
+                  <span class="candle-battles__territory-team candle-battles__territory-team--left" data-cb="territoryLeftSymbol">${leftShort}</span>
+                  <strong data-cb="territoryPercent">0.0% / 0.0%</strong>
+                  <span class="candle-battles__territory-team candle-battles__territory-team--right" data-cb="territoryRightSymbol">${rightShort}</span>
+                </div>
+                <div class="candle-battles__domain" data-cb="domainBar"><i data-cb="domainFill"></i></div>
+              </section>
+            </div>
+          </section>
+        </main>`;
+    }
+
+    const mod = await import('/js/dist/candle-battles/game.20261129b.js');
     const tinySvg = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIvPg==';
     window.engine = await mod.create(document.querySelector('#arena'), {
       mode: 'live',
@@ -218,10 +361,11 @@ async function mountCompactSurface(page, { arcadeTurboCapture, leftSymbol, right
   }, { arcadeTurboCapture, leftSymbol, rightSymbol, rounds });
 }
 
-test('Arcade Turbo plays 18-round and 17-round battles with complete Angels, Demons, dynamic territory, and deduplicated 3-layer audio timeline', async ({ page }) => {
+test('Arcade Turbo plays normal-game accelerated 18-round and mid-interval 17-round battles with separated clocks and 3-third collectors', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   for (const scenario of [
-    { matchId: 46908, leftSymbol: 'SOLUSDT', rightSymbol: 'LTCUSDT', roundCount: 18 },
-    { matchId: 47010, leftSymbol: 'XRPUSDT', rightSymbol: 'ADAUSDT', roundCount: 17 },
+    { matchId: 46908, leftSymbol: 'SOLUSDT', rightSymbol: 'LTCUSDT', roundCount: 18, startOffsetMs: 0, includePreStartRound: false },
+    { matchId: 47274, leftSymbol: 'PARTIUSDT', rightSymbol: 'WLDUSDT', roundCount: 17, startOffsetMs: 7068, includePreStartRound: true },
   ]) {
     const fixture = buildFixtureData(scenario);
     await mountCompactSurface(page, {
@@ -231,7 +375,8 @@ test('Arcade Turbo plays 18-round and 17-round battles with complete Angels, Dem
       rounds: scenario.roundCount,
     });
 
-    const scanResult = await page.evaluate(({ feed, moneyFlowHistory }) => {
+    const scanResult = await page.evaluate(({ feed, officialMatch, moneyFlowHistory }) => {
+      window.engine.receiveOfficialMatch(officialMatch);
       window.engine.receive(feed, true);
       window.engine.receiveMoneyFlowHistory(moneyFlowHistory);
 
@@ -239,6 +384,7 @@ test('Arcade Turbo plays 18-round and 17-round battles with complete Angels, Dem
       if (!cap || cap.format !== 'arcade_turbo') throw new Error('Expected arcade_turbo contract');
       const st = cap.getState();
       if (!st.isFinished || !st.moneyFlowAvailable) throw new Error('Match not ready with Money Flow');
+      if (!st.officialMatchValid) throw new Error('Expected pre-start round filtering to match official count');
 
       const scanned = cap.scanFullTimeline({
         videoStartSeconds: 0,
@@ -248,25 +394,54 @@ test('Arcade Turbo plays 18-round and 17-round battles with complete Angels, Dem
         captureFps: 15,
       });
 
-      const modeBadge = document.querySelector('[data-cb="mode"]')?.textContent?.trim();
-      const tileCount = document.querySelectorAll('[data-cb="territory"] > i').length;
-      const hasReplayText = document.body.innerText.includes('REPLAY');
+      // Step into end of video so DOM HUD reflects settled normal-game finale without REPLAY markers
+      cap.prepareSegment({ videoStartSeconds: 117, videoEndSeconds: 120, roundWindowSeconds: 100, finaleWindowSeconds: 20, captureFps: 15 });
+      const endState = cap.stepTo(118);
+
+      const sectionEl = document.querySelector('section.candle-battles');
+      const finalEl = document.querySelector('[data-cb="finalPanel"]');
+      const countdownRect = document.querySelector('.candle-battles__countdown')?.getBoundingClientRect();
+      const leftAssetRect = document.querySelector('.candle-battles__asset--left')?.getBoundingClientRect();
+      const rightAssetRect = document.querySelector('.candle-battles__asset--right')?.getBoundingClientRect();
+      const bottomRect = document.querySelector('.candle-battles__bottom')?.getBoundingClientRect();
+
       return {
         format: cap.format,
-        modeBadge,
-        tileCount,
-        hasReplayText,
+        hasVideoCaptureClass: sectionEl?.classList.contains('candle-battles--video-capture') ?? false,
+        modeBadge: document.querySelector('[data-cb="mode"]')?.textContent?.trim(),
+        tileCount: document.querySelectorAll('[data-cb="territory"] > i').length,
+        recentCount: document.querySelectorAll('[data-cb="history"] > div').length,
+        infoRound: document.querySelector('[data-cb="infoRound"]')?.textContent?.trim(),
+        finalVisible: Boolean(finalEl && !finalEl.hidden),
+        hasReplayText: document.body.innerText.includes('REPLAY'),
+        hudFitsViewport: Boolean(
+          countdownRect && countdownRect.height > 40
+          && leftAssetRect && leftAssetRect.height > 40
+          && rightAssetRect && rightAssetRect.height > 40
+          && bottomRect && bottomRect.bottom <= 721
+        ),
+        endState,
         scanned,
       };
     }, fixture);
 
     expect(scanResult.format).toBe('arcade_turbo');
-    expect(scanResult.modeBadge).toBe('ARCADE TURBO');
+    expect(scanResult.hasVideoCaptureClass).toBe(false);
     expect(scanResult.tileCount).toBe(scenario.roundCount);
+    expect(scanResult.recentCount).toBe(3);
+    expect(scanResult.infoRound).toBe(`${scenario.roundCount} / ${scenario.roundCount}`);
+    expect(scanResult.finalVisible).toBe(true);
     expect(scanResult.hasReplayText).toBe(false);
-    expect(scanResult.scanned.finalState.historyPoints).toBe(scenario.roundCount);
-    expect(scanResult.scanned.finalState.completedRounds).toBe(scenario.roundCount);
-    expect(scanResult.scanned.finalState.scoreMatchesOfficial).toBe(true);
+    expect(scanResult.hudFitsViewport).toBe(true);
+
+    const finalState = scanResult.scanned.finalState;
+    expect(finalState.historyPoints).toBe(scenario.roundCount);
+    expect(finalState.completedRounds).toBe(scenario.roundCount);
+    expect(finalState.scoreMatchesOfficial).toBe(true);
+    expect(finalState.officialMatchValid).toBe(true);
+    expect(finalState.visualClock.combatVisualScale).toBeLessThan(3);
+    expect(finalState.visualClock.moneyFlowVisualScale).toBe(1);
+    expect(finalState.logicalMatchState.renderedRounds.length).toBe(scenario.roundCount);
 
     const mf = scanResult.scanned.moneyFlowMetrics;
     expect(mf.moneyFlowEventsProcessed).toBe(fixture.moneyFlowHistory.batches.length);
@@ -274,6 +449,7 @@ test('Arcade Turbo plays 18-round and 17-round battles with complete Angels, Dem
     expect(mf.negativeBagsEmitted).toBeGreaterThan(0);
     expect(mf.angelCyclesCompleted).toBeGreaterThan(0);
     expect(mf.demonCyclesCompleted).toBeGreaterThan(0);
+    expect(mf.coveredBattleThirds).toBe(3);
 
     const timeline = scanResult.scanned.audioTimeline;
     expect(timeline.audit.combatEvents).toBeGreaterThan(0);
@@ -288,6 +464,7 @@ test('Arcade Turbo plays 18-round and 17-round battles with complete Angels, Dem
 });
 
 test('Arcade Turbo preserves bit-exact segment continuity and leaves replay_cinematic untouched', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   const fixture = buildFixtureData({ matchId: 46908, leftSymbol: 'SOLUSDT', rightSymbol: 'LTCUSDT', roundCount: 18 });
   await mountCompactSurface(page, {
     arcadeTurboCapture: true,
@@ -296,7 +473,8 @@ test('Arcade Turbo preserves bit-exact segment continuity and leaves replay_cine
     rounds: 18,
   });
 
-  const continuity = await page.evaluate(async ({ feed, moneyFlowHistory }) => {
+  const continuity = await page.evaluate(async ({ feed, officialMatch, moneyFlowHistory }) => {
+    window.engine.receiveOfficialMatch(officialMatch);
     window.engine.receive(feed, true);
     window.engine.receiveMoneyFlowHistory(moneyFlowHistory);
     const cap = window.__candleBattleCapture;
@@ -317,6 +495,7 @@ test('Arcade Turbo preserves bit-exact segment continuity and leaves replay_cine
 
   expect(continuity.segmentState.completedRounds).toBe(continuity.continuousState.completedRounds);
   expect(continuity.segmentState.renderedScore).toEqual(continuity.continuousState.renderedScore);
+  expect(continuity.segmentState.visualClock.visualElapsedSeconds).toBeCloseTo(continuity.continuousState.visualClock.visualElapsedSeconds, 2);
   expect(continuity.segmentMf.moneyFlowEventsProcessed).toBe(continuity.continuousMf.moneyFlowEventsProcessed);
   expect(continuity.segmentMf.angelCyclesStarted).toBe(continuity.continuousMf.angelCyclesStarted);
   expect(continuity.segmentMf.demonCyclesStarted).toBe(continuity.continuousMf.demonCyclesStarted);

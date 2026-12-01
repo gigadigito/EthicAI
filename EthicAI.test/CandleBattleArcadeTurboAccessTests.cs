@@ -18,6 +18,14 @@ public sealed class CandleBattleArcadeTurboAccessTests
         var complete = catalog.FindByKey("complete-match")
             ?? catalog.Scenarios.First(s => s.Finished);
 
+        var detail = await mock.GetArcadeTurboDetailAsync(complete.MatchId, "pt-BR", true, CancellationToken.None);
+        Assert.NotNull(detail);
+        Assert.Equal(complete.MatchId, detail.MatchId);
+        Assert.Equal(complete.Rounds.Count, detail.ExpectedConfrontations);
+        Assert.False(detail.CanPost);
+        Assert.NotNull(detail.MoneyFlowCoverage);
+        Assert.True(detail.MoneyFlowCoverage!.IsSyntheticFixture);
+
         var history = await mock.GetMoneyFlowHistoryAsync(complete.MatchId, 1000, CancellationToken.None);
         Assert.NotNull(history);
         Assert.True(history.Coverage.Available);

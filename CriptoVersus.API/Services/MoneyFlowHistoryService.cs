@@ -20,8 +20,9 @@ public sealed class CandleBattleArcadeTurboOptions
     public string Platform { get; set; } = "binance_square";
     public int ReservationLeaseSeconds { get; set; } = 900;
     public int MinBatchesWithQuotes { get; set; } = 20;
-    public int MinCoveredRounds { get; set; } = 3;
-    public double MinCoverageRatio { get; set; } = 0.15;
+    public int MinCoveredRounds { get; set; } = 12;
+    public double MinCoverageRatio { get; set; } = 0.75;
+    public bool RequireAllTimelineThirds { get; set; } = true;
     public bool RequireBothSides { get; set; } = true;
     public bool RequireBothPolarities { get; set; } = true;
     public int DefaultBucketMs { get; set; } = 1000;
@@ -324,21 +325,44 @@ public sealed class MoneyFlowHistoryService : IMoneyFlowHistoryService
         var coveredRounds = coveredRoundIndexes.Count;
         var coverageRatio = expectedRounds > 0 ? Math.Clamp((double)coveredRounds / expectedRounds, 0d, 1d) : 0d;
 
+        var earlyCovered = 0;
+        var middleCovered = 0;
+        var lateCovered = 0;
+        if (expectedRounds > 0)
+        {
+            var earlyEnd = expectedRounds >= 3 ? Math.Max(1, expectedRounds / 3) : expectedRounds;
+            var middleEnd = expectedRounds >= 3 ? Math.Max(earlyEnd + 1, (expectedRounds * 2) / 3) : expectedRounds;
+            foreach (var idx in coveredRoundIndexes)
+            {
+                if (idx < earlyEnd) earlyCovered++;
+                else if (idx < middleEnd) middleCovered++;
+                else lateCovered++;
+            }
+        }
+
+        var timelineSpanRatio = firstEvent.HasValue && lastEvent.HasValue
+            && firstRequiredMs.HasValue && windowCloseMs.HasValue && windowCloseMs.Value > firstRequiredMs.Value
+            ? Math.Clamp((lastEvent.Value.ToUnixTimeMilliseconds() - firstEvent.Value.ToUnixTimeMilliseconds())
+                / (double)(windowCloseMs.Value - firstRequiredMs.Value), 0d, 1d)
+            : 0d;
+
         string? unavailableReason = null;
         if (totalBatches == 0)
             unavailableReason = "no_money_flow_history";
         else if (batchesWithQuotes == 0 && legacyWithoutQuotes > 0)
             unavailableReason = "legacy_rows_without_quotes";
-        else if (batchesWithQuotes < options.MinBatchesWithQuotes)
-            unavailableReason = "insufficient_events";
         else if (options.RequireBothSides && leftBatches == 0)
             unavailableReason = "missing_left_side";
         else if (options.RequireBothSides && rightBatches == 0)
             unavailableReason = "missing_right_side";
         else if (options.RequireBothPolarities && (buyBatches == 0 || sellBatches == 0))
             unavailableReason = "missing_both_polarities";
+        else if (batchesWithQuotes < options.MinBatchesWithQuotes)
+            unavailableReason = "insufficient_events";
         else if (expectedRounds > 0 && (coveredRounds < Math.Min(options.MinCoveredRounds, expectedRounds) || coverageRatio < options.MinCoverageRatio))
             unavailableReason = "insufficient_coverage";
+        else if (expectedRounds >= 3 && options.RequireAllTimelineThirds && (earlyCovered == 0 || middleCovered == 0 || lateCovered == 0))
+            unavailableReason = "insufficient_timeline_distribution";
 
         return new MoneyFlowCoverageSummaryDto
         {
@@ -360,6 +384,10 @@ public sealed class MoneyFlowHistoryService : IMoneyFlowHistoryService
             CoveredRoundCount = coveredRounds,
             ExpectedRoundCount = expectedRounds,
             CoverageRatio = Math.Round(coverageRatio, 4),
+            EarlyCoveredRoundCount = earlyCovered,
+            MiddleCoveredRoundCount = middleCovered,
+            LateCoveredRoundCount = lateCovered,
+            TimelineSpanRatio = Math.Round(timelineSpanRatio, 4),
             FirstEventTimeUtc = firstEvent,
             LastEventTimeUtc = lastEvent,
             BucketMs = bucketMs
@@ -548,11 +576,10 @@ public sealed class MoneyFlowHistoryService : IMoneyFlowHistoryService
     {
         if (!match.StartTimeUtc.HasValue) return (null, null);
         var startMs = ToUnixMs(match.StartTimeUtc.Value);
-        var firstOpenMs = CandleBattlesResolver.FirstOpen(startMs);
-        var lastCloseMs = CandleBattlesResolver.LastClose(startMs);
-        if (match.EndTimeUtc.HasValue)
-            lastCloseMs = Math.Min(lastCloseMs, ToUnixMs(match.EndTimeUtc.Value));
-        return (Math.Min(startMs, firstOpenMs), lastCloseMs);
+        var endMs = match.EndTimeUtc.HasValue ? ToUnixMs(match.EndTimeUtc.Value) : (long?)null;
+        var firstRequiredOpenMs = CandleBattlesResolver.FirstRequiredOpen(startMs);
+        var windowCloseMs = CandleBattlesResolver.RequiredWindowClose(startMs, endMs);
+        return (firstRequiredOpenMs, windowCloseMs);
     }
 
     private static string NormalizeSymbol(string? symbol) => MoneyFlowMatchRegistry.Normalize(symbol);

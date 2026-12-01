@@ -52,6 +52,10 @@ public sealed record MoneyFlowCoverageSummaryDto
     public int CoveredRoundCount { get; init; }
     public int ExpectedRoundCount { get; init; }
     public double CoverageRatio { get; init; }
+    public int EarlyCoveredRoundCount { get; init; }
+    public int MiddleCoveredRoundCount { get; init; }
+    public int LateCoveredRoundCount { get; init; }
+    public double TimelineSpanRatio { get; init; }
     public DateTimeOffset? FirstEventTimeUtc { get; init; }
     public DateTimeOffset? LastEventTimeUtc { get; init; }
     public int BucketMs { get; init; }

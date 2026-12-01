@@ -377,3 +377,25 @@ FodyWeavers.xsd
 CriptoVersus/tools/price-crossover/out/
 /.codex-whale-edge-profile/component_crx_cache
 /.codex-whale-edge-profile
+
+.codex-build/
+
+.codex-build/
+
+.codex-build/
+
+# Codex - Temporary files
+.codex-build/
+.codex-release-*/
+.codex-artifacts/
+.codex-temp/
+.codex-tmp/
+
+# Temporary build directories
+.tmpdotnet/
+.tmpobj/
+.efobj/
+.web-obj/
+
+# Private keys
+*-keypair.json

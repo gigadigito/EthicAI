@@ -47,12 +47,15 @@ if [[ "$mode" == capture ]]; then
     source_mp4="$(printf '%s\n' "$output" | sed -n 's/^CV_MP4_PATH=//p' | tail -1)"
     source_report="$(printf '%s\n' "$output" | sed -n 's/^CV_REPORT_PATH=//p' | tail -1)"
     frames="$(printf '%s\n' "$output" | sed -n 's/^CV_FRAMES=//p' | tail -1)"
+    capture_valid="$(printf '%s\n' "$output" | sed -n 's/^CV_CAPTURE_VALID=//p' | tail -1)"
     audio_valid="$(printf '%s\n' "$output" | sed -n 's/^CV_AUDIO_VALID=//p' | tail -1)"
     collectors_valid="$(printf '%s\n' "$output" | sed -n 's/^CV_COLLECTORS_VALID=//p' | tail -1)"
+    historical_coverage_valid="$(printf '%s\n' "$output" | sed -n 's/^CV_HISTORICAL_COVERAGE_VALID=//p' | tail -1)"
+    official_match_valid="$(printf '%s\n' "$output" | sed -n 's/^CV_OFFICIAL_MATCH_VALID=//p' | tail -1)"
     publish_ready="$(printf '%s\n' "$output" | sed -n 's/^CV_PUBLISH_READY=//p' | tail -1)"
 
     [[ "$source_mp4" == "$CAPTURE_ROOT"/* && -s "$source_mp4" && "$source_report" == "$CAPTURE_ROOT"/* && -s "$source_report" ]] || { emit CV_STATUS capture_invalid; exit 5; }
-    [[ "$frames" == 3600 && "$audio_valid" == 1 && "$collectors_valid" == 1 && "$publish_ready" == 1 ]] || { emit CV_STATUS quality_gate_failed; exit 5; }
+    [[ "$frames" == 3600 && "$capture_valid" == 1 && "$audio_valid" == 1 && "$collectors_valid" == 1 && "$historical_coverage_valid" == 1 && "$official_match_valid" == 1 && "$publish_ready" == 1 ]] || { emit CV_STATUS quality_gate_failed; exit 5; }
 
     mv -- "$source_mp4" "$job/video.mp4"
     mv -- "$source_report" "$job/report.json"
@@ -66,8 +69,11 @@ if [[ "$mode" == capture ]]; then
     emit CV_MP4_PATH "$job/video.mp4"
     emit CV_VIDEO_PATH "$job/video.mp4"
     emit CV_FRAMES 3600
+    emit CV_CAPTURE_VALID 1
     emit CV_AUDIO_VALID 1
     emit CV_COLLECTORS_VALID 1
+    emit CV_HISTORICAL_COVERAGE_VALID 1
+    emit CV_OFFICIAL_MATCH_VALID 1
     emit CV_PUBLISH_READY 1
     exit 0
 fi

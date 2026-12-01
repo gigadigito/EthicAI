@@ -44,6 +44,10 @@ export interface MoneyFlowCoverageSummary {
     coveredRoundCount: number;
     expectedRoundCount: number;
     coverageRatio: number;
+    earlyCoveredRoundCount?: number;
+    middleCoveredRoundCount?: number;
+    lateCoveredRoundCount?: number;
+    timelineSpanRatio?: number;
     firstEventTimeUtc?: string | null;
     lastEventTimeUtc?: string | null;
     bucketMs: number;
@@ -80,13 +84,13 @@ export const DEFAULT_ARCADE_TURBO_DENSITY: ArcadeTurboDensityConfig = {
     maxSimultaneousAngelsPerSide: 1,
     maxSimultaneousDemonsPerSide: 1,
     maxSimultaneousCollectorsPerSide: 2,
-    maxWaitingBagsPerSide: 4,
+    maxWaitingBagsPerSide: 3,
     maxTerminalFx: 6,
-    positiveBagCooldownMs: 1050,
+    positiveBagCooldownMs: 1100,
     negativeBagCooldownMs: 1150,
     collectorSpawnCooldownMs: 650,
-    collectorStartWaitMs: 320,
-    stopNewSpawnsBeforeFinaleMs: 2000,
+    collectorStartWaitMs: 260,
+    stopNewSpawnsBeforeFinaleMs: 2500,
 };
 
 const clampNum = (value: unknown, fallback: number, min: number, max: number): number => {
@@ -111,6 +115,15 @@ export function normalizeArcadeTurboDensity(input?: Partial<ArcadeTurboDensityCo
     };
 }
 
+export interface CollectorThirdMetrics {
+    angelsStarted: number;
+    angelsCompleted: number;
+    demonsStarted: number;
+    demonsCompleted: number;
+    positiveBags: number;
+    negativeBags: number;
+}
+
 export interface ArcadeTurboMoneyFlowMetrics {
     moneyFlowEventsLoaded: number;
     moneyFlowEventsProcessed: number;
@@ -125,6 +138,12 @@ export interface ArcadeTurboMoneyFlowMetrics {
     activeDemons: number;
     waitingBags: number;
     activeTerminalFx: number;
+    collectorsByThird: {
+        early: CollectorThirdMetrics;
+        middle: CollectorThirdMetrics;
+        late: CollectorThirdMetrics;
+    };
+    coveredBattleThirds: number;
     moneyFlowCoverage: MoneyFlowCoverageSummary | null;
 }
 
@@ -146,7 +165,7 @@ export class HistoricalMoneyFlowStream {
     private coverageSummary: MoneyFlowCoverageSummary | null = null;
     private matchIdValue: number | null = null;
 
-    load(payload: MatchMoneyFlowHistoryPayload | null | undefined): void {
+    load(payload: MatchMoneyFlowHistoryPayload | null | undefined, windowBounds?: { startMs: number; endMs: number }): void {
         this.entries = [];
         this.cursor = 0;
         this.loadedCount = 0;
@@ -166,6 +185,7 @@ export class HistoricalMoneyFlowStream {
             if (!side) continue;
             const eventTimeMs = Date.parse(raw.eventTimeUtc);
             if (!Number.isFinite(eventTimeMs)) continue;
+            if (windowBounds && (eventTimeMs < windowBounds.startMs || eventTimeMs >= windowBounds.endMs)) continue;
 
             this.loadedCount++;
             const symbol = raw.symbol.trim().toUpperCase();
@@ -214,6 +234,17 @@ export class HistoricalMoneyFlowStream {
             this.processedCount++;
         }
         return drained;
+    }
+
+    latestPriceInRange(side: Side, startMs: number, upToMs: number): number | null {
+        for (let i = Math.min(this.cursor, this.entries.length) - 1; i >= 0; i--) {
+            const entry = this.entries[i];
+            if (entry.eventTimeMs < startMs) break;
+            if (entry.eventTimeMs > upToMs || entry.batch.side !== side) continue;
+            const parsed = Number(entry.batch.lastPrice);
+            if (Number.isFinite(parsed) && parsed > 0) return parsed;
+        }
+        return null;
     }
 
     get matchId(): number | null { return this.matchIdValue; }

@@ -7,11 +7,16 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { buildArcadeTurboPlan } from './arcade-turbo-planner.mjs';
+import {
+    buildArcadeTurboPlan,
+    evaluateHistoricalCoverage,
+    evaluateOfficialMatchConsistency,
+} from './arcade-turbo-planner.mjs';
 import { runArcadeTurboSegmentInPage } from './arcade-turbo-browserless-function.mjs';
 import {
     concatenateSilentSegments,
     encodeFramesToMp4Segment,
+    evaluatePublicationGates,
     validateCollectorCompletion,
     validateVideoStream,
 } from './capture-candle-battle-arcade-turbo.mjs';
@@ -221,42 +226,193 @@ function buildHomologationFixture({ matchId = 9946908, leftSymbol = 'SOLUSDT', r
     return { feed, moneyFlowHistory };
 }
 
+function parseCliArgs(argv) {
+    const out = {
+        snapshotPath: '',
+        outputDir: '',
+        culture: 'pt',
+    };
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i];
+        if (arg === '--real-match-snapshot' && argv[i + 1]) out.snapshotPath = argv[++i];
+        else if (arg === '--output' && argv[i + 1]) out.outputDir = argv[++i];
+        else if (arg === '--culture' && argv[i + 1]) out.culture = argv[++i];
+    }
+    return out;
+}
+
+function buildOfficialMatchFromFeed(feed, detail = null) {
+    const rounds = Array.isArray(detail?.rounds) && detail.rounds.length > 0 ? detail.rounds : feed.rounds;
+    const scoreLeft = Number(detail?.scoreA ?? feed.scoreLeft ?? 0);
+    const scoreRight = Number(detail?.scoreB ?? feed.scoreRight ?? 0);
+    const leftSymbol = detail?.assetA?.symbol ?? feed.leftSymbol;
+    const rightSymbol = detail?.assetB?.symbol ?? feed.rightSymbol;
+    const expectedConfrontations = Number(detail?.expectedConfrontations ?? feed.expectedRounds ?? rounds.length);
+    const winnerSymbol = detail?.winnerSymbol
+        ?? (scoreLeft === scoreRight ? null : scoreLeft > scoreRight ? leftSymbol : rightSymbol);
+    return {
+        matchId: feed.matchId,
+        status: detail?.status ?? 'Completed',
+        battleStatus: detail?.battleStatus ?? 'finished',
+        leftSymbol,
+        rightSymbol,
+        scoreLeft,
+        scoreRight,
+        scoreA: scoreLeft,
+        scoreB: scoreRight,
+        winnerSymbol,
+        confrontationCount: Number(detail?.confrontationCount ?? rounds.length),
+        expectedConfrontations,
+        isFinished: true,
+        rounds: rounds.map((r) => ({
+            id: r.id,
+            openTime: r.left.openTime,
+            closeTime: r.left.closeTime,
+            winner: r.winner,
+        })),
+    };
+}
+
+function snapshotToPayload(rawSnapshot) {
+    if (rawSnapshot.detail && rawSnapshot.moneyFlowHistory) {
+        const detail = rawSnapshot.detail;
+        const startMs = Date.parse(detail.startTimeUtc);
+        const endMs = Date.parse(detail.endTimeUtc);
+        const rounds = Array.isArray(detail.rounds) ? detail.rounds : [];
+        const feed = {
+            matchId: detail.matchId,
+            leftSymbol: detail.assetA.symbol,
+            rightSymbol: detail.assetB.symbol,
+            left: rounds[rounds.length - 1]?.left ?? null,
+            right: rounds[rounds.length - 1]?.right ?? null,
+            rounds,
+            status: 'finished',
+            finished: true,
+            matchStartTime: startMs,
+            matchEndTime: endMs,
+            expectedRounds: detail.expectedConfrontations,
+            serverTime: endMs + 5000,
+            scoreLeft: detail.scoreA,
+            scoreRight: detail.scoreB,
+        };
+        return {
+            feed,
+            officialMatch: buildOfficialMatchFromFeed(feed, detail),
+            officialDetail: detail,
+            moneyFlowHistory: rawSnapshot.moneyFlowHistory,
+            localLogos: rawSnapshot.localLogos ?? null,
+            isSyntheticFixture: rawSnapshot.moneyFlowHistory?.coverage?.isSyntheticFixture === true,
+        };
+    }
+
+    const officialMatch = rawSnapshot.officialMatch ?? buildOfficialMatchFromFeed(rawSnapshot.feed);
+    return {
+        feed: rawSnapshot.feed,
+        officialMatch,
+        officialDetail: rawSnapshot.officialDetail ?? {
+            matchId: rawSnapshot.feed.matchId,
+            isFinished: rawSnapshot.feed.finished === true && rawSnapshot.feed.status === 'finished',
+            assetA: { symbol: rawSnapshot.feed.leftSymbol },
+            assetB: { symbol: rawSnapshot.feed.rightSymbol },
+            scoreA: rawSnapshot.feed.scoreLeft,
+            scoreB: rawSnapshot.feed.scoreRight,
+            winnerSymbol: officialMatch.winnerSymbol,
+            confrontationCount: rawSnapshot.feed.rounds.length,
+            expectedConfrontations: rawSnapshot.feed.expectedRounds ?? rawSnapshot.feed.rounds.length,
+            rounds: rawSnapshot.feed.rounds,
+        },
+        moneyFlowHistory: rawSnapshot.moneyFlowHistory,
+        localLogos: rawSnapshot.localLogos ?? null,
+        isSyntheticFixture: rawSnapshot.moneyFlowHistory?.coverage?.isSyntheticFixture === true,
+    };
+}
+
 async function main() {
-    const outRoot = path.join(repoRoot, 'tmp/arcade-turbo-homologation');
+    const cli = parseCliArgs(process.argv.slice(2));
+    let payload;
+    let isRealSnapshot = false;
+    if (cli.snapshotPath) {
+        isRealSnapshot = true;
+        const resolved = path.isAbsolute(cli.snapshotPath) ? cli.snapshotPath : path.resolve(repoRoot, cli.snapshotPath);
+        const rawSnapshot = JSON.parse(await fs.readFile(resolved, 'utf8'));
+        payload = snapshotToPayload(rawSnapshot);
+    } else {
+        const syn = buildHomologationFixture({ roundCount: 17 });
+        payload = snapshotToPayload(syn);
+        payload.isSyntheticFixture = true;
+    }
+
+    const matchId = payload.feed.matchId;
+    const defaultOut = isRealSnapshot
+        ? path.join(repoRoot, `tmp/arcade-turbo-real-audit/match-${matchId}`)
+        : path.join(repoRoot, 'tmp/arcade-turbo-homologation');
+    const outRoot = cli.outputDir
+        ? (path.isAbsolute(cli.outputDir) ? cli.outputDir : path.resolve(repoRoot, cli.outputDir))
+        : defaultOut;
     const workDir = path.join(outRoot, 'work');
     const auditDir = path.join(outRoot, 'audit');
     await fs.rm(outRoot, { recursive: true, force: true });
     await fs.mkdir(workDir, { recursive: true });
     await fs.mkdir(auditDir, { recursive: true });
 
-    const fixture = buildHomologationFixture({ roundCount: 17 });
-    const leftSym = fixture.feed.leftSymbol.replace(/USDT$/i, '');
-    const rightSym = fixture.feed.rightSymbol.replace(/USDT$/i, '');
+    const leftSym = payload.feed.leftSymbol.replace(/USDT$/i, '');
+    const rightSym = payload.feed.rightSymbol.replace(/USDT$/i, '');
+    const expectedRounds = payload.officialMatch.expectedConfrontations;
+    const assetPanelHtml = (side, symShort) => `
+      <section class="candle-battles__asset candle-battles__asset--${side}">
+        <div class="candle-battles__asset-heading">
+          <img data-cb="${side}Logo" alt="" />
+          <span class="candle-battles__logo-fallback" data-cb="${side}LogoFallback" hidden>${symShort.slice(0, 3)}</span>
+          <div>
+            <h2 data-cb="${side}Asset">${symShort}</h2>
+            <strong data-cb="${side}Price">—</strong>
+            <em data-cb="${side}Change">—</em>
+          </div>
+        </div>
+        <div class="candle-battles__metrics">
+          <div><small>FORÇA</small><strong data-cb="${side}Strength">—</strong></div>
+          <div><small>VOLUME</small><strong data-cb="${side}Volume">—</strong></div>
+          <div><small>5M</small><strong data-cb="${side}Delta">—</strong></div>
+        </div>
+      </section>`;
+
     const hostHtml = `<!doctype html>
-<html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=1280,initial-scale=1">
+<html lang="${cli.culture}"><head><meta charset="utf-8"><meta name="viewport" content="width=1280,initial-scale=1">
 <link rel="stylesheet" href="/css/candle-battles-dialogue.css">
-<link rel="stylesheet" href="/css/candle-battles-video-capture.css">
 <link rel="stylesheet" href="/css/candle-battles-arcade-turbo.css">
 <title>Arcade Turbo Homologation Host</title></head>
 <body style="margin:0;background:#06101c;overflow:hidden;">
-<main class="candle-video-capture candle-video-capture--arcade-turbo" data-candle-video-capture="true" data-video-format="arcade_turbo">
-  <section class="candle-battles candle-battles--video-capture candle-battles--arcade-turbo" data-video-capture="true" data-video-format="arcade_turbo">
+<main class="candle-arcade-turbo-capture" data-candle-arcade-turbo-capture="true" data-video-format="arcade_turbo">
+  <section class="candle-battles candle-battles--arcade-turbo" data-arcade-turbo="true" data-video-format="arcade_turbo">
     <div class="candle-battles__dashboard" data-cb-shell>
+      <div class="candle-battles__top">
+        ${assetPanelHtml('left', leftSym)}
+        <section class="candle-battles__countdown">
+          <h2>CANDLES 5M</h2>
+          <div class="candle-battles__clock" data-cb="countdown">--:--</div>
+          <p data-cb="countdownCaption">FECHAMENTO DO CANDLE</p>
+          <div class="candle-battles__progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-cb="progress"><i></i></div>
+          <small data-cb="countdownNote">EM FORMAÇÃO</small>
+        </section>
+        ${assetPanelHtml('right', rightSym)}
+      </div>
       <div class="candle-battles__score-row">
         <div class="candle-battles__match-clock"><small>TEMPO DE PARTIDA</small><strong data-cb="matchTime">--:-- / 85:00</strong></div>
-        <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">${leftSym}</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">${rightSym}</span></div><small data-cb="round">RODADA — / ${fixture.feed.expectedRounds}</small></div>
-        <div class="candle-battles__mode" data-cb="mode">ARCADE TURBO</div>
+        <div class="candle-battles__scoreboard"><div><span data-cb="leftSymbol">${leftSym}</span><strong data-cb="leftScore">0</strong><b>VS</b><strong data-cb="rightScore">0</strong><span data-cb="rightSymbol">${rightSym}</span></div><small data-cb="round">RODADA — / ${expectedRounds}</small></div>
+        <div class="candle-battles__mode" data-cb="mode">● ARCADE TURBO</div>
       </div>
     </div>
     <div id="arena" class="candle-battles__canvas">
       <div class="candle-battles__bubble" data-cb-bubble hidden><span data-cb-bubble-text></span></div>
       <div class="candle-battles__arena-status" data-cb="battleStatus"></div>
-      <div class="candle-battles__force candle-battles__force--left"><small>FORCA</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
-      <div class="candle-battles__force candle-battles__force--right"><small>FORCA</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
+      <div class="candle-battles__force candle-battles__force--left"><small>FORÇA</small><strong data-cb="leftArenaStrength">—</strong><div><i data-cb="leftForceFill"></i></div></div>
+      <div class="candle-battles__force candle-battles__force--right"><small>FORÇA</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
+      <div class="candle-battles__final" data-cb="finalPanel" hidden><div><small>PARTIDA FINALIZADA</small><h2 data-cb="champion">—</h2><strong data-cb="finalScore">—</strong><p data-cb="finalDetails"></p></div></div>
     </div>
     <div class="candle-battles__bottom" data-cb-shell-bottom>
+      <section class="candle-battles__card candle-battles__recent"><h2>ÚLTIMAS BATALHAS</h2><div data-cb="history"></div></section>
       <section class="candle-battles__card candle-battles__territory">
-        <h2>CONTROLE DE TERRITORIO <small data-cb="territoryCount">0 / ${fixture.feed.expectedRounds}</small></h2>
+        <h2>CONTROLE DE TERRITÓRIO <small data-cb="territoryCount">0 / ${expectedRounds}</small></h2>
         <div class="candle-battles__tiles" data-cb="territory"></div>
         <div class="candle-battles__territory-summary">
           <span class="candle-battles__territory-team candle-battles__territory-team--left" data-cb="territoryLeftSymbol">${leftSym}</span>
@@ -264,6 +420,16 @@ async function main() {
           <span class="candle-battles__territory-team candle-battles__territory-team--right" data-cb="territoryRightSymbol">${rightSym}</span>
         </div>
         <div class="candle-battles__domain" data-cb="domainBar"><i data-cb="domainFill"></i></div>
+      </section>
+      <section class="candle-battles__card candle-battles__info">
+        <h2>INFORMAÇÕES</h2>
+        <dl>
+          <div><dt>CANDLE</dt><dd data-cb="candleState">—</dd></div>
+          <div><dt>TEMPO</dt><dd data-cb="infoMatchTime">—</dd></div>
+          <div><dt>RODADA</dt><dd data-cb="infoRound">—</dd></div>
+          <div><dt>PLACAR</dt><dd data-cb="infoScore">—</dd></div>
+          <div><dt>STATUS</dt><dd data-cb="infoStatus">—</dd></div>
+        </dl>
       </section>
     </div>
   </section>
@@ -280,54 +446,68 @@ async function main() {
         });
 
         await page.goto(`${baseUrl}/__arcade-turbo-host.html`, { waitUntil: 'load' });
-        await page.evaluate(async ({ feed, moneyFlowHistory }) => {
-            const mod = await import('/js/dist/candle-battles/game.20261129a.js');
+        await page.evaluate(async ({ feed, officialMatch, moneyFlowHistory, providedLogos, culture }) => {
+            const mod = await import('/js/dist/candle-battles/game.20261129b.js');
             const mkSvg = (bg, label) => 'data:image/svg+xml;base64,' + btoa(
-                `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="${bg}"/><text x="32" y="39" font-size="20" font-family="sans-serif" font-weight="bold" fill="#06101c" text-anchor="middle">${label}</text></svg>`
+                `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="${bg}"/><text x="32" y="39" font-size="18" font-family="sans-serif" font-weight="bold" fill="#06101c" text-anchor="middle">${label.slice(0, 5)}</text></svg>`
             );
+            const leftShort = feed.leftSymbol.replace(/USDT$/i, '');
+            const rightShort = feed.rightSymbol.replace(/USDT$/i, '');
+            const logos = {
+                [feed.leftSymbol]: providedLogos?.[feed.leftSymbol] ?? mkSvg('#b8ff00', leftShort),
+                [feed.rightSymbol]: providedLogos?.[feed.rightSymbol] ?? mkSvg('#31d3d0', rightShort),
+            };
             window.engine = await mod.create(document.querySelector('#arena'), {
                 mode: 'live',
-                culture: 'pt',
+                culture,
                 reducedMotion: false,
                 autoplay: false,
                 arcadeTurboCapture: true,
-                localLogos: {
-                    [feed.leftSymbol]: mkSvg('#b8ff00', 'SOL'),
-                    [feed.rightSymbol]: mkSvg('#31d3d0', 'LTC'),
-                },
+                localLogos: logos,
                 labels: {
-                    arcade: 'Arcade', forming: 'Em formacao', waiting: 'Aguardando', finished: 'Finalizada',
-                    matchTime: 'TEMPO DE PARTIDA', nextBattle: 'CANDLES 5M', round: 'RODADA', fight: 'EMBATE!',
-                    wins: 'VENCEU', matchFinished: 'PARTIDA FINALIZADA', finalScore: 'PLACAR FINAL', draw: 'EMPATE',
-                    strength: 'FORCA', nextStrength: 'PROXIMA', champion: 'CAMPEAO', territory: 'CONTROLE DE TERRITORIO',
+                    arcade: 'Arcade', forming: 'EM FORMAÇÃO', waiting: 'AGUARDANDO', finished: 'FINALIZADA',
+                    matchTime: 'TEMPO DE PARTIDA', nextBattle: 'CANDLES 5M', candleClose: 'FECHAMENTO DO CANDLE',
+                    round: 'RODADA', fight: 'EMBATE!', wins: 'VENCEU', matchFinished: 'PARTIDA FINALIZADA',
+                    finalScore: 'PLACAR FINAL', draw: 'EMPATE', strength: 'FORÇA', nextStrength: 'PRÓXIMA',
+                    champion: 'CAMPEÃO', territory: 'CONTROLE DE TERRITÓRIO', crushing: 'DOMÍNIO TOTAL',
+                    combo: 'COMBO!', incomplete: 'RESULTADO INCOMPLETO', awaitingClose: 'AGUARDANDO FECHAMENTO',
                 },
             });
+            window.engine.receiveOfficialMatch(officialMatch);
             window.engine.receive(feed, true);
             window.engine.receiveMoneyFlowHistory(moneyFlowHistory);
-        }, fixture);
+        }, {
+            feed: payload.feed,
+            officialMatch: payload.officialMatch,
+            moneyFlowHistory: payload.moneyFlowHistory,
+            providedLogos: payload.localLogos,
+            culture: cli.culture,
+        });
 
+        const allowSynthetic = !isRealSnapshot || payload.isSyntheticFixture;
         const plan = buildArcadeTurboPlan({
-            matchId: fixture.feed.matchId,
-            culture: 'pt',
+            matchId: payload.feed.matchId,
+            culture: cli.culture,
             isFinished: true,
-            historyPoints: fixture.feed.rounds.length,
-            expectedRounds: fixture.feed.expectedRounds,
-            durationSeconds: fixture.feed.rounds.length * 300,
-            moneyFlowCoverage: fixture.moneyFlowHistory.coverage,
-            allowSyntheticFixture: true,
+            historyPoints: payload.officialMatch.rounds.length,
+            expectedRounds: payload.officialMatch.expectedConfrontations,
+            durationSeconds: payload.officialMatch.rounds.length * 300,
+            moneyFlowCoverage: payload.moneyFlowHistory.coverage,
+            allowSyntheticFixture: allowSynthetic,
         });
 
         const segmentPaths = [];
         const audioEventsById = new Map();
         let latestMoneyFlowMetrics = null;
         let latestAudioAudit = null;
+        let latestFinalState = null;
 
         for (const segment of plan.segments) {
             const result = await runArcadeTurboSegmentInPage({
                 page,
                 prepareNavigation: false,
                 segment,
-                allowSyntheticFixture: true,
+                allowSyntheticFixture: allowSynthetic,
                 imageFormat: 'jpeg',
             });
 
@@ -351,6 +531,7 @@ async function main() {
             }
             latestMoneyFlowMetrics = result.metadata?.moneyFlowMetrics ?? latestMoneyFlowMetrics;
             latestAudioAudit = result.metadata?.fullAudioAudit ?? latestAudioAudit;
+            latestFinalState = result.metadata?.final ?? result.metadata?.lastState ?? latestFinalState;
             console.log(`Captured homologation segment ${segment.index + 1}/${plan.segments.length} (${result.frames.length} frames)`);
         }
 
@@ -371,7 +552,12 @@ async function main() {
             roundWindowSeconds: plan.roundWindowSeconds,
         });
 
-        const finalMp4Path = path.join(outRoot, 'candle-battle-arcade-turbo-homologation.mp4');
+        const finalMp4Path = path.join(
+            outRoot,
+            isRealSnapshot
+                ? `candle-battle-arcade-turbo-${matchId}-${cli.culture}.mp4`
+                : 'candle-battle-arcade-turbo-homologation.mp4',
+        );
         await muxArcadeTurboVideoWithAudio({
             videoPath: silentVideoPath,
             audioPath: audioOutPath,
@@ -386,8 +572,9 @@ async function main() {
         });
         const collectorCheck = validateCollectorCompletion({
             moneyFlowMetrics: latestMoneyFlowMetrics,
-            allowSynthetic: true,
+            allowSynthetic,
             requireCollectors: true,
+            strictThirds: true,
         });
         const audioAuditForCheck = latestAudioAudit ?? audioRender.stats;
         const audioCheck = await validateArcadeTurboAudio({
@@ -396,17 +583,37 @@ async function main() {
             expectedDurationSeconds: plan.totalDurationSeconds,
             requireCollectors: true,
         });
+        const historicalCoverageCheck = evaluateHistoricalCoverage(payload.moneyFlowHistory.coverage, {
+            allowSyntheticFixture: allowSynthetic,
+            expectedRounds: payload.officialMatch.expectedConfrontations,
+        });
+        const officialMatchCheck = evaluateOfficialMatchConsistency({
+            official: payload.officialDetail,
+            renderedState: latestFinalState,
+            renderedRounds: latestFinalState?.logicalMatchState?.renderedRounds,
+        });
+        const publicationGates = evaluatePublicationGates({
+            captureValid: Boolean(videoCheck),
+            audioValid: audioCheck?.valid,
+            collectorsValid: collectorCheck?.valid,
+            historicalCoverageCheck,
+            officialMatchCheck,
+            isSyntheticFixture: payload.isSyntheticFixture,
+        });
 
-        // Extract keyframes at Angel action, Demon action, Battle, KO, Victory + waveform image
+        // Extract keyframes across start, early combat, angel, demon, mid, late, KO, final + waveform
         const angelEv = mergedAudioEvents.find((e) => e.type === 'angel_grab' || e.type === 'angel_enter');
         const demonEv = mergedAudioEvents.find((e) => e.type === 'demon_grab' || e.type === 'demon_emerge');
+        const earlyHitEv = mergedAudioEvents.find((e) => e.layer === 'combat' && e.type === 'combat_punch' && e.videoTimeSeconds < 20);
         const keyframes = [
             { name: 'keyframe-01-start-02s.png', t: 2.0 },
-            { name: 'keyframe-02-angel.png', t: Math.max(1.0, Number((angelEv?.videoTimeSeconds ?? 12).toFixed(2))) },
-            { name: 'keyframe-03-demon.png', t: Math.max(1.0, Number((demonEv?.videoTimeSeconds ?? 18).toFixed(2))) },
-            { name: 'keyframe-04-midbattle-55s.png', t: 55.0 },
-            { name: 'keyframe-05-ko-107s.png', t: 107.0 },
-            { name: 'keyframe-06-victory-116s.png', t: 116.0 },
+            { name: 'keyframe-02-combat-early.png', t: Math.max(2.5, Number((earlyHitEv?.videoTimeSeconds ?? 3.8).toFixed(2))) },
+            { name: 'keyframe-03-angel.png', t: Math.max(1.0, Number((angelEv?.videoTimeSeconds ?? 12.0).toFixed(2))) },
+            { name: 'keyframe-04-demon.png', t: Math.max(1.0, Number((demonEv?.videoTimeSeconds ?? 18.0).toFixed(2))) },
+            { name: 'keyframe-05-midbattle-50s.png', t: 50.0 },
+            { name: 'keyframe-06-late-85s.png', t: 85.0 },
+            { name: 'keyframe-07-ko-107s.png', t: 107.0 },
+            { name: 'keyframe-08-final-117s.png', t: 117.0 },
         ];
         for (const kf of keyframes) {
             await execFileAsync('ffmpeg', [
@@ -428,22 +635,38 @@ async function main() {
         ]);
 
         const report = {
-            homologationOnly: true,
-            isSyntheticFixture: true,
+            homologationOnly: !isRealSnapshot,
+            isRealSnapshot,
+            isSyntheticFixture: payload.isSyntheticFixture,
+            matchId,
             mp4Path: finalMp4Path,
             keyframes: keyframes.map((k) => ({ ...k, path: path.join(auditDir, k.name) })),
             waveformPath,
+            publicationGates,
             videoCheck,
             audioCheck,
             collectorCheck,
+            historicalCoverageCheck,
+            officialMatchCheck,
+            renderedFinalState: latestFinalState,
             moneyFlowMetrics: latestMoneyFlowMetrics,
             audioAudit: audioAuditForCheck,
             audioSchedulerStats: audioRender.stats,
         };
         const reportPath = path.join(outRoot, 'report.json');
         await fs.writeFile(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+        console.log(`CV_FORMAT=arcade_turbo`);
+        console.log(`CV_MATCH_ID=${matchId}`);
+        console.log(`CV_CAPTURE_VALID=${publicationGates.captureValid ? 1 : 0}`);
+        console.log(`CV_AUDIO_VALID=${publicationGates.audioValid ? 1 : 0}`);
+        console.log(`CV_COLLECTORS_VALID=${publicationGates.collectorsValid ? 1 : 0}`);
+        console.log(`CV_HISTORICAL_COVERAGE_VALID=${publicationGates.historicalCoverageValid ? 1 : 0}`);
+        console.log(`CV_OFFICIAL_MATCH_VALID=${publicationGates.officialMatchValid ? 1 : 0}`);
+        console.log(`CV_PUBLISH_READY=${publicationGates.publishReady ? 1 : 0}`);
         console.log('HOMOLOGATION_OK=' + reportPath);
-        console.log(JSON.stringify({ videoCheck, audioCheck, moneyFlowMetrics: latestMoneyFlowMetrics, audioSchedulerStats: audioRender.stats }, null, 2));
+        if (isRealSnapshot && !publicationGates.publishReady) {
+            throw new Error(`Real-match publication gates failed: ${publicationGates.failedGates.join(',')}`);
+        }
     } finally {
         await browser.close();
         await new Promise((resolve) => server.close(resolve));

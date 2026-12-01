@@ -7,6 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
     VIDEO_FORMAT,
     buildArcadeTurboPlan,
+    evaluateHistoricalCoverage,
+    evaluateOfficialMatchConsistency,
     normalizeCulture,
     unpackArcadeTurboFrameBundle,
 } from './arcade-turbo-planner.mjs';
@@ -212,7 +214,12 @@ export async function validateVideoStream({ mp4Path, expectedFrames = 3600, expe
     };
 }
 
-export function validateCollectorCompletion({ moneyFlowMetrics, allowSynthetic = false, requireCollectors = true }) {
+export function validateCollectorCompletion({
+    moneyFlowMetrics,
+    allowSynthetic = false,
+    requireCollectors = true,
+    strictThirds = false,
+}) {
     const coverage = moneyFlowMetrics?.moneyFlowCoverage;
     if (!coverage || coverage.available !== true) {
         throw new Error(`collector_validation_money_flow_unavailable:${coverage?.unavailableReason ?? 'missing'}`);
@@ -221,7 +228,7 @@ export function validateCollectorCompletion({ moneyFlowMetrics, allowSynthetic =
         throw new Error('collector_validation_synthetic_fixture_rejected');
     }
     if (!requireCollectors) {
-        return { valid: true };
+        return { valid: true, coveredBattleThirds: Number(moneyFlowMetrics?.coveredBattleThirds ?? 0) };
     }
     const bags = Number(moneyFlowMetrics.positiveBagsEmitted ?? 0) + Number(moneyFlowMetrics.negativeBagsEmitted ?? 0);
     if (bags <= 0) throw new Error('collector_validation_no_money_bags_emitted');
@@ -231,7 +238,92 @@ export function validateCollectorCompletion({ moneyFlowMetrics, allowSynthetic =
     if (Number(moneyFlowMetrics.demonCyclesCompleted ?? 0) <= 0) {
         throw new Error('collector_validation_no_completed_demon_cycles');
     }
-    return { valid: true };
+    const coveredBattleThirds = moneyFlowMetrics.coveredBattleThirds != null
+        ? Number(moneyFlowMetrics.coveredBattleThirds)
+        : null;
+    if ((strictThirds && (coveredBattleThirds ?? 0) < 3) || (coveredBattleThirds != null && coveredBattleThirds < 3)) {
+        throw new Error(`collector_validation_incomplete_battle_thirds:${coveredBattleThirds ?? 0}_of_3`);
+    }
+    return { valid: true, coveredBattleThirds };
+}
+
+export function evaluatePublicationGates({
+    captureValid,
+    audioValid,
+    collectorsValid,
+    historicalCoverageCheck,
+    officialMatchCheck,
+    isSyntheticFixture = false,
+}) {
+    const capture = Boolean(captureValid);
+    const audio = Boolean(audioValid);
+    const collectors = Boolean(collectorsValid);
+    const historicalCoverage = Boolean(historicalCoverageCheck?.valid);
+    const officialMatch = Boolean(officialMatchCheck?.valid);
+    const synthetic = Boolean(isSyntheticFixture);
+    const publishReady = capture && audio && collectors && historicalCoverage && officialMatch && !synthetic;
+
+    const failedGates = [];
+    if (!capture) failedGates.push('capture');
+    if (!audio) failedGates.push('audio');
+    if (!collectors) failedGates.push('collectors');
+    if (!historicalCoverage) failedGates.push('historical_coverage');
+    if (!officialMatch) failedGates.push('official_match');
+    if (synthetic) failedGates.push('synthetic_fixture');
+
+    return {
+        captureValid: capture,
+        audioValid: audio,
+        collectorsValid: collectors,
+        historicalCoverageValid: historicalCoverage,
+        officialMatchValid: officialMatch,
+        isSyntheticFixture: synthetic,
+        publishReady,
+        failedGates,
+    };
+}
+
+async function fetchAllMoneyFlowHistory(apiBaseUrl, matchId, token = '', bucketMs = 1000) {
+    const base = apiBaseUrl.replace(/\/$/, '');
+    const buildUrl = (afterMs = null, afterId = null) => {
+        let url = `${base}/api/matches/${matchId}/candle-battles/money-flow?bucketMs=${bucketMs}&take=5000`;
+        if (afterMs != null) url += `&afterEventTimeMs=${afterMs}`;
+        if (afterId != null) url += `&afterId=${afterId}`;
+        return url;
+    };
+
+    const first = await fetchJson(buildUrl(), token);
+    if (!first || !first.hasMore) return first;
+
+    const merged = Array.isArray(first.batches) ? [...first.batches] : [];
+    const seenIds = new Set(merged.map((b) => `${b.side}:${b.sourceId}:${b.sequence}:${b.id}`));
+    let afterMs = first.nextAfterEventTimeMs;
+    let afterId = first.nextAfterId;
+    let hasMore = Boolean(first.hasMore);
+
+    for (let pageIndex = 1; hasMore && pageIndex < 24; pageIndex++) {
+        if (afterMs == null) break;
+        const page = await fetchJson(buildUrl(afterMs, afterId), token);
+        const rows = Array.isArray(page?.batches) ? page.batches : [];
+        if (rows.length === 0) break;
+        for (const item of rows) {
+            const key = `${item.side}:${item.sourceId}:${item.sequence}:${item.id}`;
+            if (!seenIds.has(key)) {
+                seenIds.add(key);
+                merged.push(item);
+            }
+        }
+        if (page.nextAfterEventTimeMs === afterMs && page.nextAfterId === afterId) break;
+        afterMs = page.nextAfterEventTimeMs;
+        afterId = page.nextAfterId;
+        hasMore = Boolean(page.hasMore);
+    }
+
+    return {
+        ...first,
+        batches: merged,
+        hasMore: false,
+    };
 }
 
 async function captureSegmentViaBrowserless({ browserlessUrl, code, context }) {
@@ -263,20 +355,29 @@ async function main() {
         ? (txt) => mediaHelpers.redactSecret(txt, [opts.captureKey, opts.apiToken])
         : (txt) => redactSecret(txt, [opts.captureKey, opts.apiToken]);
 
-    const feedUrl = `${opts.apiBaseUrl.replace(/\/$/, '')}/api/matches/${opts.matchId}/candle-battles?take=200`;
-    const mfUrl = `${opts.apiBaseUrl.replace(/\/$/, '')}/api/matches/${opts.matchId}/candle-battles/money-flow?bucketMs=1000&take=5000`;
-    const [feed, mfHistory] = await Promise.all([
-        fetchJson(feedUrl, opts.apiToken),
-        fetchJson(mfUrl, opts.apiToken),
+    const apiBase = opts.apiBaseUrl.replace(/\/$/, '');
+    const detailUrl = `${apiBase}/api/social/candle-battle-arcade-turbo/${opts.matchId}?language=${encodeURIComponent(opts.culture)}&includeRounds=true`;
+    const [detail, mfHistory] = await Promise.all([
+        fetchJson(detailUrl, opts.apiToken),
+        fetchAllMoneyFlowHistory(apiBase, opts.matchId, opts.apiToken, 1000),
     ]);
+
+    const coverage = mfHistory?.coverage ?? detail?.moneyFlowCoverage ?? null;
+    const isSynthetic = coverage?.isSyntheticFixture === true;
+    const officialRoundsCount = Array.isArray(detail?.rounds) ? detail.rounds.length : Number(detail?.confrontationCount ?? 0);
+    const expectedConfrontations = Number(detail?.expectedConfrontations ?? officialRoundsCount);
 
     const plan = buildArcadeTurboPlan({
         matchId: opts.matchId,
         culture: opts.culture,
-        isFinished: Boolean(feed.finished && feed.status === 'finished'),
-        historyPoints: Array.isArray(feed.rounds) ? feed.rounds.length : 0,
-        expectedRounds: feed.expectedRounds ?? feed.rounds?.length,
-        moneyFlowCoverage: mfHistory.coverage,
+        isFinished: Boolean(
+            detail?.isFinished === true
+            || String(detail?.status ?? '').toLowerCase() === 'completed'
+            || String(detail?.battleStatus ?? '').toLowerCase() === 'finished'
+        ),
+        historyPoints: officialRoundsCount,
+        expectedRounds: expectedConfrontations,
+        moneyFlowCoverage: coverage,
         allowSyntheticFixture: opts.allowSynthetic,
     });
 
@@ -295,6 +396,7 @@ async function main() {
         audioEventsById: {},
         latestMoneyFlowMetrics: null,
         latestAudioAudit: null,
+        latestFinalState: null,
     };
 
     if (opts.resume && existsSync(manifestPath)) {
@@ -362,6 +464,9 @@ async function main() {
             if (bundle.metadata?.fullAudioAudit) {
                 manifest.latestAudioAudit = bundle.metadata.fullAudioAudit;
             }
+            if (bundle.metadata?.final ?? bundle.metadata?.lastState) {
+                manifest.latestFinalState = bundle.metadata.final ?? bundle.metadata.lastState;
+            }
 
             manifest.completedSegments[String(segment.index)] = {
                 segmentMp4Path: segMp4Path,
@@ -394,23 +499,60 @@ async function main() {
             outputPath: finalMp4Path,
         });
 
-        const videoCheck = await validateVideoStream({
-            mp4Path: finalMp4Path,
-            expectedFrames: plan.expectedOutputFrames,
-            expectedWidth: plan.width,
-            expectedHeight: plan.height,
-        });
-        const collectorCheck = validateCollectorCompletion({
-            moneyFlowMetrics: manifest.latestMoneyFlowMetrics,
-            allowSynthetic: opts.allowSynthetic,
-            requireCollectors: opts.requireCollectors,
-        });
+        let videoCheck = null;
+        let videoError = null;
+        try {
+            videoCheck = await validateVideoStream({
+                mp4Path: finalMp4Path,
+                expectedFrames: plan.expectedOutputFrames,
+                expectedWidth: plan.width,
+                expectedHeight: plan.height,
+            });
+        } catch (err) {
+            videoError = err?.message || String(err);
+        }
+
+        let collectorCheck = { valid: false, reason: 'not_evaluated' };
+        try {
+            collectorCheck = validateCollectorCompletion({
+                moneyFlowMetrics: manifest.latestMoneyFlowMetrics,
+                allowSynthetic: opts.allowSynthetic,
+                requireCollectors: opts.requireCollectors,
+                strictThirds: opts.requireCollectors,
+            });
+        } catch (err) {
+            collectorCheck = { valid: false, reason: err?.message || String(err) };
+        }
+
         const audioAuditForCheck = manifest.latestAudioAudit ?? audioRender.stats;
-        const audioCheck = await validateArcadeTurboAudio({
-            mp4Path: finalMp4Path,
-            timelineAudit: audioAuditForCheck,
-            expectedDurationSeconds: plan.totalDurationSeconds,
-            requireCollectors: opts.requireCollectors,
+        let audioCheck = { valid: false, reason: 'not_evaluated', integratedLufs: null, truePeakDbtp: null };
+        try {
+            audioCheck = await validateArcadeTurboAudio({
+                mp4Path: finalMp4Path,
+                timelineAudit: audioAuditForCheck,
+                expectedDurationSeconds: plan.totalDurationSeconds,
+                requireCollectors: opts.requireCollectors,
+            });
+        } catch (err) {
+            audioCheck = { valid: false, reason: err?.message || String(err), integratedLufs: null, truePeakDbtp: null };
+        }
+
+        const historicalCoverageCheck = evaluateHistoricalCoverage(coverage, {
+            allowSyntheticFixture: opts.allowSynthetic,
+            expectedRounds: expectedConfrontations,
+        });
+        const officialMatchCheck = evaluateOfficialMatchConsistency({
+            official: detail,
+            renderedState: manifest.latestFinalState,
+            renderedRounds: manifest.latestFinalState?.logicalMatchState?.renderedRounds,
+        });
+        const publicationGates = evaluatePublicationGates({
+            captureValid: Boolean(videoCheck) && !videoError,
+            audioValid: audioCheck?.valid,
+            collectorsValid: collectorCheck?.valid,
+            historicalCoverageCheck,
+            officialMatchCheck,
+            isSyntheticFixture: isSynthetic,
         });
 
         const report = {
@@ -420,9 +562,14 @@ async function main() {
             mp4Path: finalMp4Path,
             capturedAtUtc: new Date().toISOString(),
             plan,
-            videoCheck,
+            publicationGates,
+            videoCheck: videoCheck ?? { valid: false, error: videoError },
             audioCheck,
             collectorCheck,
+            historicalCoverageCheck,
+            officialMatchCheck,
+            officialSummary: officialMatchCheck.officialSummary,
+            renderedFinalState: manifest.latestFinalState,
             moneyFlowMetrics: manifest.latestMoneyFlowMetrics,
             audioAudit: audioAuditForCheck,
             audioSchedulerStats: audioRender.stats,
@@ -430,25 +577,37 @@ async function main() {
         await writeJsonAtomic(reportPath, report);
 
         console.log(`CV_FORMAT=${VIDEO_FORMAT}`);
-        console.log(`CV_STATUS=captured`);
+        console.log(`CV_STATUS=${publicationGates.captureValid ? 'captured' : 'capture_failed'}`);
         console.log(`CV_MATCH_ID=${opts.matchId}`);
         console.log(`CV_MP4_PATH=${finalMp4Path}`);
         console.log(`CV_VIDEO_PATH=${finalMp4Path}`);
         console.log(`CV_REPORT_PATH=${reportPath}`);
-        console.log(`CV_FRAMES=${videoCheck.nbFrames || plan.expectedOutputFrames}`);
-        console.log(`CV_AUDIO_VALID=${audioCheck.valid ? 1 : 0}`);
+        console.log(`CV_FRAMES=${videoCheck?.nbFrames || plan.expectedOutputFrames}`);
+        console.log(`CV_CAPTURE_VALID=${publicationGates.captureValid ? 1 : 0}`);
+        console.log(`CV_AUDIO_VALID=${publicationGates.audioValid ? 1 : 0}`);
         console.log(`CV_AUDIO_LUFS=${audioCheck.integratedLufs}`);
         console.log(`CV_AUDIO_TRUE_PEAK=${audioCheck.truePeakDbtp}`);
-        console.log(`CV_COLLECTORS_VALID=${collectorCheck.valid ? 1 : 0}`);
+        console.log(`CV_COLLECTORS_VALID=${publicationGates.collectorsValid ? 1 : 0}`);
+        console.log(`CV_HISTORICAL_COVERAGE_VALID=${publicationGates.historicalCoverageValid ? 1 : 0}`);
+        console.log(`CV_OFFICIAL_MATCH_VALID=${publicationGates.officialMatchValid ? 1 : 0}`);
         console.log(`CV_ANGELS_COMPLETED=${manifest.latestMoneyFlowMetrics?.angelCyclesCompleted ?? 0}`);
         console.log(`CV_DEMONS_COMPLETED=${manifest.latestMoneyFlowMetrics?.demonCyclesCompleted ?? 0}`);
-        console.log(`CV_PUBLISH_READY=1`);
+        console.log(`CV_COVERED_THIRDS=${manifest.latestMoneyFlowMetrics?.coveredBattleThirds ?? historicalCoverageCheck.coveredThirds ?? 0}`);
+        console.log(`CV_PUBLISH_READY=${publicationGates.publishReady ? 1 : 0}`);
+
+        if (!publicationGates.publishReady) {
+            console.error(`Arcade Turbo publication gates failed: ${publicationGates.failedGates.join(',')}`);
+            process.exitCode = 1;
+        }
     } catch (error) {
         console.error(safeRedact(error?.stack || error?.message || String(error)));
         console.log(`CV_FORMAT=${VIDEO_FORMAT}`);
         console.log(`CV_STATUS=capture_failed`);
+        console.log(`CV_CAPTURE_VALID=0`);
         console.log(`CV_AUDIO_VALID=0`);
         console.log(`CV_COLLECTORS_VALID=0`);
+        console.log(`CV_HISTORICAL_COVERAGE_VALID=0`);
+        console.log(`CV_OFFICIAL_MATCH_VALID=0`);
         console.log(`CV_PUBLISH_READY=0`);
         process.exitCode = 1;
     } finally {

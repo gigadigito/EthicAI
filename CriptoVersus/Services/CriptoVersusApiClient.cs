@@ -163,9 +163,19 @@ public sealed class CriptoVersusApiClient
     public Task<CandleBattleArcadeTurboDetailResponse?> GetCandleBattleArcadeTurboDetailAsync(
         int matchId,
         CancellationToken ct = default)
-        => GetFromJsonWithBearerAsync<CandleBattleArcadeTurboDetailResponse>(
-            $"api/social/candle-battle-arcade-turbo/{matchId}",
-            ct);
+        => GetCandleBattleArcadeTurboDetailAsync(matchId, "pt-BR", includeRounds: true, ct);
+
+    public async Task<CandleBattleArcadeTurboDetailResponse?> GetCandleBattleArcadeTurboDetailAsync(
+        int matchId,
+        string language,
+        bool includeRounds = true,
+        CancellationToken ct = default)
+    {
+        if (matchId <= 0) return null;
+        var path = $"api/social/candle-battle-arcade-turbo/{matchId}?language={Uri.EscapeDataString(language)}&includeRounds={(includeRounds ? "true" : "false")}";
+        try { return await GetFromJsonWithBearerAsync<CandleBattleArcadeTurboDetailResponse>(path, ct); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return null; }
+    }
 
     public async Task<List<MatchMetricSnapshotDto>?> GetMatchMetricSnapshotsAsync(
         int matchId,

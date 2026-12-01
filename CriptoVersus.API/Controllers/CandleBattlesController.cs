@@ -73,17 +73,19 @@ public sealed class CandleBattlesController(
     public async Task<ActionResult<MatchMoneyFlowHistoryDto>> GetMoneyFlowHistory(
         int matchId,
         [FromQuery] int bucketMs = 1000,
+        [FromQuery] long? afterEventTimeMs = null,
         [FromQuery] long? afterMs = null,
         [FromQuery] long? afterId = null,
         [FromQuery] int take = 5000,
         CancellationToken ct = default)
     {
-        if (matchId <= 0 || !MoneyFlowHistoryService.IsSupportedBucketMs(bucketMs) || take is < 1 or > 5000 || afterMs is < 0)
+        var cursorMs = afterEventTimeMs ?? afterMs;
+        if (matchId <= 0 || !MoneyFlowHistoryService.IsSupportedBucketMs(bucketMs) || take is < 1 or > 5000 || cursorMs is < 0)
             return BadRequest(new { error = "invalid_money_flow_history_query" });
 
         var historyService = moneyFlowHistory
             ?? new MoneyFlowHistoryService(db, Options.Create(new CandleBattleArcadeTurboOptions()));
-        var history = await historyService.GetHistoryAsync(matchId, bucketMs, afterMs, afterId, take, ct);
+        var history = await historyService.GetHistoryAsync(matchId, bucketMs, cursorMs, afterId, take, ct);
         return history is null ? NotFound() : Ok(history);
     }
 

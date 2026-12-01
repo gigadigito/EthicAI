@@ -47,6 +47,57 @@ public sealed class MockCandleBattleDataSource : ICandleBattleDataSource
         return Task.FromResult<CandleBattleSocialResponse?>(social);
     }
 
+    public async Task<CandleBattleArcadeTurboDetailResponse?> GetArcadeTurboDetailAsync(int matchId, string language, bool includeRounds, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var scenario = _catalog.FindByMatchId(matchId);
+        if (scenario is null) return null;
+
+        var social = scenario.Social;
+        var mf = await GetMoneyFlowHistoryAsync(matchId, 1000, cancellationToken);
+        var coverage = mf?.Coverage ?? new MoneyFlowCoverageSummaryDto
+        {
+            Available = false,
+            UnavailableReason = "no_money_flow_history",
+            IsSyntheticFixture = true,
+            BucketMs = 1000
+        };
+
+        return new CandleBattleArcadeTurboDetailResponse
+        {
+            VideoFormat = CandleBattleVideoFormats.ArcadeTurbo,
+            Category = CandleBattleSocialCategories.ArcadeTurbo,
+            MatchId = social.MatchId,
+            BattleId = social.BattleId,
+            Status = social.Status,
+            BattleStatus = social.BattleStatus,
+            StartTimeUtc = social.StartTimeUtc,
+            EndTimeUtc = social.EndTimeUtc,
+            DurationMinutes = social.DurationMinutes,
+            AssetA = social.AssetA,
+            AssetB = social.AssetB,
+            ScoreA = social.ScoreA,
+            ScoreB = social.ScoreB,
+            WinnerSymbol = social.WinnerSymbol,
+            ConfrontationCount = social.ConfrontationCount,
+            ExpectedConfrontations = social.ExpectedConfrontations,
+            InterestScore = social.InterestScore,
+            CombinedScore = social.InterestScore,
+            SelectionReasons = social.SelectionReasons,
+            Rounds = includeRounds ? scenario.Rounds : [],
+            ReplayAvailable = social.ReplayAvailable,
+            ReplayUnavailableReason = social.ReplayUnavailableReason,
+            MoneyFlowCoverage = coverage,
+            ArcadeTurboAvailable = social.ReplayAvailable && coverage.Available,
+            ArcadeTurboUnavailableReason = social.ReplayAvailable ? coverage.UnavailableReason : social.ReplayUnavailableReason,
+            CanPost = false,
+            SkipReason = "synthetic_fixture_dev_only",
+            AlreadyPublished = false,
+            Publication = null,
+            GeneratedAtUtc = DateTime.UtcNow
+        };
+    }
+
     public Task<MatchMoneyFlowHistoryDto?> GetMoneyFlowHistoryAsync(int matchId, int bucketMs, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

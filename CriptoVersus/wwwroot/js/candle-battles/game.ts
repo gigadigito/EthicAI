@@ -1,5 +1,5 @@
 import type PhaserTypes from 'phaser';
-import { Candle, Round, Side, Phase, FinalePhase, FinalRole, MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js';
+import { Candle, Round, Side, Winner, Phase, FinalePhase, FinalRole, MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js';
 import { CombatMatchEvent, CombatStateInputs, CombatStatePlan, ImpactInputs, PersonalityInputs, impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js';
 import { CandleRenderer, OverlayKind, registerFinisherAnimations } from './renderer.js';
 import { AudioManager } from './audio.js';
@@ -15,6 +15,7 @@ import { MonotonicCaptureClock } from './capture-clock.js';
 import {
     ArcadeTurboDensityConfig,
     ArcadeTurboMoneyFlowMetrics,
+    CollectorThirdMetrics,
     HistoricalMoneyFlowStream,
     MatchMoneyFlowHistoryPayload,
     MoneyFlowCoverageSummary,
@@ -31,11 +32,42 @@ import {
 } from './arcade-turbo-audio.js';
 
 export interface Feed { matchId: number; leftSymbol: string; rightSymbol: string; left: Candle | null; right: Candle | null; rounds: Round[]; status: string; finished: boolean; matchStartTime?: number | null; matchEndTime?: number | null; expectedRounds?: number; serverTime?: number | null; scoreLeft?: number; scoreRight?: number; }
+export interface OfficialMatchSnapshot {
+    matchId: number;
+    status?: string | null;
+    battleStatus?: string | null;
+    leftSymbol: string;
+    rightSymbol: string;
+    scoreLeft?: number;
+    scoreRight?: number;
+    scoreA?: number;
+    scoreB?: number;
+    winnerSymbol?: string | null;
+    confrontationCount?: number;
+    expectedConfrontations?: number;
+    isFinished?: boolean;
+    finished?: boolean;
+    rounds?: Array<{ id: string; openTime: number; closeTime: number; winner: Winner }>;
+}
+interface RenderedRoundRecord {
+    id: string;
+    openTime: number;
+    closeTime: number;
+    winner: Winner;
+}
 export interface CaptureTarget { round?: number; phase?: string; }
 export interface VideoCaptureSegmentSettings { videoStartSeconds:number; videoEndSeconds?:number; speed?:number; roundWindowSeconds?:number; finaleWindowSeconds?:number; captureFps?:number; }
 export interface Options { mode: 'live' | 'demo'; culture?: string; labels: Record<string,string>; reducedMotion?: boolean; battleDurationMs?: number; crushingDifference?: number; finaleFreezeTimeoutMs?: number; socialCapture?: boolean; videoCapture?: boolean; arcadeTurboCapture?: boolean; arcadeTurboPreview?: boolean; arcadeTurboDensity?: Partial<ArcadeTurboDensityConfig>; shell?: boolean; autoplay?: boolean; localLogos?: Record<string,string>; captureTarget?: CaptureTarget; moneyFlowVisualEffects?: boolean; moneyFlowCollectorsEnabled?: boolean; moneyFlowCollectorQuality?: 'low' | 'medium' | 'high'; diagnostics?: boolean; }
 type RoundFreezeStatus = 'none' | 'pending' | 'finale' | 'resuming';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261129a';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261129b';
+const emptyCollectorThird = (): CollectorThirdMetrics => ({
+    angelsStarted: 0,
+    angelsCompleted: 0,
+    demonsStarted: 0,
+    demonsCompleted: 0,
+    positiveBags: 0,
+    negativeBags: 0,
+});
 const CANDLE_FREEZE_DIAGNOSTIC_VERSION = 'diagnostic-v1';
 const displaySymbol = (symbol: string): string => symbol.replace(/USDT$/i, '');
 export async function create(host: HTMLElement, options: Options): Promise<GameEngine> {
@@ -65,7 +97,7 @@ function installVideoCaptureContract(engine: GameEngine, isArcadeTurbo = false):
     };
     const capabilities = ['metadata', 'prepareSegment', 'cinematicTimeline', 'separateAnimationClock', 'deterministicFrameStep', 'perfMetrics'];
     if (isArcadeTurbo) {
-        capabilities.push('arcadeTurbo', 'historicalMoneyFlow', 'audioTimeline', 'collectorMetrics', 'densityControl');
+        capabilities.push('arcadeTurbo', 'historicalMoneyFlow', 'audioTimeline', 'collectorMetrics', 'densityControl', 'officialMatchValidation', 'separatedClocks');
     }
     target.__candleBattleCapture = {
         version: 2,
@@ -166,7 +198,33 @@ export class GameEngine {
     private started = false;
     private reduced = false;
     private speed = 1;
-    private captureTimeline?: { roundWindowMs:number; finaleWindowMs:number; totalMs:number; historicalMs:number; historicalSpeed:number; animationScale:number; finaleScale:number };
+    private captureTimeline?: {
+        roundWindowMs: number;
+        finaleWindowMs: number;
+        totalMs: number;
+        historicalMs: number;
+        historicalSpeed: number;
+        animationScale: number;
+        finaleScale: number;
+        slotMs?: number;
+        formingMs?: number;
+        combatMs?: number;
+        combatVisualScale?: number;
+        finaleVisualScale?: number;
+    };
+    private officialMatch?: OfficialMatchSnapshot;
+    private renderedRounds: RenderedRoundRecord[] = [];
+    private arcadeTurboVisualElapsed = 0;
+    private lastMoneyFlowPayload: MatchMoneyFlowHistoryPayload | null = null;
+    private collectorsByThird: {
+        early: CollectorThirdMetrics;
+        middle: CollectorThirdMetrics;
+        late: CollectorThirdMetrics;
+    } = {
+        early: emptyCollectorThird(),
+        middle: emptyCollectorThird(),
+        late: emptyCollectorThird(),
+    };
     private captureVideoElapsed = 0;
     private capturePrepared = false;
     private captureFrames = 0;
@@ -256,7 +314,8 @@ export class GameEngine {
     private audioPreview?: ArcadeTurboWebAudioPreview;
     private lastArcadeTurboAudioSec = -1;
     private get isArcadeTurbo(): boolean { return Boolean(this.options.arcadeTurboCapture || this.options.arcadeTurboPreview); }
-    private get isCompactVideoSurface(): boolean { return Boolean(this.options.videoCapture || this.options.arcadeTurboCapture || this.options.arcadeTurboPreview); }
+    private get isVideoCaptureCinematic(): boolean { return Boolean(this.options.videoCapture && !this.isArcadeTurbo); }
+    private get isCaptureCanvasSurface(): boolean { return this.isVideoCaptureCinematic || this.isArcadeTurbo; }
     constructor(private host: HTMLElement, private options: Options, Phaser: typeof PhaserTypes) {
         this.mode = options.mode;
         this.arcadeTurboDensity = normalizeArcadeTurboDensity(options.arcadeTurboDensity);
@@ -270,7 +329,7 @@ export class GameEngine {
         this.ready = new Promise((resolve,reject)=>{this.readyResolve=resolve;this.readyReject=reject;});
         this.readyTimer=setTimeout(()=>this.readyReject(new Error('Candle Battles asset load timeout')),20000);
         this.controls=host.closest<HTMLElement>('.candle-battles')??host;
-        if (this.isCompactVideoSurface) {
+        if (this.isVideoCaptureCinematic) {
             this.controls.classList.add('candle-battles--video-capture');
             this.controls.dataset.videoCapture = 'true';
         }
@@ -313,11 +372,11 @@ export class GameEngine {
             create(): void { owner.setup(this); }
             update(_time: number, delta: number): void { if (owner.captureManualStepping) return; owner.update(delta); }
         }
-        this.game = new Phaser.Game({ type: this.isCompactVideoSurface ? Phaser.CANVAS : Phaser.AUTO, parent: host, width:1280, height:this.shell?480:800,
+        this.game = new Phaser.Game({ type: this.isCaptureCanvasSurface ? Phaser.CANVAS : Phaser.AUTO, parent: host, width:1280, height:this.shell?480:800,
             backgroundColor:'#101722', transparent:false, antialias:false,
             scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},
-            render:{preserveDrawingBuffer:!!this.isCompactVideoSurface}, audio:{noAudio:true}, scene:BattleScene,
-            banner:false, fps:{target:this.isCompactVideoSurface?30:60}, input:{keyboard:false, mouse:false, touch:false} });
+            render:{preserveDrawingBuffer:!!this.isCaptureCanvasSurface}, audio:{noAudio:true}, scene:BattleScene,
+            banner:false, fps:{target:this.isCaptureCanvasSurface?30:60}, input:{keyboard:false, mouse:false, touch:false} });
         this.observer = new ResizeObserver(() => { if (!this.disposed) this.game.scale.refresh(); });
         this.observer.observe(host);
         this.viewportResize = () => { if (!this.disposed) this.game.scale.refresh(); };
@@ -326,7 +385,7 @@ export class GameEngine {
         this.visibility = () => {
             this.backgrounded = document.hidden;
             if (document.hidden) {
-                if(this.options.videoCapture&&this.captureTimeline)this.captureClock.pause();
+                if((this.options.videoCapture||this.options.arcadeTurboCapture)&&this.captureTimeline)this.captureClock.pause();
                 this.audio.pause();
             }
             else {
@@ -335,7 +394,7 @@ export class GameEngine {
                 if (!this.captureStepped) this.game.loop.wake();
                 if (this.mode === 'live') { this.pendingReconcile = true; if (this.feed) this.reconcile(); }
                 else if (this.started && !this.paused && !this.captureStepped) {
-                    if(this.options.videoCapture&&this.captureTimeline)this.captureClock.start();
+                    if((this.options.videoCapture||this.options.arcadeTurboCapture)&&this.captureTimeline)this.captureClock.start();
                     this.audio.loop('arena');
                 }
                 if (!this.paused && !this.captureStepped) this.update(0);
@@ -382,7 +441,7 @@ export class GameEngine {
         this.label('territory',this.text('territory'),640,744,16,'#94a3b8',.5);
         this.label('percent','50% / 50%',640,772,16,'#f3f5f7',.5);
         this.chart = scene.add.graphics(); this.lineFlash = scene.add.graphics().setDepth(20);
-        this.left = new CandleRenderer(scene,'left',330,this.shell?185:260); this.right = new CandleRenderer(scene,'right',950,this.shell?185:260);
+        this.left = new CandleRenderer(scene,'left',330,this.shell?185:260,{ deterministicFrames: this.isArcadeTurbo }); this.right = new CandleRenderer(scene,'right',950,this.shell?185:260,{ deterministicFrames: this.isArcadeTurbo });
         if ((this.options.moneyFlowVisualEffects && !this.options.socialCapture && !this.options.videoCapture) || this.isArcadeTurbo) {
             this.moneyFlow = new MoneyFlowController(scene, {
                 collectorsEnabled: this.isArcadeTurbo ? true : this.options.moneyFlowCollectorsEnabled,
@@ -480,7 +539,7 @@ export class GameEngine {
         }
     }
     private drawStadium(): void {
-        if (this.isCompactVideoSurface && this.drawCachedStadium()) return;
+        if (this.isCaptureCanvasSurface && this.drawCachedStadium()) return;
         const g=this.scenery!;
         g.fillGradientStyle(0x0b2233,0x0b2233,0x04101b,0x04101b).fillRect(0,0,1280,480);
         g.fillGradientStyle(0x12364b,0x071a2c,0x0a1726,0x0b3545,.45,.22,.08,.36).fillRect(0,0,1280,340);
@@ -674,11 +733,54 @@ export class GameEngine {
         this.stadiumImage = this.scene.add.image(640, 240, key).setDepth(0);
         return true;
     }
+    private resetArcadeTurboCollectorsByThird(): void {
+        this.collectorsByThird = {
+            early: emptyCollectorThird(),
+            middle: emptyCollectorThird(),
+            late: emptyCollectorThird(),
+        };
+    }
+    private arcadeTurboWindowBounds(): { startMs: number; endMs: number } | undefined {
+        const rounds = this.replayHistory.length > 0 ? this.replayHistory : this.replaySourceRounds();
+        if (rounds.length > 0) {
+            return {
+                startMs: rounds[0].left.openTime,
+                endMs: rounds[rounds.length - 1].left.closeTime,
+            };
+        }
+        if (this.feed?.matchStartTime != null) {
+            const win = requiredMatchWindow(this.feed.matchStartTime, this.feed.matchEndTime);
+            if (win.requiredRounds > 0) {
+                return {
+                    startMs: win.firstRequiredOpen,
+                    endMs: win.firstRequiredOpen + win.requiredRounds * PERIOD,
+                };
+            }
+        }
+        return undefined;
+    }
+    private officialHistoricalDurationMs(): number {
+        const rounds = this.replayHistory.length > 0 ? this.replayHistory : this.replaySourceRounds();
+        if (this.isArcadeTurbo && rounds.length > 0) {
+            return rounds.length * PERIOD;
+        }
+        if (this.isArcadeTurbo && this.feed?.matchStartTime != null) {
+            const win = requiredMatchWindow(this.feed.matchStartTime, this.feed.matchEndTime);
+            if (win.requiredRounds > 0) return win.requiredRounds * PERIOD;
+        }
+        return this.matchLimit();
+    }
+    receiveOfficialMatch(official: OfficialMatchSnapshot | null): void {
+        this.officialMatch = official ? { ...official } : undefined;
+        if (this.isArcadeTurbo && this.lastMoneyFlowPayload) {
+            this.historicalMoneyFlow.load(this.lastMoneyFlowPayload, this.arcadeTurboWindowBounds());
+        }
+    }
     receive(feed: Feed, reconcile = false): void {
         if (this.disposed || this.captureFrozen) return;
-        if (!this.feed || this.feed.matchId !== feed.matchId) { this.history=[]; this.market.clear(); this.clock.clear(); this.territory.reset(); this.active=undefined; this.combatElapsed=0; this.state.reset(); this.autoplayInitialized=false; this.catchUpReplay=false; this.terminal=false; this.lastClosedRoundId=undefined; this.closeDisplayUntil=0; this.resetRoundFreeze(); this.resetFinale(); this.clearDialogue(); this.resetCharacterBehavior(feed.matchId); }
+        if (!this.feed || this.feed.matchId !== feed.matchId) { this.history=[]; this.renderedRounds=[]; this.arcadeTurboVisualElapsed=0; this.resetArcadeTurboCollectorsByThird(); this.market.clear(); this.clock.clear(); this.territory.reset(); this.active=undefined; this.combatElapsed=0; this.state.reset(); this.autoplayInitialized=false; this.catchUpReplay=false; this.terminal=false; this.lastClosedRoundId=undefined; this.closeDisplayUntil=0; this.resetRoundFreeze(); this.resetFinale(); this.clearDialogue(); this.resetCharacterBehavior(feed.matchId); }
         this.feed = feed; this.pendingReconcile ||= reconcile;
-        if (!this.isCompactVideoSurface && !this.options.socialCapture) {
+        if (!this.isCaptureCanvasSurface && !this.options.socialCapture) {
             this.moneyFlow?.setLiveMatch(feed.matchId, feed.leftSymbol, feed.rightSymbol, this.mode === 'live' && !feed.finished);
         }
         if (feed.serverTime != null && Number.isFinite(feed.serverTime)) { this.serverAnchorMs=feed.serverTime; this.serverReceivedAt=performance.now(); }
@@ -689,8 +791,11 @@ export class GameEngine {
         }
         const known = new Set(this.history.map(r=>r.id));
         const fresh = feed.rounds.filter(r=>r.matchId===feed.matchId && validRound(r) && !known.has(r.id)
-            && (feed.matchStartTime == null || roundInMatch(r,feed.matchStartTime,feed.matchEndTime)));
+            && (feed.matchStartTime == null || (this.isArcadeTurbo ? roundInRequiredMatch(r, feed.matchStartTime, feed.matchEndTime) : roundInMatch(r, feed.matchStartTime, feed.matchEndTime))));
         this.history.push(...fresh); this.history.sort((a,b)=>a.left.openTime-b.left.openTime);
+        if (this.isArcadeTurbo && this.lastMoneyFlowPayload && fresh.length > 0) {
+            this.historicalMoneyFlow.load(this.lastMoneyFlowPayload, this.arcadeTurboWindowBounds());
+        }
         for (const round of fresh) {
             const receivedAtUtc = Date.now();
             this.resolutionReceivedAt.set(round.id, receivedAtUtc);
@@ -831,7 +936,7 @@ export class GameEngine {
         if(action==='start') { this.started=true; this.paused=false; this.audio.loop('arena'); }
         if(action==='pause') {
             this.paused=!this.paused; this.audio.play('pause');
-            if(this.options.videoCapture && this.captureTimeline) {
+            if((this.options.videoCapture||this.options.arcadeTurboCapture) && this.captureTimeline) {
                 if(this.paused) this.captureClock.pause(); else this.captureClock.start();
             }
             if(this.paused) this.audio.pause(); else this.audio.loop('arena');
@@ -872,7 +977,7 @@ export class GameEngine {
         this.clearDialogue();
         delete this.host.dataset.finished;
         this.resetRoundFreeze();
-        this.active=undefined; this.combatElapsed=0; this.clock.clear(); this.territory.reset(); this.state.reset(); this.market.clear(); this.completedRounds=0; this.replayElapsed=0; this.terminal=false; this.time=0;
+        this.active=undefined; this.combatElapsed=0; this.clock.clear(); this.territory.reset(); this.state.reset(); this.market.clear(); this.completedRounds=0; this.replayElapsed=0; this.renderedRounds=[]; this.arcadeTurboVisualElapsed=0; this.terminal=false; this.time=0;
         this.resetFinale();
         this.tile?.destroy(); this.tile=undefined; this.dropTarget=undefined; this.demoIndex=0; this.demoElapsed=0; this.replayIndex=0; this.focusRound=-1;
         for(const effect of this.effects)effect.image.destroy(); this.effects=[]; this.flash=0; this.lineFlash?.clear();
@@ -880,9 +985,14 @@ export class GameEngine {
         this.left?.root.setPosition(330,this.shell?185:260); this.right?.root.setPosition(950,this.shell?185:260);
         this.resetCharacterBehavior(this.feed?.matchId ?? 0);
         this.started=true; this.paused=false; this.hud.get('result')?.setText('');
-        if (this.isCompactVideoSurface) this.hud.get('status')?.setText('');
+        if (this.isCaptureCanvasSurface) this.hud.get('status')?.setText('');
         if (this.isArcadeTurbo) {
-            this.historicalMoneyFlow.reset();
+            this.resetArcadeTurboCollectorsByThird();
+            if (this.lastMoneyFlowPayload) {
+                this.historicalMoneyFlow.load(this.lastMoneyFlowPayload, this.arcadeTurboWindowBounds());
+            } else {
+                this.historicalMoneyFlow.reset();
+            }
             this.arcadeTurboAudio.reset();
             this.moneyFlow?.reset();
             this.audioPreview?.resetTriggered();
@@ -1007,8 +1117,9 @@ export class GameEngine {
     }
     receiveMoneyFlowHistory(payload: MatchMoneyFlowHistoryPayload | null): void {
         this.moneyFlowHistoryLoaded = true;
+        this.lastMoneyFlowPayload = payload;
         this.moneyFlowCoverage = payload?.coverage ?? null;
-        this.historicalMoneyFlow.load(payload);
+        this.historicalMoneyFlow.load(payload, this.isArcadeTurbo ? this.arcadeTurboWindowBounds() : undefined);
         this.host.dataset.moneyFlowAvailable = String(Boolean(this.moneyFlowCoverage?.available));
         if (this.isArcadeTurbo && this.feed) {
             this.moneyFlow?.setHistoricalMatch(
@@ -1037,6 +1148,14 @@ export class GameEngine {
             waitingBags: 0,
             activeTerminalFx: 0,
         };
+        const collectorsByThird = {
+            early: { ...this.collectorsByThird.early },
+            middle: { ...this.collectorsByThird.middle },
+            late: { ...this.collectorsByThird.late },
+        };
+        const coveredBattleThirds = (['early', 'middle', 'late'] as const)
+            .filter(key => collectorsByThird[key].angelsCompleted + collectorsByThird[key].demonsCompleted > 0)
+            .length;
         return {
             moneyFlowEventsLoaded: this.historicalMoneyFlow.eventsLoaded,
             moneyFlowEventsProcessed: this.historicalMoneyFlow.eventsProcessed,
@@ -1051,6 +1170,8 @@ export class GameEngine {
             activeDemons: stats.activeDemons,
             waitingBags: stats.waitingBags,
             activeTerminalFx: stats.activeTerminalFx,
+            collectorsByThird,
+            coveredBattleThirds,
             moneyFlowCoverage: this.moneyFlowCoverage,
         };
     }
@@ -1127,51 +1248,131 @@ export class GameEngine {
             moneyFlowMetrics,
         };
     }
+    private evaluateOfficialMatchValid(
+        rounds: ReadonlyArray<Round>,
+        renderedScore: { left: number; right: number },
+        officialScore: { left: number; right: number } | null,
+        expectedRounds: number,
+    ): boolean {
+        if (!this.feed || rounds.length === 0 || rounds.length !== expectedRounds) return false;
+        if (this.officialMatch?.rounds && this.officialMatch.rounds.length > 0) {
+            if (this.officialMatch.rounds.length !== rounds.length) return false;
+            for (let i = 0; i < rounds.length; i++) {
+                const a = rounds[i];
+                const b = this.officialMatch.rounds[i];
+                if (a.id !== b.id || a.left.openTime !== b.openTime || a.winner !== b.winner) return false;
+            }
+        }
+        if (this.terminal) {
+            if (officialScore == null) return false;
+            if (this.completedRounds !== expectedRounds) return false;
+            if (renderedScore.left !== officialScore.left || renderedScore.right !== officialScore.right) return false;
+            if (this.mode === 'replay') {
+                if (this.renderedRounds.length !== expectedRounds) return false;
+                for (let i = 0; i < this.renderedRounds.length; i++) {
+                    const rr = this.renderedRounds[i];
+                    const src = rounds[i];
+                    if (!src || rr.id !== src.id || rr.openTime !== src.left.openTime || rr.winner !== src.winner) return false;
+                }
+            }
+        }
+        return true;
+    }
     captureState(videoStartedAt = 0): { matchId:number|null; isFinished:boolean; durationSeconds:number; historyPoints:number; videoSeconds:number; renderProgress:number; completed:boolean; finalScore:{left:number;right:number}|null } {
-        const total = this.replaySourceRounds().length;
-        const finished = this.feed?.finished === true && this.feed.status === 'finished';
-        const left = this.feed?.scoreLeft ?? this.territory.score.left;
-        const right = this.feed?.scoreRight ?? this.territory.score.right;
+        const rounds = this.replayHistory.length > 0 ? this.replayHistory : this.replaySourceRounds();
+        const total = rounds.length;
+        const finished = (this.feed?.finished === true && this.feed.status === 'finished')
+            || (this.officialMatch != null && (this.officialMatch.isFinished === true || this.officialMatch.finished === true));
+        const officialLeft = this.officialMatch?.scoreLeft ?? this.officialMatch?.scoreA ?? this.feed?.scoreLeft ?? this.territory.score.left;
+        const officialRight = this.officialMatch?.scoreRight ?? this.officialMatch?.scoreB ?? this.feed?.scoreRight ?? this.territory.score.right;
         const renderedScore={...this.territory.score};
-        const officialScore=finished?{left,right}:null;
+        const officialScore=finished?{left:officialLeft,right:officialRight}:null;
+        const expectedRounds = this.isArcadeTurbo
+            ? (this.officialMatch?.expectedConfrontations ?? (total > 0 ? total : (this.feed?.expectedRounds ?? MATCH_ROUNDS)))
+            : (total > 0 ? total : (this.feed?.expectedRounds ?? MATCH_ROUNDS));
+        const historicalDurationSeconds = this.officialHistoricalDurationMs() / 1000;
+        const bounds = this.arcadeTurboWindowBounds();
+        const currentRound = this.active
+            ? Math.max(1, this.replayIndex)
+            : this.terminal
+            ? total
+            : Math.min(total, this.completedRounds + 1);
+        const officialMatchValid = this.isArcadeTurbo
+            ? this.evaluateOfficialMatchValid(rounds, renderedScore, officialScore, expectedRounds)
+            : (officialScore == null || (renderedScore.left === officialScore.left && renderedScore.right === officialScore.right));
         return {
             matchId: this.feed?.matchId ?? null,
             videoFormat: this.isArcadeTurbo ? 'arcade_turbo' : 'replay_cinematic',
             isFinished: finished,
-            durationSeconds: this.matchLimit() / 1000,
+            durationSeconds: historicalDurationSeconds,
             historyPoints: total,
-            expectedRounds: total > 0 ? total : (this.feed?.expectedRounds ?? MATCH_ROUNDS),
+            expectedRounds,
             moneyFlowLoaded: this.moneyFlowHistoryLoaded,
             moneyFlowAvailable: Boolean(this.moneyFlowCoverage?.available),
             moneyFlowUnavailableReason: this.moneyFlowCoverage?.unavailableReason ?? (this.moneyFlowHistoryLoaded ? 'no_money_flow_history' : 'loading'),
             moneyFlowCoverage: this.moneyFlowCoverage,
-            videoSeconds: this.isCompactVideoSurface ? this.captureVideoElapsed/1000 : videoStartedAt > 0 ? Math.max(0, (performance.now() - videoStartedAt) / 1000) : 0,
+            videoSeconds: this.isCaptureCanvasSurface ? this.captureVideoElapsed/1000 : videoStartedAt > 0 ? Math.max(0, (performance.now() - videoStartedAt) / 1000) : 0,
             renderProgress: total === 0 ? 0 : Math.min(1, this.completedRounds / total),
             completed: finished && this.terminal && this.completedRounds === total,
             finalScore: officialScore,
             officialScore,
             renderedScore,
             scoreMatchesOfficial: officialScore!=null && renderedScore.left===officialScore.left && renderedScore.right===officialScore.right,
+            officialMatch: this.officialMatch ?? null,
+            officialMatchValid,
             historicalPositionSeconds:this.replayElapsed/1000,
             timelinePositionSeconds:this.captureVideoElapsed/1000,
             plannedVideoDurationSeconds:(this.captureTimeline?.totalMs??120000)/1000,
-            currentRound:this.active?Math.max(1,this.replayIndex):Math.min(total,this.completedRounds+1),
+            currentRound,
             completedRounds:this.completedRounds,totalRounds:total,
             combatPhase:this.state.phase,
             finalePhase:this.finaleSequence.running?this.finaleSequence.phase:null,
             historicalSpeed:this.speed,
-            progress:this.captureTimeline?Math.min(1,this.captureVideoElapsed/this.captureTimeline.totalMs):0
+            progress:this.captureTimeline?Math.min(1,this.captureVideoElapsed/this.captureTimeline.totalMs):0,
+            logicalMatchState: {
+                currentRound,
+                completedRounds: this.completedRounds,
+                totalRounds: total,
+                expectedRounds,
+                renderedScore,
+                officialScore,
+                renderedRounds: this.renderedRounds.map(r => ({ ...r })),
+                combatPhase: this.state.phase,
+                finalePhase: this.finaleSequence.running ? this.finaleSequence.phase : null,
+                terminal: this.terminal,
+            },
+            historicalClock: {
+                startUtcMs: bounds?.startMs ?? this.feed?.matchStartTime ?? null,
+                currentUtcMs: bounds?.startMs != null ? bounds.startMs + this.replayElapsed : null,
+                elapsedSeconds: this.replayElapsed / 1000,
+                durationSeconds: historicalDurationSeconds,
+                speed: this.captureTimeline?.historicalSpeed ?? this.speed,
+            },
+            visualClock: {
+                videoElapsedSeconds: this.captureVideoElapsed / 1000,
+                visualElapsedSeconds: this.arcadeTurboVisualElapsed / 1000,
+                combatVisualScale: this.captureTimeline?.combatVisualScale ?? this.captureTimeline?.animationScale ?? 1,
+                finaleVisualScale: this.captureTimeline?.finaleVisualScale ?? this.captureTimeline?.finaleScale ?? 1,
+                moneyFlowVisualScale: 1,
+            },
         } as ReturnType<GameEngine['captureState']>;
     }
     captureMetadata(): object {
-        const total=this.replaySourceRounds().length;
-        const durationSeconds=this.matchLimit()/1000;
+        const rounds = this.replaySourceRounds();
+        const total = rounds.length;
+        const durationSeconds = this.officialHistoricalDurationMs() / 1000;
         const roundWindowSeconds=100,finaleWindowSeconds=20;
+        const officialLeft = this.officialMatch?.scoreLeft ?? this.officialMatch?.scoreA ?? this.feed?.scoreLeft ?? 0;
+        const officialRight = this.officialMatch?.scoreRight ?? this.officialMatch?.scoreB ?? this.feed?.scoreRight ?? 0;
+        const expectedRounds = this.isArcadeTurbo
+            ? (this.officialMatch?.expectedConfrontations ?? (total > 0 ? total : (this.feed?.expectedRounds ?? MATCH_ROUNDS)))
+            : (total > 0 ? total : (this.feed?.expectedRounds ?? MATCH_ROUNDS));
         return {version:2,videoFormat:this.isArcadeTurbo?'arcade_turbo':'replay_cinematic',matchId:this.feed?.matchId??null,isFinished:this.feed?.finished===true&&this.feed.status==='finished',
-            historyPoints:total,expectedRounds:total>0?total:(this.feed?.expectedRounds??MATCH_ROUNDS),historicalDurationSeconds:durationSeconds,durationSeconds,historySpanSeconds:durationSeconds,
+            historyPoints:total,expectedRounds,historicalDurationSeconds:durationSeconds,durationSeconds,historySpanSeconds:durationSeconds,
             supportsSegmentedCapture:true,plannedVideoDurationSeconds:roundWindowSeconds+finaleWindowSeconds,
             roundWindowSeconds,finaleWindowSeconds,historicalSpeed:durationSeconds/roundWindowSeconds,
-            officialScore:this.feed?.finished?{left:this.feed.scoreLeft??0,right:this.feed.scoreRight??0}:null,
+            officialScore:this.feed?.finished?{left:officialLeft,right:officialRight}:null,
+            officialMatch:this.officialMatch??null,
             leftSymbol:this.feed?.leftSymbol??null,rightSymbol:this.feed?.rightSymbol??null,status:this.feed?.status??null,
             moneyFlowLoaded:this.moneyFlowHistoryLoaded,moneyFlowAvailable:Boolean(this.moneyFlowCoverage?.available),
             moneyFlowUnavailableReason:this.moneyFlowCoverage?.unavailableReason??null,moneyFlowCoverage:this.moneyFlowCoverage};
@@ -1182,19 +1383,44 @@ export class GameEngine {
         if (this.options.arcadeTurboCapture && (!this.moneyFlowHistoryLoaded || !this.moneyFlowCoverage?.available)) {
             throw new Error(`money_flow_unavailable:${this.moneyFlowCoverage?.unavailableReason ?? 'missing'}`);
         }
-        this.replayHistory=this.history.map(r=>({...r,left:{...r.left},right:{...r.right}}));
+        this.replayHistory=this.replaySourceRounds().map(r=>({...r,left:{...r.left},right:{...r.right}}));
         const totalRounds=this.replayHistory.length;
         const roundWindowMs=roundWindow*1000,finaleWindowMs=finaleWindow*1000,totalMs=roundWindowMs+finaleWindowMs;
-        const historicalMs=this.matchLimit();
-        const historicalSpeed=historicalMs/roundWindowMs;
-        const origin=totalRounds>0?Math.min(this.feed?.matchStartTime??this.replayHistory[0].left.openTime,this.replayHistory[0].left.openTime):(this.feed?.matchStartTime??0);
-        const lastOpenOffset=totalRounds>0?Math.max(0,this.replayHistory[totalRounds-1].left.openTime-origin):0;
-        const remainingAfterLastStart=Math.max(1000,roundWindowMs-(lastOpenOffset/Math.max(1,historicalMs))*roundWindowMs)*.9;
-        const slotMs=Math.min(roundWindowMs*.9/Math.max(1,totalRounds),remainingAfterLastStart);
-        // Compress rounds into 0..roundWindow and the 5 active closing phases into 75% of finaleWindow
-        // so the final 25% (e.g., 115..120s) cleanly holds SOCIAL_FINAL_POSE.
-        this.captureTimeline={roundWindowMs,finaleWindowMs,totalMs,historicalMs,historicalSpeed,
-            animationScale:this.state.durationMs/Math.max(1,slotMs),finaleScale:this.finaleSequence.durationMs/(finaleWindowMs*.75)};
+        if (this.isArcadeTurbo) {
+            const historicalMs = Math.max(PERIOD, totalRounds * PERIOD);
+            const historicalSpeed = historicalMs / roundWindowMs;
+            const slotMs = roundWindowMs / Math.max(1, totalRounds);
+            const formingMs = slotMs * 0.44;
+            const combatMs = Math.max(200, slotMs - formingMs);
+            const combatVisualScale = this.state.durationMs / Math.max(1, combatMs * 0.94);
+            const finaleVisualScale = this.finaleSequence.durationMs / (finaleWindowMs * 0.65);
+            this.captureTimeline = {
+                roundWindowMs,
+                finaleWindowMs,
+                totalMs,
+                historicalMs,
+                historicalSpeed,
+                animationScale: combatVisualScale,
+                finaleScale: finaleVisualScale,
+                slotMs,
+                formingMs,
+                combatMs,
+                combatVisualScale,
+                finaleVisualScale,
+            };
+        } else {
+            const historicalMs=this.matchLimit();
+            const historicalSpeed=historicalMs/roundWindowMs;
+            const origin=totalRounds>0?Math.min(this.feed?.matchStartTime??this.replayHistory[0].left.openTime,this.replayHistory[0].left.openTime):(this.feed?.matchStartTime??0);
+            const lastOpenOffset=totalRounds>0?Math.max(0,this.replayHistory[totalRounds-1].left.openTime-origin):0;
+            const remainingAfterLastStart=Math.max(1000,roundWindowMs-(lastOpenOffset/Math.max(1,historicalMs))*roundWindowMs)*.9;
+            const slotMs=Math.min(roundWindowMs*.9/Math.max(1,totalRounds),remainingAfterLastStart);
+            // Compress rounds into 0..roundWindow and the 5 active closing phases into 75% of finaleWindow
+            // so the final 25% (e.g., 115..120s) cleanly holds SOCIAL_FINAL_POSE.
+            this.captureTimeline={roundWindowMs,finaleWindowMs,totalMs,historicalMs,historicalSpeed,
+                animationScale:this.state.durationMs/Math.max(1,slotMs),finaleScale:this.finaleSequence.durationMs/(finaleWindowMs*.75)};
+        }
+        const historicalSpeed = this.captureTimeline.historicalSpeed;
         this.mode='replay'; this.restart(); this.setSpeed(historicalSpeed);
         this.captureVideoElapsed=0; this.captureFrames=0; this.captureMaxDelta=0; this.captureMaxRawDelta=0; this.captureSubsteps=0; this.capturePreparationSubsteps=0; this.captureStartedAt=0; this.capturePrepared=false; this.captureStepped=false; this.captureSegmentEndMs=this.captureTimeline.totalMs;
         // Preparation owns the simulation explicitly. Keep the normal frame
@@ -1298,11 +1524,27 @@ export class GameEngine {
         for(const effect of this.effects) effect.image.destroy();
         this.effects=[]; this.tile?.destroy(); this.tile=undefined; this.dropTarget=undefined; this.lineFlash?.clear();
         this.drawTerritory();
-        if(this.active) {
+        if (!this.active && this.isArcadeTurbo && this.captureTimeline && !this.terminal && this.captureVideoElapsed < this.captureTimeline.roundWindowMs) {
+            const slotMs = this.captureTimeline.slotMs ?? (this.captureTimeline.roundWindowMs / Math.max(1, this.replayHistory.length));
+            const formingMs = this.captureTimeline.formingMs ?? slotMs * 0.44;
+            const slotIndex = Math.min(Math.max(0, this.replayHistory.length - 1), Math.floor(this.captureVideoElapsed / slotMs));
+            const round = this.replayHistory[slotIndex];
+            if (round) {
+                const slotElapsed = Math.max(0, this.captureVideoElapsed - slotIndex * slotMs);
+                const formingFraction = Math.max(0, Math.min(1, slotElapsed / Math.max(1, formingMs)));
+                this.updateArcadeTurboFormingCandles(round, formingFraction, round.left.openTime + formingFraction * PERIOD, true);
+            }
+        } else if(this.active) {
             const range=sharedRange([this.active.left,this.active.right]);
             this.left?.setCandle(this.active.left,range,true); this.right?.setCandle(this.active.right,range,true);
             this.left?.setPose(this.state.phase,this.active.winner==='left',this.active.winner==='draw');
             this.right?.setPose(this.state.phase,this.active.winner==='right',this.active.winner==='draw');
+            if (this.isArcadeTurbo && this.replayHistory.length > 0) {
+                this.drawCharts({
+                    left: this.replayHistory.slice(0, this.replayIndex).slice(-30).map(x => x.left.close),
+                    right: this.replayHistory.slice(0, this.replayIndex).slice(-30).map(x => x.right.close),
+                });
+            }
         } else if (this.replayHistory.length > 0) {
             const refIndex = Math.max(0, Math.min(this.replayHistory.length - 1, this.completedRounds > 0 ? this.completedRounds - 1 : 0));
             const refRound = this.replayHistory[refIndex];
@@ -1395,7 +1637,7 @@ export class GameEngine {
     }
     private update(delta:number): void {
         if(this.disposed || this.paused || this.backgrounded) return;
-        if(this.isCompactVideoSurface&&this.captureTimeline&&!this.capturePreparing) {
+        if(this.isCaptureCanvasSurface&&this.captureTimeline&&!this.capturePreparing) {
             const target=this.captureClock.position();
             const pending=Math.max(0,target-this.captureVideoElapsed);
             this.captureFrames++; this.captureMaxRawDelta=Math.max(this.captureMaxRawDelta,delta);
@@ -1420,19 +1662,190 @@ export class GameEngine {
         }
         this.simulate(Math.min(delta,100),true);
     }
+    private updateArcadeTurboFormingCandles(round: Readonly<Round>, formingFraction: number, historicalTimeMs: number, skipCharts = false): void {
+        const f = Math.max(0, Math.min(1, formingFraction));
+        const pair: Record<Side, Candle> = {} as Record<Side, Candle>;
+        for (const side of ['left', 'right'] as const) {
+            const c = round[side];
+            const streamedPrice = this.historicalMoneyFlow.latestPriceInRange(side, c.openTime, historicalTimeMs);
+            const linearClose = c.open + (c.close - c.open) * f;
+            const close = streamedPrice != null
+                ? streamedPrice * (1 - f * f) + linearClose * (f * f)
+                : linearClose;
+            const high = f < 0.05 ? Math.max(c.open, close) : Math.max(c.open, close, c.open + (c.high - c.open) * f);
+            const low = f < 0.05 ? Math.min(c.open, close) : Math.min(c.open, close, c.open + (c.low - c.open) * f);
+            const rawStrength = side === 'left' ? round.leftStrength : round.rightStrength;
+            pair[side] = {
+                ...c,
+                close,
+                high,
+                low,
+                volume: c.volume == null ? null : Math.max(0, c.volume * f),
+                confirmed: false,
+                strength: rawStrength * (0.15 + 0.85 * f),
+                updatedAt: Math.round(c.openTime + f * (PERIOD - 1)),
+            };
+        }
+        this.presentationMarket = { left: pair.left, right: pair.right };
+        const range = sharedRange([pair.left, pair.right]);
+        this.left?.setCandle(pair.left, range);
+        this.right?.setCandle(pair.right, range);
+        if (!skipCharts && !this.capturePreparing) {
+            const prevLeft = this.replayHistory.slice(0, this.replayIndex).slice(-29).map(x => x.left.close);
+            const prevRight = this.replayHistory.slice(0, this.replayIndex).slice(-29).map(x => x.right.close);
+            this.drawCharts({ left: [...prevLeft, pair.left.close], right: [...prevRight, pair.right.close] });
+        }
+    }
+    private flushPendingArcadeTurboRounds(): void {
+        if (!this.isArcadeTurbo || this.terminal) return;
+        let safety = 0;
+        while (!this.terminal && (this.active || this.replayIndex < this.replayHistory.length)) {
+            if (++safety > 500) break;
+            if (!this.active && this.replayIndex < this.replayHistory.length) {
+                const candidate = this.replayHistory[this.replayIndex++];
+                this.clock.enqueue(candidate);
+                const next = this.clock.next();
+                if (next) this.begin(next);
+            }
+            if (this.active) {
+                this.state.advance(250, p => this.enter(p));
+                if (this.active) this.combatElapsed += 250;
+            }
+        }
+        if (this.captureTimeline) {
+            this.replayElapsed = this.captureTimeline.historicalMs;
+        }
+    }
     private simulate(dt:number, renderPresentation:boolean): void {
         if(this.disposed) return;
         if(!this.capturePreparing && !this.captureManualStepping && (this.paused || this.backgrounded)) return;
-        if(this.isCompactVideoSurface&&this.captureTimeline){
+        if (this.isArcadeTurbo && this.captureTimeline) {
+            const elapsedCap = this.capturePreparing ? this.captureTimeline.totalMs : (this.captureSegmentEndMs || this.captureTimeline.totalMs);
+            this.captureVideoElapsed = Math.min(elapsedCap, this.captureVideoElapsed + dt);
+            this.captureMaxDelta = Math.max(this.captureMaxDelta, dt);
+            const visualScale = this.finaleSequence.running
+                ? (this.captureTimeline.finaleVisualScale ?? this.captureTimeline.finaleScale)
+                : this.active
+                ? (this.captureTimeline.combatVisualScale ?? this.captureTimeline.animationScale)
+                : 1;
+            const battleDt = dt * visualScale;
+            this.arcadeTurboVisualElapsed += dt;
+            this.time += battleDt;
+
+            const roundWindowMs = Math.max(1, this.captureTimeline.roundWindowMs);
+            const historicalMs = this.captureTimeline.historicalMs;
+            this.replayElapsed = this.terminal
+                ? historicalMs
+                : Math.min(historicalMs, (this.captureVideoElapsed / roundWindowMs) * historicalMs);
+
+            if (!this.terminal && this.replayHistory.length > 0 && this.captureVideoElapsed < roundWindowMs) {
+                const slotMs = this.captureTimeline.slotMs ?? (roundWindowMs / Math.max(1, this.replayHistory.length));
+                const formingMs = this.captureTimeline.formingMs ?? slotMs * 0.44;
+                const slotIndex = Math.min(this.replayHistory.length - 1, Math.floor(this.captureVideoElapsed / slotMs));
+                const slotElapsed = Math.max(0, this.captureVideoElapsed - slotIndex * slotMs);
+                const candidate = this.replayHistory[slotIndex];
+
+                if (!this.active && this.replayIndex === slotIndex && candidate) {
+                    if (slotElapsed < formingMs) {
+                        const formingFraction = Math.max(0, Math.min(1, slotElapsed / Math.max(1, formingMs)));
+                        this.updateArcadeTurboFormingCandles(
+                            candidate,
+                            formingFraction,
+                            candidate.left.openTime + formingFraction * PERIOD,
+                            !renderPresentation,
+                        );
+                    } else if (this.clock.enqueue(candidate)) {
+                        this.replayIndex++;
+                        const next = this.clock.next();
+                        if (next) this.begin(next);
+                    }
+                }
+            }
+
+            if (this.active) {
+                this.state.advance(battleDt, p => this.enter(p));
+                if (this.active) this.combatElapsed += battleDt;
+            }
+
+            if (!this.terminal && this.captureVideoElapsed >= roundWindowMs) {
+                this.flushPendingArcadeTurboRounds();
+                this.finish();
+            }
+
+            const p = this.state.progress;
+            if (this.finaleSequence.running) {
+                this.finaleSequence.advance(battleDt, phase => this.enterFinale(phase));
+            }
+
+            let leftX = this.left?.root.x ?? 330;
+            let rightX = this.right?.root.x ?? 950;
+            if (this.active) {
+                const frame = combatFrame(this.active.left, this.active.right, this.active.leftStrength, this.active.rightStrength,
+                    this.combatElapsed, this.state.durationMs, this.active.left.openTime, this.active.winner);
+                const center = 640 + frame.centerOffset;
+                leftX = center - frame.separation / 2;
+                rightX = center + frame.separation / 2;
+                this.left?.root.setPosition(leftX, this.shell ? 185 : 260);
+                this.right?.root.setPosition(rightX, this.shell ? 185 : 260);
+                this.left?.setLocomotion('idle');
+                this.right?.setLocomotion('idle');
+                this.left?.setCombatMotion(frame.left);
+                this.right?.setCombatMotion(frame.right);
+                this.applyCombatBeats(frame, 0);
+            } else {
+                const remaining = this.candleRemaining();
+                const tension = remaining == null ? 0 : remaining <= 10_000 ? 1 : remaining <= 60_000 ? 1 - (remaining - 10_000) / 50_000 : 0;
+                const movement = this.updateCharacterBehavior(dt, this.terminal);
+                leftX = movement.left.x;
+                rightX = movement.right.x;
+                this.left?.root.setPosition(leftX, this.shell ? 185 : 260);
+                this.right?.root.setPosition(rightX, this.shell ? 185 : 260);
+                this.left?.setLocomotion(movement.left.locomotion, movement.left.blink);
+                this.right?.setLocomotion(movement.right.locomotion, movement.right.blink);
+                this.left?.setPreparation(tension, this.time);
+                this.right?.setPreparation(tension, this.time + 650);
+                this.applyCombatBeats(null, tension);
+            }
+
+            const laneLeftAnchor = this.buildSideAnchor('left', leftX);
+            const laneRightAnchor = this.buildSideAnchor('right', rightX);
+            if (dt > 0) {
+                this.stepArcadeTurboMoneyFlow(dt, laneLeftAnchor, laneRightAnchor, renderPresentation);
+            } else if (renderPresentation) {
+                this.updateMoneyFlowPanels();
+            }
+
+            this.left?.update(this.time, battleDt, p);
+            this.right?.update(this.time, battleDt, p);
+
+            if (renderPresentation) {
+                this.updateDialogue(battleDt);
+                if (this.tile && this.dropTarget) this.tile.setPosition(this.dropTarget.x, 470 + (this.dropTarget.y - 470) * p * p);
+                this.flash = Math.max(0, this.flash - dt / 500);
+                this.lineFlash?.clear();
+                if (this.tile && this.dropTarget) this.lineFlash?.lineStyle(8, 0xb9ff65, .2).lineBetween(this.tile.x, this.tile.y - 65, this.tile.x, this.tile.y - 18);
+                if (this.flash > 0) { const row = this.territory.history[this.territory.history.length - 1]?.row ?? 5; this.lineFlash?.lineStyle(26, 0xf3ffae, this.flash * .7).lineBetween(320, 550 + row * 32, 958, 550 + row * 32); }
+                for (let i = this.effects.length - 1; i >= 0; i--) {
+                    const e = this.effects[i]; e.age += dt; e.image.x += e.vx * dt / 1000; e.image.y += e.vy * dt / 1000; e.vy += dt * .3;
+                    e.image.setAlpha(Math.max(0, 1 - e.age / 650));
+                    if (e.age >= 650) { e.image.destroy(); this.effects.splice(i, 1); }
+                }
+                this.updateClocks();
+            } else if (this.terminal && this.finale) {
+                this.finaleElapsed += battleDt;
+            }
+            return;
+        }
+        if(this.isVideoCaptureCinematic&&this.captureTimeline){
             const elapsedCap=this.capturePreparing?this.captureTimeline.totalMs:(this.captureSegmentEndMs||this.captureTimeline.totalMs);
             this.captureVideoElapsed=Math.min(elapsedCap,this.captureVideoElapsed+dt);
             this.captureMaxDelta=Math.max(this.captureMaxDelta,dt);
         }
-        const captureScale=this.isCompactVideoSurface&&this.captureTimeline?(this.terminal||this.finaleSequence.running?this.captureTimeline.finaleScale:this.captureTimeline.animationScale):null;
+        const captureScale=this.isVideoCaptureCinematic&&this.captureTimeline?(this.terminal||this.finaleSequence.running?this.captureTimeline.finaleScale:this.captureTimeline.animationScale):null;
         const battleDt=dt*(captureScale??(this.mode==='replay'?this.speed:1));
         this.time+=battleDt;
         if(this.mode==='replay' && this.started && !this.terminal) {
-            const historicalDt=this.isCompactVideoSurface&&this.captureTimeline
+            const historicalDt=this.isVideoCaptureCinematic&&this.captureTimeline
                 ? dt*this.captureTimeline.historicalMs/this.captureTimeline.roundWindowMs : battleDt;
             this.replayElapsed=Math.min(this.matchLimit(),this.replayElapsed+historicalDt);
         }
@@ -1447,12 +1860,12 @@ export class GameEngine {
             if(this.mode==='replay' && this.clock.count===0 && this.replayIndex<this.replayHistory.length) {
                 const candidate=this.replayHistory[this.replayIndex];
                 const start=this.feed?.matchStartTime ?? this.replayHistory[0].left.openTime;
-                const origin=this.isCompactVideoSurface?Math.min(start,this.replayHistory[0].left.openTime):start;
+                const origin=this.isVideoCaptureCinematic?Math.min(start,this.replayHistory[0].left.openTime):start;
                 // Finished capture already owns confirmed rounds. Schedule each
                 // confrontation at its historical window start so all rounds
                 // fit inside the 100 s battle window and leave the full 20 s
                 // closing-cinematic window. Normal replay still waits for close.
-                const availableAt=candidate.left.closeTime-(this.isCompactVideoSurface?PERIOD:0);
+                const availableAt=candidate.left.closeTime-(this.isVideoCaptureCinematic?PERIOD:0);
                 if(this.catchUpReplay || availableAt<=origin+this.replayElapsed) {
                     if(this.catchUpReplay) this.replayElapsed=Math.max(this.replayElapsed,candidate.left.closeTime-origin);
                     this.clock.enqueue(candidate); this.replayIndex++;
@@ -1559,12 +1972,17 @@ export class GameEngine {
         this.maybeFreezeForCapture();
     }
     private buildSideAnchor(side: Side, x: number): MoneyFlowAnchors {
+        const clampedX = side === 'left'
+            ? Math.max(220, Math.min(350, x))
+            : Math.max(930, Math.min(1060, x));
         const renderer = side === 'left' ? this.left : this.right;
-        if (renderer) return renderer.moneyFlowAnchors;
+        if (renderer && (!this.isArcadeTurbo || Math.abs(renderer.root.x - clampedX) <= 1)) {
+            return renderer.moneyFlowAnchors;
+        }
         const ground = this.shell ? 374 : 449;
         return buildMoneyFlowAnchors({
             side,
-            centreX: x,
+            centreX: clampedX,
             groundY: ground,
             fighterScale: this.shell ? 1.55 : .8,
             laneLeft: side === 'left' ? 80 : 720,
@@ -1579,12 +1997,12 @@ export class GameEngine {
     ): void {
         if (!this.moneyFlow || !this.feed || !this.moneyFlowCoverage?.available) return;
         const roundWindowMs = this.captureTimeline?.roundWindowMs ?? 100_000;
+        const bounds = this.arcadeTurboWindowBounds();
         const rounds = this.replayHistory.length > 0 ? this.replayHistory : this.replaySourceRounds();
-        const origin = rounds.length > 0
-            ? Math.min(this.feed.matchStartTime ?? rounds[0].left.openTime, rounds[0].left.openTime)
-            : (this.feed.matchStartTime ?? 0);
+        const origin = bounds?.startMs
+            ?? (rounds.length > 0 ? rounds[0].left.openTime : (this.feed.matchStartTime ?? 0));
         const historicalTimeMs = origin + this.replayElapsed;
-        const firstOpen = rounds.length > 0 ? rounds[0].left.openTime : Math.floor(origin / PERIOD) * PERIOD;
+        const firstOpen = rounds.length > 0 ? rounds[0].left.openTime : origin;
         const roundIdx = Math.max(0, Math.min(Math.max(0, rounds.length - 1), Math.floor(Math.max(0, historicalTimeMs - firstOpen) / PERIOD)));
         const activeRound = rounds[roundIdx];
         const roundOpen = activeRound ? activeRound.left.openTime : firstOpen + roundIdx * PERIOD;
@@ -1625,10 +2043,30 @@ export class GameEngine {
         );
         if (renderVisuals) this.updateMoneyFlowPanels();
     }
+    private recordCollectorThirdEvent(videoTimeSeconds: number, ev: MoneyFlowVisualLifecycleEvent): void {
+        const roundWindowSeconds = Math.max(1, (this.captureTimeline?.roundWindowMs ?? 100_000) / 1000);
+        const ratio = Math.max(0, Math.min(1, videoTimeSeconds / roundWindowSeconds));
+        const bucketKey: 'early' | 'middle' | 'late' = ratio < 1 / 3 ? 'early' : ratio < 2 / 3 ? 'middle' : 'late';
+        const bucket = this.collectorsByThird[bucketKey];
+        if (ev.kind === 'bag_spawned') {
+            if (ev.positive) bucket.positiveBags++;
+            else bucket.negativeBags++;
+            return;
+        }
+        const c = ev.collector;
+        if (c.polarity === 'positive') {
+            if (c.kind === 'started') bucket.angelsStarted++;
+            else if (c.kind === 'completed') bucket.angelsCompleted++;
+        } else {
+            if (c.kind === 'started') bucket.demonsStarted++;
+            else if (c.kind === 'completed') bucket.demonsCompleted++;
+        }
+    }
     private onArcadeTurboVisualEvent(ev: MoneyFlowVisualLifecycleEvent): void {
         if (!this.isArcadeTurbo || !this.captureTimeline) return;
         const videoTimeSeconds = this.captureVideoElapsed / 1000;
         if (videoTimeSeconds < 0 || videoTimeSeconds >= this.captureTimeline.totalMs / 1000) return;
+        this.recordCollectorThirdEvent(videoTimeSeconds, ev);
         const pan = ev.kind === 'bag_spawned'
             ? (ev.side === 'left' ? -0.42 : 0.42)
             : (ev.collector.side === 'left' ? -0.42 : 0.42);
@@ -1767,7 +2205,7 @@ export class GameEngine {
         }
     }
     private updateMoneyFlow(delta: number): void {
-        if (!this.moneyFlow || !this.feed || this.isCompactVideoSurface) return;
+        if (!this.moneyFlow || !this.feed || this.isCaptureCanvasSurface) return;
         if (this.isRoundFreezeActive()) {
             // Keep the frozen round's counters and particles visible. The
             // controller will consume current-window batches during resume,
@@ -1843,6 +2281,18 @@ export class GameEngine {
         return { id: `${this.feed!.matchId}:5m:${open}`, startMs: open, endMs: close };
     }
     private candleRemaining(): number | null {
+        if (this.isArcadeTurbo && this.captureTimeline) {
+            if (this.terminal) return null;
+            if (this.active) return 0;
+            const totalRounds = Math.max(1, this.replayHistory.length);
+            const slotMs = this.captureTimeline.slotMs ?? (this.captureTimeline.roundWindowMs / totalRounds);
+            const formingMs = this.captureTimeline.formingMs ?? slotMs * 0.44;
+            const slotIndex = Math.min(totalRounds - 1, Math.floor(this.captureVideoElapsed / slotMs));
+            const slotElapsed = Math.max(0, this.captureVideoElapsed - slotIndex * slotMs);
+            if (slotElapsed >= formingMs) return 0;
+            const formingFraction = Math.max(0, Math.min(1, slotElapsed / Math.max(1, formingMs)));
+            return Math.max(0, (1 - formingFraction) * PERIOD);
+        }
         if(this.mode==='demo') return Math.max(0,PERIOD-this.demoElapsed/(this.state.durationMs+500)*PERIOD);
         const start=this.feed?.matchStartTime;
         if(start==null || this.terminal) return null;
@@ -2055,15 +2505,16 @@ export class GameEngine {
     }
     private updateClocks(): void {
         const start=this.feed?.matchStartTime;
+        const durationLimit = this.isArcadeTurbo ? this.officialHistoricalDurationMs() : this.matchLimit();
         const elapsed=this.mode==='demo'?Math.min(MATCH_DURATION,this.demoIndex*PERIOD+this.demoElapsed/(this.state.durationMs+500)*PERIOD)
-            : start==null?0:this.mode==='replay'?this.replayElapsed:this.feed?.finished?this.matchLimit():Math.max(0,this.liveNow()-start);
-        const capped=Math.min(MATCH_DURATION,elapsed);
-        this.hud.get('matchTime')?.setText(this.text('matchTime','MATCH TIME')+'  '+clockParts(capped)+' / 90:00');
+            : start==null?0:this.mode==='replay'?this.replayElapsed:this.feed?.finished?durationLimit:Math.max(0,this.liveNow()-start);
+        const capped=Math.min(durationLimit,elapsed);
+        this.hud.get('matchTime')?.setText(this.text('matchTime','MATCH TIME')+'  '+clockParts(capped)+' / '+clockParts(durationLimit));
         const remaining=this.isRoundFreezeActive()?0:this.candleRemaining();
         const closeFrame = this.isRoundFreezeActive() || (this.mode === 'live' && performance.now() <= this.closeDisplayUntil);
         this.hud.get('nextBattle')?.setText(this.terminal?'':this.text('nextBattle','5-MINUTE CANDLES')+'  '+(closeFrame?'00:00':remaining==null?'--:--':clockParts(Math.ceil(remaining/1000)*1000)));
-        const configuredRounds=this.isArcadeTurbo && this.feed?.finished && this.replaySourceRounds().length > 0
-            ? this.replaySourceRounds().length
+        const configuredRounds=this.isArcadeTurbo && this.feed?.finished && (this.replayHistory.length > 0 || this.replaySourceRounds().length > 0)
+            ? (this.replayHistory.length > 0 ? this.replayHistory.length : this.replaySourceRounds().length)
             : (this.feed?.expectedRounds??MATCH_ROUNDS);
         const expectedRounds=this.terminal && this.feed?.status==='finished' ? this.completedRounds : configuredRounds;
         const round=this.terminal?this.completedRounds:Math.min(configuredRounds,this.completedRounds+1);
@@ -2072,9 +2523,10 @@ export class GameEngine {
     }
     private finish(): void {
         if(this.terminal || !this.feed?.finished) return;
-        this.terminal=true; this.started=false; this.audio.pause();
+        this.terminal=true; this.started=false; this.presentationMarket=undefined; this.audio.pause();
         const incomplete=this.feed.status==='incomplete' || this.feed.status!=='finished';
-        const left=this.feed.scoreLeft??this.territory.score.left,right=this.feed.scoreRight??this.territory.score.right;
+        const left=this.officialMatch?.scoreLeft??this.officialMatch?.scoreA??this.feed.scoreLeft??this.territory.score.left;
+        const right=this.officialMatch?.scoreRight??this.officialMatch?.scoreB??this.feed.scoreRight??this.territory.score.right;
         const winner=left===right?this.text('draw','DRAW'):displaySymbol(left>right?this.feed.leftSymbol:this.feed.rightSymbol);
         const decisive=!incomplete && left!==right;
         const winningSide: Side = left > right ? 'left' : 'right';
@@ -2096,7 +2548,7 @@ export class GameEngine {
         const championBanner = left === right
             ? `${this.text('matchFinished', 'MATCH FINISHED')} — ${this.text('draw', 'DRAW')} · ${left} × ${right}`
             : `${this.text('matchFinished', 'MATCH FINISHED')} — ${this.text('champion', 'CHAMPION')}: ${winner} · ${left} × ${right}`;
-        this.hud.get('status')?.setText(this.isCompactVideoSurface
+        this.hud.get('status')?.setText(this.isCaptureCanvasSurface
             ? (incomplete ? this.text('incomplete', 'INCOMPLETE RESULT') : championBanner)
             : (this.text('matchFinished','MATCH FINISHED')+(incomplete?'':' — '+winner+(left===right?'':' '+this.text('wins','WINS')))));
         this.hud.get('result')?.setText(incomplete?this.text('incomplete','INCOMPLETE RESULT'):`${this.text('finalScore','FINAL SCORE')}: ${left} × ${right}`);
@@ -2159,6 +2611,9 @@ export class GameEngine {
                 this.arcadeTurboAudio.record({ id: 'finale:VICTORY_CELEBRATION', type: 'combat_victory', layer: 'combat', videoTimeSeconds, volume: 0.96, priority: 10, pan: winPan, visualEventId: 'finale-victory' });
             }
         }
+        if (!this.capturePreparing && this.isArcadeTurbo && (phase === 'VICTORY_CELEBRATION' || phase === 'SOCIAL_FINAL_POSE')) {
+            this.updateDashboard(true);
+        }
         if (this.capturePreparing) return;
         const loserSide: Side | null = this.finaleRoles.left === 'loser' ? 'left' : this.finaleRoles.right === 'loser' ? 'right' : null;
         const winnerSide: Side | null = this.finaleRoles.left === 'winner' ? 'left' : this.finaleRoles.right === 'winner' ? 'right' : null;
@@ -2193,6 +2648,7 @@ export class GameEngine {
     }
     private begin(r:Readonly<Round>, forceResolved = false): void {
         if(!this.capturePreparing) { this.clearDialogue(); delete this.host.dataset.candleResolution; }
+        this.presentationMarket = undefined;
         this.roundEvent='none';
         this.combatSequencer.left.reset(); this.combatSequencer.right.reset();
         this.active=r; this.combatElapsed=0; this.focusRound=this.completedRounds;
@@ -2202,10 +2658,12 @@ export class GameEngine {
             animationStartedAtUtc: Date.now(),
             startedAtOfficialClose: resolvedAtClose,
         });
+        if(!this.capturePreparing || this.isArcadeTurbo) {
+            const range=sharedRange([r.left,r.right]);
+            this.left?.setCandle(r.left,range,true); this.right?.setCandle(r.right,range,true);
+        }
         if(!this.capturePreparing) {
-        const range=sharedRange([r.left,r.right]);
         this.hud.get('status')?.setText(`${this.text('round','ROUND')} ${this.completedRounds+1} — ${this.text('fight','FIGHT!')}`);
-        this.left?.setCandle(r.left,range,true); this.right?.setCandle(r.right,range,true);
         if (this.mode === 'replay') {
             for (const side of ['left','right'] as const) {
                 const c=r[side],pct=(c.close/c.open-1)*100;
@@ -2370,8 +2828,10 @@ export class GameEngine {
                 this.arcadeTurboAudio.record({ id: `${r.id}:BLOCK_LOCKING`, type: 'combat_block_lock', layer: 'combat', videoTimeSeconds, volume: 0.56, priority: 5, pan: winPan, visualEventId: r.id });
             }
         }
-        if(!this.capturePreparing) {
+        if(!this.capturePreparing || this.isArcadeTurbo) {
             this.left?.setPose(phase,r.winner==='left',r.winner==='draw'); this.right?.setPose(phase,r.winner==='right',r.winner==='draw');
+        }
+        if(!this.capturePreparing) {
             if(phase==='SPAWNING') this.audio.play('candle_spawn');
             if(phase==='APPROACHING') this.audio.play('dash');
         }
@@ -2415,6 +2875,9 @@ export class GameEngine {
             }
         }
         if(phase==='BLOCK_LOCKING') {
+            if (this.isArcadeTurbo && !this.renderedRounds.some(x => x.id === r.id)) {
+                this.renderedRounds.push({ id: r.id, openTime: r.left.openTime, closeTime: r.left.closeTime, winner: r.winner });
+            }
             const oldLines=this.territory.lines; const tile=this.territory.apply(r);
             this.noteRoundEvent(r);
             if(!this.capturePreparing) {
@@ -2428,11 +2891,14 @@ export class GameEngine {
         if(phase==='FORMING_CANDLE') {
             this.active=undefined; this.combatElapsed=0;
             this.completedRounds++;
-            if(!this.capturePreparing) {
-                this.hud.get('status')?.setText(this.text('forming'));
+            if(!this.capturePreparing || this.isArcadeTurbo) {
                 this.left?.setCombatMotion({ attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 });
                 this.right?.setCombatMotion({ attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 });
-                this.left?.setPose(phase,true); this.right?.setPose(phase,true); this.updateMarket();
+                this.left?.setPose(phase,true); this.right?.setPose(phase,true);
+            }
+            if(!this.capturePreparing) {
+                this.hud.get('status')?.setText(this.text('forming'));
+                this.updateMarket();
             }
             this.traceRound('round_transition', r, { roundTransitionAtUtc: Date.now() });
             if(!this.capturePreparing) this.updateDashboard(true);
@@ -2694,33 +3160,39 @@ export class GameEngine {
     }
     private updateDashboard(force = false): void {
         if(!this.dashboard || !this.scene) return;
-        const timeline=this.mode==='live'?this.liveNow():this.mode==='replay'?this.replayElapsed:this.demoElapsed;
-        const second=Math.floor(timeline/1000);
-        if(!force && second===this.lastDashboardSecond) return;
-        this.lastDashboardSecond=second;
+        const timeline = this.isArcadeTurbo && this.captureTimeline
+            ? this.captureVideoElapsed
+            : (this.mode==='live'?this.liveNow():this.mode==='replay'?this.replayElapsed:this.demoElapsed);
+        const tickBucket = this.isArcadeTurbo && this.captureTimeline
+            ? Math.floor(timeline / 50)
+            : Math.floor(timeline / 1000);
+        if(!force && tickBucket===this.lastDashboardSecond) return;
+        this.lastDashboardSecond=tickBucket;
         const node=(key:string):HTMLElement|null=>this.dashboardNode(key);
         const put=(key:string,value:string):void=>{const el=node(key);if(el && el.textContent!==value)el.textContent=value;};
         const start=this.feed?.matchStartTime;
+        const durationLimit = this.isArcadeTurbo ? this.officialHistoricalDurationMs() : this.matchLimit();
         const elapsed=this.mode==='demo'?Math.min(MATCH_DURATION,this.demoIndex*PERIOD+this.demoElapsed/(this.state.durationMs+500)*PERIOD)
-            :start==null?0:this.mode==='replay'?this.replayElapsed:this.feed?.finished?this.matchLimit():Math.max(0,this.liveNow()-start);
-        const matchTime=`${clockParts(Math.min(this.matchLimit(),elapsed))} / ${clockParts(this.matchLimit())}`;
-        if (!this.isCompactVideoSurface) {
+            :start==null?0:this.mode==='replay'?this.replayElapsed:this.feed?.finished?durationLimit:Math.max(0,this.liveNow()-start);
+        const matchTime=`${clockParts(Math.min(durationLimit,elapsed))} / ${clockParts(durationLimit)}`;
+        if (!this.isVideoCaptureCinematic) {
             const remaining=this.candleRemaining();
-            const closeFrame = this.mode === 'live' && performance.now() <= this.closeDisplayUntil;
+            const closeFrame = this.isRoundFreezeActive() || (this.mode === 'live' && performance.now() <= this.closeDisplayUntil) || (this.isArcadeTurbo && Boolean(this.active));
             const countdown=this.terminal?'--:--':closeFrame?'00:00':remaining==null?'--:--':clockParts(Math.ceil(remaining/1000)*1000);
             put('countdown',countdown);
             put('countdownCaption',this.terminal?this.text('finished'):this.text('candleClose'));
             put('countdownNote',this.terminal?this.text('matchFinished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.active?this.text('fight'):this.text('forming'));
             const progress=node('progress');
-            const fraction=this.isRoundFreezeActive()?1:remaining==null?0:Math.max(0,Math.min(1,1-remaining/PERIOD));
+            const fraction=this.isRoundFreezeActive()||(this.isArcadeTurbo&&Boolean(this.active))?1:remaining==null?0:Math.max(0,Math.min(1,1-remaining/PERIOD));
             if(progress){progress.setAttribute('aria-valuenow',String(Math.round(fraction*100)));const fill=progress.querySelector<HTMLElement>('i');if(fill)fill.style.width=`${(fraction*100).toFixed(2)}%`;}
             const countdownCard=this.dashboard.querySelector<HTMLElement>('.candle-battles__countdown');
             countdownCard?.classList.toggle('is-soon',remaining!=null && remaining>0 && remaining<=30_000);
             countdownCard?.classList.toggle('is-imminent',remaining!=null && remaining>0 && remaining<=10_000);
         }
         put('matchTime',matchTime);put('infoMatchTime',matchTime);
-        const configuredTotal=this.isArcadeTurbo && this.feed?.finished && this.replaySourceRounds().length > 0
-            ? this.replaySourceRounds().length
+        const sourceRoundsCount = this.replayHistory.length > 0 ? this.replayHistory.length : this.replaySourceRounds().length;
+        const configuredTotal=this.isArcadeTurbo && this.feed?.finished && sourceRoundsCount > 0
+            ? sourceRoundsCount
             : (this.feed?.expectedRounds??MATCH_ROUNDS);
         const expected=this.terminal && this.feed?.status==='finished'?this.completedRounds:configuredTotal;
         const current=this.terminal?this.completedRounds:Math.min(expected,this.completedRounds+1);
@@ -2735,11 +3207,11 @@ export class GameEngine {
             ? (this.terminal ? this.text('matchFinished', 'MATCH FINISHED') : 'CANDLE BATTLE')
             : (this.mode==='replay'?'REPLAY':this.mode==='demo'?'DEMO':'● LIVE');
         put('mode', modeLabel);
-        modeEl?.classList.toggle('is-finished', this.isCompactVideoSurface && this.terminal);
-        put('infoStatus',this.terminal?this.text('finished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.isCompactVideoSurface?(this.active?this.text('fight'):this.text('forming')):this.mode==='replay'?'REPLAY':this.feed?.status==='live'?this.text('forming'):this.text('waiting'));
+        modeEl?.classList.toggle('is-finished', this.isCaptureCanvasSurface && this.terminal);
+        put('infoStatus',this.terminal?this.text('finished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.isCaptureCanvasSurface?(this.active?this.text('fight'):this.text('forming')):this.mode==='replay'?'REPLAY':this.feed?.status==='live'?this.text('forming'):this.text('waiting'));
         put('candleState',this.terminal?this.text('finished'):this.isRoundFreezeActive()?this.finaleStatus==='pending'?this.text('awaitingClose'):this.text('fight'):this.active?this.text('fight'):this.feed?.status==='waiting-confirmation'?this.text('awaitingClose'):this.text('forming'));
         put('battleStatus',this.hud.get('status')?.text??'');
-        node('battleStatus')?.classList.toggle('is-finished', this.isCompactVideoSurface && this.terminal);
+        node('battleStatus')?.classList.toggle('is-finished', this.isCaptureCanvasSurface && this.terminal);
         const recent=this.mode==='replay'?this.replayHistory.slice(0,this.completedRounds):this.history.slice(0,this.completedRounds);
         const candleFor=(side:Side):Candle|undefined=>this.finaleRound?.[side]??this.presentationMarket?.[side]??this.active?.[side]??(this.mode==='replay'?recent[recent.length-1]?.[side]:this.market.get(side));
         for(const side of ['left','right'] as const){
@@ -2753,7 +3225,7 @@ export class GameEngine {
             const strength=this.active?(side==='left'?this.active.leftStrength:this.active.rightStrength):c?.strength;
             put(side+'ArenaStrength',strength==null?'—':strength.toFixed(1));
             const forceFill=node(side+'ForceFill');if(forceFill)forceFill.style.width=`${Math.max(0,Math.min(100,strength??0)).toFixed(1)}%`;
-            if (!this.isCompactVideoSurface) {
+            if (!this.isVideoCaptureCinematic) {
                 put(side+'Asset',shown);
                 put(side+'Price',c?`$ ${c.close.toLocaleString(this.options.culture,{maximumSignificantDigits:8})}`:'—');
                 put(side+'Change',change);put(side+'Delta',change);
@@ -2771,17 +3243,20 @@ export class GameEngine {
                 }
             }
         }
-        if (!this.isCompactVideoSurface) {
+        if (!this.isVideoCaptureCinematic) {
             const list=node('history');
             if(list){
                 list.replaceChildren();
-                const entries=this.showAllHistory?recent:recent.slice(-5);
+                const allOrdered = this.mode === 'replay' ? this.replayHistory : this.history;
+                const historyOrigin = this.isArcadeTurbo ? (this.arcadeTurboWindowBounds()?.startMs ?? start) : start;
+                const visibleLimit = this.isArcadeTurbo ? 3 : 5;
+                const entries=this.showAllHistory?recent:recent.slice(-visibleLimit);
                 for(const r of [...entries].reverse()){
                     const row=document.createElement('div');
-                    const number=this.history.findIndex(x=>x.id===r.id)+1;
+                    const number=allOrdered.findIndex(x=>x.id===r.id)+1;
                     const round=document.createElement('span');round.textContent=`${this.text('round')} ${number}`;
                     const winner=document.createElement('strong');winner.textContent=r.winner==='draw'?this.text('draw'):`${displaySymbol(r[r.winner].symbol)} +1`;
-                    const time=document.createElement('time');time.textContent=start==null?new Date(r.left.closeTime).toLocaleTimeString(this.options.culture,{hour:'2-digit',minute:'2-digit'}):clockParts(r.left.closeTime-start);
+                    const time=document.createElement('time');time.textContent=historyOrigin==null?new Date(r.left.closeTime).toLocaleTimeString(this.options.culture,{hour:'2-digit',minute:'2-digit'}):clockParts(r.left.closeTime-historyOrigin);
                     row.append(round);
                     if(r.winner!=='draw'){
                         const symbol=r[r.winner].symbol;
@@ -2820,12 +3295,18 @@ export class GameEngine {
         domainBar?.classList.toggle('is-empty', decided === 0);
         const final=node('finalPanel');
         if(final){
-            final.hidden=this.isCompactVideoSurface || !this.terminal;
-            if(!this.isCompactVideoSurface && this.terminal){
+            const arcadeFinaleReady = this.finaleSequence.settled
+                || this.finaleSequence.phase === 'VICTORY_CELEBRATION'
+                || this.finaleSequence.phase === 'SOCIAL_FINAL_POSE';
+            const showFinal = !this.isVideoCaptureCinematic && this.terminal && (!this.isArcadeTurbo || arcadeFinaleReady);
+            final.hidden=!showFinal;
+            if(showFinal){
                 const incomplete=this.feed?.status!=='finished';
-                const champion=score.left===score.right?this.text('draw'):displaySymbol(score.left>score.right?this.feed?.leftSymbol??'':this.feed?.rightSymbol??'');
+                const finalLeft=this.officialMatch?.scoreLeft??this.officialMatch?.scoreA??this.feed?.scoreLeft??score.left;
+                const finalRight=this.officialMatch?.scoreRight??this.officialMatch?.scoreB??this.feed?.scoreRight??score.right;
+                const champion=finalLeft===finalRight?this.text('draw'):displaySymbol(finalLeft>finalRight?this.feed?.leftSymbol??'':this.feed?.rightSymbol??'');
                 put('champion',incomplete?this.text('incomplete'):`${this.text('champion')}: ${champion}`);
-                put('finalScore',`${score.left} : ${score.right}`);
+                put('finalScore',`${finalLeft} : ${finalRight}`);
                 put('finalDetails',`${this.text('round')} ${this.completedRounds} / ${expected} · ${this.text('territory')} ${leftPercent.toFixed(1)}% / ${rightPercent.toFixed(1)}%`);
             }
         }

@@ -1,6 +1,6 @@
-import { TEAM, OUTLINE, candleDirection, fighterAnimationForPhase, project, interpolate, resolveRoundResultPose, ROUND_RESULT_RETURN_MS } from './model.js?v=20261129a';
-import { frameAt, transformAt } from './combat-animations.js?v=20261129a';
-import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261129a';
+import { TEAM, OUTLINE, candleDirection, fighterAnimationForPhase, project, interpolate, resolveRoundResultPose, ROUND_RESULT_RETURN_MS } from './model.js?v=20261129b';
+import { frameAt, transformAt } from './combat-animations.js?v=20261129b';
+import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261129b';
 const CANDLE_LIFT = 60;
 const ACTION_FRAME_COUNTS = {
     // Hold the damage pose while its alpha fades; cycling the source montage
@@ -142,7 +142,7 @@ export function registerFighterAnimations(scene) {
         }
 }
 export class CandleRenderer {
-    constructor(scene, side, x, y) {
+    constructor(scene, side, x, y, options) {
         this.scene = scene;
         this.side = side;
         this.elapsed = 0;
@@ -167,6 +167,8 @@ export class CandleRenderer {
         this.impactFx = [];
         /** Latest simulation-clock reading; drives the round-result reaction window. */
         this.clockNow = 0;
+        this.animStateAge = 0;
+        this.deterministicFrames = options?.deterministicFrames === true;
         registerFighterAnimations(scene);
         registerFinisherAnimations(scene, side);
         this.aura = scene.add.graphics();
@@ -291,14 +293,23 @@ export class CandleRenderer {
         this.preparation = 0;
         const preferred = pose.finisher;
         const useFinisher = !!preferred && finishersAvailable(this.scene, this.side)
-            && sceneHasAnimation(this.scene, finisherAnimationKey(this.side, preferred));
+            && (this.deterministicFrames || sceneHasAnimation(this.scene, finisherAnimationKey(this.side, preferred)));
         if (useFinisher && preferred) {
+            const finisherChanged = this.finisher !== preferred;
             this.animation = 'idle';
             this.finisher = preferred;
             this.heldFrame = finisherFrameName(this.side, preferred, FINISHER_CAPTURE_FRAMES[preferred]);
-            this.sprite.anims.play(finisherAnimationKey(this.side, preferred), !pose.loop);
-            if (this.frozen)
-                this.sprite.anims.pause();
+            if (finisherChanged)
+                this.animStateAge = 0;
+            if (this.deterministicFrames) {
+                this.sprite.anims.stop();
+                this.syncFighterDeterministicFrame(0);
+            }
+            else {
+                this.sprite.anims.play(finisherAnimationKey(this.side, preferred), !pose.loop);
+                if (this.frozen)
+                    this.sprite.anims.pause();
+            }
             return;
         }
         this.finisher = undefined;
@@ -618,7 +629,7 @@ export class CandleRenderer {
         if (!this.target || !this.from) {
             // The closing pose keeps celebrating/defending even when a seek has
             // cleared the candle geometry; only the OHLC layer needs a snapshot.
-            this.applyClosingMotion(time);
+            this.applyClosingMotion(time, delta);
             return;
         }
         this.elapsed += Math.max(0, delta);
@@ -677,6 +688,9 @@ export class CandleRenderer {
             const plan = this.combatPlan;
             const index = this.frozen ? (plan.captureFrame ?? plan.frameWindow[0]) : frameAt(plan, time);
             this.sprite.setTexture('modular', fighterFrame(this.side, 'neutral', plan.animation, index));
+        }
+        else {
+            this.syncFighterDeterministicFrame(delta);
         }
         const breakFrame = Math.min(7, Math.floor(progress * 8));
         const recovery = this.phase === 'SPAWNING' ? (Math.min(2, Math.floor(progress * 3)) + 1) / 3 : 1;
@@ -744,7 +758,7 @@ export class CandleRenderer {
         }
     }
     /** Closing pose motion that does not depend on candle geometry. */
-    applyClosingMotion(time) {
+    applyClosingMotion(time, delta = 0) {
         if (this.finalState === 'none') {
             this.positionOverlays(time);
             return;
@@ -761,6 +775,7 @@ export class CandleRenderer {
             : this.defeat > 0 && this.celebration === 0 ? facing * .27 * this.defeat
                 : this.frozen ? 0 : Math.sin(time / 1150) * .012;
         this.sprite.setPosition(spriteX, footY).setScale(scale).setFlipX(this.side === 'right').setRotation(rotation);
+        this.syncFighterDeterministicFrame(delta);
         this.positionOverlays(time);
     }
     /** Keeps decals glued to the fighter's cell space, including flip and tilt. */
@@ -790,6 +805,13 @@ export class CandleRenderer {
         // The combat beat drives its own frames from the simulation clock.
         if (this.ownsSpriteFrame)
             return;
+        if (this.deterministicFrames) {
+            if (restart)
+                this.animStateAge = 0;
+            this.sprite.anims.stop();
+            this.syncFighterDeterministicFrame(0);
+            return;
+        }
         // The colour variants overlap in the supplied triptych. Keep each
         // team's neutral character while the OHLC outline conveys direction.
         const key = animationKey(this.side, 'neutral', this.animation);
@@ -798,6 +820,40 @@ export class CandleRenderer {
         this.sprite.anims.play(key, restart);
         if (this.frozen)
             this.sprite.anims.pause();
+    }
+    syncFighterDeterministicFrame(deltaMs) {
+        if (!this.deterministicFrames || this.ownsSpriteFrame)
+            return;
+        if (!this.frozen && deltaMs > 0)
+            this.animStateAge += deltaMs;
+        if (this.finisher) {
+            const count = FINISHER_FRAME_COUNTS[this.finisher];
+            const rate = FINISHER_FRAME_RATES[this.finisher];
+            const loops = this.finisher === 'defeated-idle' || this.finisher === 'victory-loop' || this.finisher === 'dizzy' || this.finisher === 'charge';
+            const frame = this.frozen
+                ? FINISHER_CAPTURE_FRAMES[this.finisher]
+                : loops
+                    ? (Math.floor((this.animStateAge / 1000) * rate) % count) + 1
+                    : Math.min(count, Math.floor((this.animStateAge / 1000) * rate) + 1);
+            const name = finisherFrameName(this.side, this.finisher, frame);
+            if (hasFrame(this.scene, FINISHER_ATLAS, name)) {
+                this.sprite.setTexture(FINISHER_ATLAS, name);
+                return;
+            }
+        }
+        if (this.heldFrame) {
+            this.sprite.setTexture('modular', this.heldFrame);
+            return;
+        }
+        const count = this.animation === 'idle' ? 1 : ACTION_FRAME_COUNTS[this.animation];
+        const rate = this.animation === 'run' ? 8 : this.animation === 'punch' ? 12 : this.animation === 'break' ? 14 : 8;
+        const loops = this.animation === 'idle' || this.animation === 'run';
+        const frame = count <= 1 || this.frozen
+            ? count
+            : loops
+                ? (Math.floor((this.animStateAge / 1000) * rate) % count) + 1
+                : Math.min(count, Math.floor((this.animStateAge / 1000) * rate) + 1);
+        this.sprite.setTexture('modular', fighterFrame(this.side, 'neutral', this.animation, frame));
     }
     destroy() { this.root.destroy(true); }
 }

@@ -82,6 +82,7 @@ const browserlessBody = String.raw`async ({ page, context }) => {
   if (initial.matchId !== context.matchId) throw fail('Match id mismatch', 'MATCH_UNAVAILABLE');
   if (!initial.isFinished) throw fail('Match is not finished', 'MATCH_NOT_FINISHED');
   if (!Number.isSafeInteger(initial.historyPoints) || initial.historyPoints < 1) throw fail('History unavailable', 'HISTORY_UNAVAILABLE');
+  if (initial.officialMatchValid === false) throw fail('Official match round count or score mismatch', 'OFFICIAL_MATCH_MISMATCH');
   if (!initial.moneyFlowAvailable) throw fail('Money Flow unavailable: ' + (initial.moneyFlowUnavailableReason || 'unknown'), 'MONEY_FLOW_UNAVAILABLE');
   if (initial.moneyFlowCoverage?.isSyntheticFixture === true && !context.allowSyntheticFixture) {
     throw fail('Synthetic fixture rejected for production capture', 'SYNTHETIC_REJECTED');
@@ -238,6 +239,9 @@ export async function runArcadeTurboSegmentInPage({
     }));
 
     if (!initial.state?.isFinished) throw new Error('arcade_turbo_match_not_finished_in_page');
+    if (initial.state?.officialMatchValid === false) {
+        throw new Error('arcade_turbo_official_match_mismatch');
+    }
     if (!initial.state?.moneyFlowAvailable) {
         throw new Error(`arcade_turbo_money_flow_unavailable:${initial.state?.moneyFlowUnavailableReason ?? 'unknown'}`);
     }
@@ -269,10 +273,14 @@ export async function runArcadeTurboSegmentInPage({
         });
         frames.push(Buffer.isBuffer(shot) ? shot : Buffer.from(shot));
     }
+    if (segment.captureTimestamps[segment.captureTimestamps.length - 1] < segment.videoEndSeconds - 0.001) {
+        lastState = await page.evaluate((sec) => window.__candleBattleCapture.stepTo(sec), segment.videoEndSeconds);
+    }
 
     const summary = await page.evaluate(({ startSec, endSec }) => {
         const cap = window.__candleBattleCapture;
         return {
+            final: cap.getState(),
             perfMetrics: cap.getPerfMetrics(),
             moneyFlowMetrics: cap.getMoneyFlowMetrics(),
             audioTimeline: cap.getAudioTimeline(startSec, endSec),

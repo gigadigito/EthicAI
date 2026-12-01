@@ -2,13 +2,13 @@ export const DEFAULT_ARCADE_TURBO_DENSITY = {
     maxSimultaneousAngelsPerSide: 1,
     maxSimultaneousDemonsPerSide: 1,
     maxSimultaneousCollectorsPerSide: 2,
-    maxWaitingBagsPerSide: 4,
+    maxWaitingBagsPerSide: 3,
     maxTerminalFx: 6,
-    positiveBagCooldownMs: 1050,
+    positiveBagCooldownMs: 1100,
     negativeBagCooldownMs: 1150,
     collectorSpawnCooldownMs: 650,
-    collectorStartWaitMs: 320,
-    stopNewSpawnsBeforeFinaleMs: 2000,
+    collectorStartWaitMs: 260,
+    stopNewSpawnsBeforeFinaleMs: 2500,
 };
 const clampNum = (value, fallback, min, max) => {
     const parsed = Number(value);
@@ -45,7 +45,7 @@ export class HistoricalMoneyFlowStream {
         this.coverageSummary = null;
         this.matchIdValue = null;
     }
-    load(payload) {
+    load(payload, windowBounds) {
         this.entries = [];
         this.cursor = 0;
         this.loadedCount = 0;
@@ -65,6 +65,8 @@ export class HistoricalMoneyFlowStream {
                 continue;
             const eventTimeMs = Date.parse(raw.eventTimeUtc);
             if (!Number.isFinite(eventTimeMs))
+                continue;
+            if (windowBounds && (eventTimeMs < windowBounds.startMs || eventTimeMs >= windowBounds.endMs))
                 continue;
             this.loadedCount++;
             const symbol = raw.symbol.trim().toUpperCase();
@@ -112,6 +114,19 @@ export class HistoricalMoneyFlowStream {
             this.processedCount++;
         }
         return drained;
+    }
+    latestPriceInRange(side, startMs, upToMs) {
+        for (let i = Math.min(this.cursor, this.entries.length) - 1; i >= 0; i--) {
+            const entry = this.entries[i];
+            if (entry.eventTimeMs < startMs)
+                break;
+            if (entry.eventTimeMs > upToMs || entry.batch.side !== side)
+                continue;
+            const parsed = Number(entry.batch.lastPrice);
+            if (Number.isFinite(parsed) && parsed > 0)
+                return parsed;
+        }
+        return null;
     }
     get matchId() { return this.matchIdValue; }
     get coverage() { return this.coverageSummary; }

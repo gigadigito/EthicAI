@@ -204,20 +204,28 @@ Responsibilities:
 - Candle Battle — Arcade Turbo (`arcade_turbo`) is an independent second video
   format preserved separately from `replay_cinematic`. It captures
   `/{culture}/tv/candle-battle/{matchId}/match?mode=arcadeTurboCapture` under the
-  same `ArenaPressureCaptureAccess` header guard, adding
-  `candle-battles-arcade-turbo.css` and `arcadeTurboCapture` options while
+  same `ArenaPressureCaptureAccess` header guard using a dedicated full normal-game
+  accelerated HUD (`CandleBattleVideoCapture.razor` + `CandleBattlesHost.razor` +
+  `candle-battles-arcade-turbo.css`, completely decoupled from
+  `candle-battles-video-capture.css` and `candle-battles--video-capture`), while
   leaving `?mode=videoCapture` (`replay_cinematic`) untouched. It loads
-  historical quote-backed Money Flow from
-  `GET /api/matches/{matchId}/candle-battles/money-flow` (rejecting legacy or
-  incomplete matches without fabricating events), deterministically replays
-  Angels, Demons, and money bags across segmented `ATBF` JPEG bundles
-  (`arcade-turbo-planner.mjs`, `arcade-turbo-browserless-function.mjs`,
-  `capture-candle-battle-arcade-turbo.mjs`), and synthesizes/masters a mandatory
-  3-layer AAC soundtrack (`music`, `combat`, `money_flow`) via
-  `arcade-turbo-audio-engine.mjs` (FFmpeg 2-pass `-16 LUFS` / `-1 dBTP` loudnorm)
-  before fail-closed video, collector, and audio validation. A Development-only
-  calibration sandbox lives at `/dev/candle-battle-arcade-turbo-preview` (404
-  outside Development).
+  authoritative official rounds (`FirstRequiredOpen..RequiredWindowClose`,
+  excluding pre-start partial intervals) from
+  `GET /api/social/candle-battle-arcade-turbo/{matchId}?includeRounds=true`
+  and historical quote-backed Money Flow from
+  `GET /api/matches/{matchId}/candle-battles/money-flow` (enforcing `>= 75%`
+  coverage ratio, `>= 12` covered rounds across all 3 timeline thirds, and
+  `>= 20` quote batches without fabricating events), separates logical match
+  state, compressed historical clock, and deterministic visual/animated clock
+  (`CandleRenderer` `deterministicFrames` + forming candles + side-lane Angels/Demons),
+  masters a mandatory 3-layer AAC soundtrack (`music`, `combat`, `money_flow`) via
+  `arcade-turbo-audio-engine.mjs`, and enforces 6 independent fail-closed gates
+  (`CV_CAPTURE_VALID`, `CV_AUDIO_VALID`, `CV_COLLECTORS_VALID`,
+  `CV_HISTORICAL_COVERAGE_VALID`, `CV_OFFICIAL_MATCH_VALID`, `CV_PUBLISH_READY`)
+  across `arcade-turbo-planner.mjs`, `arcade-turbo-browserless-function.mjs`,
+  `capture-candle-battle-arcade-turbo.mjs`, and `candle-battle-arcade-turbo-publish.sh`.
+  A Development-only calibration sandbox lives at
+  `/dev/candle-battle-arcade-turbo-preview` (404 outside Development).
 - Server-side SignalR client for dashboard invalidation events.
 
 The application is an Interactive Server Blazor application. Component C# runs on the Web server. Browser-side JavaScript is used for wallet providers, media, charts, audio, TV effects, and Futurebol.
