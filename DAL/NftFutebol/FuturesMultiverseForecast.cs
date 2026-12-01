@@ -50,6 +50,13 @@ public sealed class FuturesMultiverseForecast
 
     public string? FavoriteAsset { get; set; }
 
+    /// <summary>
+    /// Aggregated chart payload (histogram bins, distribution summaries, effective draw margin)
+    /// serialized as JSON, produced by the very same simulation execution that generated the
+    /// official probabilities. Null for rows created before chart aggregation existed.
+    /// </summary>
+    public string? ChartPayloadJson { get; set; }
+
     public FuturesMultiverseOutcome? Outcome { get; set; }
 }
 

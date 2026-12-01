@@ -20,7 +20,7 @@ public sealed class FuturesMultiverseController(IFuturesMultiverseQueryService q
     [Authorize(Policy = FuturesMultiverseInternalAuthentication.PolicyName)]
     [EnableRateLimiting(FuturesMultiverseRateLimiter.PolicyName)]
     [EndpointSummary("Get latest Futures Multiverse projection for a match")]
-    [EndpointDescription("Returns the latest persisted correlated Monte Carlo GBM simulation snapshot (probabilities in [0, 1], counts, volatility, correlation, and post-horizon outcome if settled). Strictly read-only: querying does not trigger new simulations.")]
+    [EndpointDescription("Returns the latest persisted correlated Monte Carlo GBM simulation snapshot (probabilities in [0, 1], counts, volatility, correlation, aggregated chart histograms and deterministic illustrative trajectories, and post-horizon outcome if settled). Strictly read-only: querying does not trigger new simulations.")]
     [ProducesResponseType(typeof(FuturesMultiverseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

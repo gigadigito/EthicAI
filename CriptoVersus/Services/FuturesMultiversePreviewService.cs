@@ -223,7 +223,7 @@ public sealed class FuturesMultiversePreviewService
         PriceObservation[] seriesB)
     {
         var r = diagnostic.Result;
-        var dto = MapToDto(r);
+        var dto = MapToDto(diagnostic);
 
         var determinismVerified = r.IsAvailable == baselineCheck.IsAvailable
             && r.UnavailableReason == baselineCheck.UnavailableReason
@@ -280,8 +280,10 @@ public sealed class FuturesMultiversePreviewService
             Correlation: rho);
     }
 
-    private static FuturesMultiverseDto MapToDto(MultiverseSimulationResult r)
-        => new()
+    private static FuturesMultiverseDto MapToDto(MultiverseDiagnosticSimulationResult diagnostic)
+    {
+        var r = diagnostic.Result;
+        return new FuturesMultiverseDto
         {
             ForecastId = null,
             MatchId = 0,
@@ -323,8 +325,12 @@ public sealed class FuturesMultiversePreviewService
             SimulationSeed = r.Seed,
             GeneratedAtUtc = r.IsAvailable ? r.GeneratedAtUtc : null,
             TargetAtUtc = r.IsAvailable ? r.TargetAtUtc : null,
+            Charts = r.IsAvailable
+                ? FuturesMultiverseChartPayload.FromDiagnostic(diagnostic, includeIllustrativePaths: true)
+                : null,
             Outcome = null
         };
+    }
 
     private static MultiversePreviewParameters NormalizeParameters(MultiversePreviewParameters p)
     {

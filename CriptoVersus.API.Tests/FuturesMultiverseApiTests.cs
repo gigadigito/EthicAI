@@ -48,9 +48,25 @@ public sealed class FuturesMultiverseApiTests
         Assert.InRange(dto.ProbabilityA, 0.0, 1.0);
         Assert.InRange(dto.ProbabilityB, 0.0, 1.0);
         Assert.InRange(dto.ProbabilityDraw, 0.0, 1.0);
-        Assert.Equal(0.59, dto.ProbabilityA, precision: 6);
+        Assert.Equal(Math.Round((double)dto.WinsA / dto.TotalUniverses, 6), dto.ProbabilityA, precision: 6);
         Assert.Equal("SKY", dto.Favorite);
         Assert.NotNull(dto.Outcome);
+        Assert.NotNull(dto.Charts);
+        Assert.Equal(dto.ForecastId, dto.Charts!.ForecastId);
+        Assert.Equal(dto.TotalUniverses, dto.Charts.TotalUniverses);
+        Assert.Equal(dto.MinimumAdvantagePercentagePoints, dto.Charts.MinimumAdvantagePercentagePoints);
+        Assert.Equal(24, dto.Charts.ReturnHistogram.Count);
+        Assert.Equal(24, dto.Charts.SpreadHistogram.Count);
+        Assert.Equal(10_000, dto.Charts.ReturnHistogram.Sum(b => b.CountA));
+        Assert.Equal(10_000, dto.Charts.ReturnHistogram.Sum(b => b.CountB));
+        Assert.Equal(10_000, dto.Charts.SpreadHistogram.Sum(b => b.Count));
+        Assert.Equal(12, dto.Charts.IllustrativePaths.Count);
+        Assert.All(dto.Charts.IllustrativePaths, path =>
+        {
+            Assert.Equal(19, path.ReturnPercentSeriesA.Count);
+            Assert.Equal(0.0, path.ReturnPercentSeriesA[0]);
+            Assert.Equal(0.0, path.ReturnPercentSeriesB[0]);
+        });
         Assert.Equal("private, max-age=10", controller.Response.Headers.CacheControl.ToString());
 
         // Verify JSON contract serialization with standard ASP.NET Web camelCase defaults.
@@ -58,13 +74,17 @@ public sealed class FuturesMultiverseApiTests
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         Assert.Equal(47537, root.GetProperty("matchId").GetInt32());
-        Assert.Equal(0.59, root.GetProperty("probabilityA").GetDouble(), precision: 6);
+        Assert.Equal(dto.ProbabilityA, root.GetProperty("probabilityA").GetDouble(), precision: 6);
         Assert.Equal("SKY", root.GetProperty("favorite").GetString());
         Assert.True(root.TryGetProperty("correlation", out _));
         Assert.True(root.TryGetProperty("generatedAtUtc", out _));
         Assert.True(root.TryGetProperty("targetAtUtc", out _));
         Assert.True(root.TryGetProperty("modelVersion", out _));
         Assert.Equal("asset_a", root.GetProperty("outcome").GetProperty("observedOutcome").GetString());
+        var chartsEl = root.GetProperty("charts");
+        Assert.Equal(24, chartsEl.GetProperty("returnHistogram").GetArrayLength());
+        Assert.Equal(24, chartsEl.GetProperty("spreadHistogram").GetArrayLength());
+        Assert.Equal(12, chartsEl.GetProperty("illustrativePaths").GetArrayLength());
 
         // Querying API never writes additional forecasts or outcomes.
         Assert.Equal(1, await db.FuturesMultiverseForecast.CountAsync());
@@ -92,6 +112,7 @@ public sealed class FuturesMultiverseApiTests
         Assert.Equal(2002, history.Forecasts[0].ForecastId);
         Assert.Equal(2003, history.Forecasts[1].ForecastId);
         Assert.True(history.Forecasts[0].GeneratedAtUtc < history.Forecasts[1].GeneratedAtUtc);
+        Assert.All(history.Forecasts, f => Assert.Null(f.Charts));
     }
 
     [Fact]
@@ -104,7 +125,7 @@ public sealed class FuturesMultiverseApiTests
         SeedMatch(db, 47542, "ADA", "SOL", MatchStatus.Completed);
         SeedMatch(db, 47543, "XRP", "DOGE", MatchStatus.Ongoing);
 
-        SeedForecast(db, 3001, 47540, "SKY", "QTUM", "live", BaseTimeUtc.AddMinutes(-90), winsA: 6100, winsB: 3100, draws: 800);
+        SeedForecast(db, 3001, 47540, "SKY", "QTUM", "live", BaseTimeUtc.AddMinutes(-90), winsA: 6100, winsB: 3100, draws: 800, withOutcome: true);
         SeedForecast(db, 3002, 47540, "SKY", "QTUM", "backtest", BaseTimeUtc.AddMinutes(-80), winsA: 4000, winsB: 5000, draws: 1000);
         SeedForecast(db, 3003, 47541, "BTC", "ETH", "backtest", BaseTimeUtc.AddMinutes(-90), winsA: 5200, winsB: 4000, draws: 800);
 
@@ -115,22 +136,27 @@ public sealed class FuturesMultiverseApiTests
         Assert.True(liveFinished.Available);
         Assert.False(liveFinished.IsBacktest);
         Assert.Equal("live", liveFinished.SourceType);
+        Assert.NotNull(liveFinished.Charts);
+        Assert.Equal(3001, liveFinished.Charts!.ForecastId);
 
         var backtestFinished = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47541)).Result).Value);
         Assert.True(backtestFinished.Available);
         Assert.True(backtestFinished.IsFinished);
         Assert.True(backtestFinished.IsBacktest);
         Assert.Equal("backtest", backtestFinished.SourceType);
+        Assert.NotNull(backtestFinished.Charts);
 
         var noHistory = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47542)).Result).Value);
         Assert.False(noHistory.Available);
         Assert.True(noHistory.IsFinished);
         Assert.Equal("no_historical_forecast", noHistory.UnavailableReason);
+        Assert.Null(noHistory.Charts);
 
         var noLiveYet = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47543)).Result).Value);
         Assert.False(noLiveYet.Available);
         Assert.False(noLiveYet.IsFinished);
         Assert.Equal("no_forecast_yet", noLiveYet.UnavailableReason);
+        Assert.Null(noLiveYet.Charts);
         Assert.Equal("no-store, no-cache", controller.Response.Headers.CacheControl.ToString());
     }
 
@@ -147,12 +173,14 @@ public sealed class FuturesMultiverseApiTests
         var controller = CreateController(db, memoryCache, cacheState);
 
         var first = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47550)).Result).Value);
-        Assert.Equal(5900, first.WinsA);
+        Assert.Equal(4001, first.ForecastId);
+        Assert.Equal(4001, first.Charts!.ForecastId);
 
-        // Append newer snapshot to DB; cache must serve snapshot #1 until invalidated.
-        SeedForecast(db, 4002, 47550, "SKY", "QTUM", "live", BaseTimeUtc, winsA: 6400, winsB: 3100, draws: 500);
+        // Append newer snapshot to DB; cache must serve snapshot #1 (and its exact charts) until invalidated.
+        SeedForecast(db, 4002, 47550, "SKY", "QTUM", "live", BaseTimeUtc, winsA: 6400, winsB: 3100, draws: 500, meanLogReturnA: 0.0003);
         var cachedHit = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47550)).Result).Value);
-        Assert.Equal(5900, cachedHit.WinsA);
+        Assert.Equal(first.WinsA, cachedHit.WinsA);
+        Assert.Equal(4001, cachedHit.Charts!.ForecastId);
 
         // Notify triggers cache invalidation and broadcasts SignalR "dashboard_changed".
         var hubMock = new RecordingHubContext();
@@ -162,7 +190,10 @@ public sealed class FuturesMultiverseApiTests
         Assert.Equal("dashboard_changed", hubMock.LastMethod);
 
         var fresh = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47550)).Result).Value);
-        Assert.Equal(6400, fresh.WinsA);
+        Assert.Equal(4002, fresh.ForecastId);
+        Assert.Equal(4002, fresh.Charts!.ForecastId);
+        Assert.NotEqual(first.WinsA, fresh.WinsA);
+        Assert.NotEqual(first.Charts.DistributionA.P50Percent, fresh.Charts.DistributionA.P50Percent);
     }
 
     [Fact]
@@ -194,7 +225,7 @@ public sealed class FuturesMultiverseApiTests
             Assert.NotNull(r);
             Assert.True(r!.Available);
             Assert.Equal(5001, r.ForecastId);
-            Assert.Equal(5900, r.WinsA);
+            Assert.Equal(5001, r.Charts?.ForecastId);
         });
     }
 
@@ -228,6 +259,31 @@ public sealed class FuturesMultiverseApiTests
             Assert.Contains(endpoint.Metadata, metadata => metadata is EnableRateLimitingAttribute limiter
                 && limiter.PolicyName == FuturesMultiverseRateLimiter.PolicyName);
         });
+    }
+
+    [Fact]
+    public async Task GetLatest_LegacyOrCorruptChartPayload_DegradesGracefullyWithoutBreakingProjection()
+    {
+        var dbName = $"fm-api-{Guid.NewGuid():N}";
+        await using var db = CreateDbContext(dbName);
+        SeedMatch(db, 47570, "ADA", "XRP", MatchStatus.Completed);
+        SeedMatch(db, 47571, "DOGE", "LINK", MatchStatus.Completed);
+
+        SeedForecast(db, 6001, 47570, "ADA", "XRP", "live", BaseTimeUtc.AddMinutes(-30), winsA: 5100, winsB: 4200, draws: 700, withChartPayload: false);
+        SeedForecast(db, 6002, 47571, "DOGE", "LINK", "live", BaseTimeUtc.AddMinutes(-30), winsA: 4800, winsB: 4400, draws: 800, chartPayloadOverride: "{\"totalUniverses\":9999}");
+
+        using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+        var controller = CreateController(db, memoryCache, new FuturesMultiverseCache());
+
+        var legacyDto = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47570)).Result).Value);
+        Assert.True(legacyDto.Available);
+        Assert.True(legacyDto.IsFinished);
+        Assert.Equal(10_000, legacyDto.WinsA + legacyDto.WinsB + legacyDto.Draws);
+        Assert.Null(legacyDto.Charts);
+
+        var corruptDto = Assert.IsType<FuturesMultiverseDto>(Assert.IsType<OkObjectResult>((await controller.GetLatest(47571)).Result).Value);
+        Assert.True(corruptDto.Available);
+        Assert.Null(corruptDto.Charts);
     }
 
     private static EthicAIDbContext CreateDbContext(string dbName)
@@ -306,9 +362,41 @@ public sealed class FuturesMultiverseApiTests
         int winsA,
         int winsB,
         int draws,
-        bool withOutcome = false)
+        bool withOutcome = false,
+        bool withChartPayload = true,
+        string? chartPayloadOverride = null,
+        double meanLogReturnA = 0.0001)
     {
-        var total = winsA + winsB + draws;
+        var opts = new FuturesMultiverseOptions();
+        var parameters = new MultiverseEstimatedParameters(
+            ReferencePriceA: 100m,
+            ReferencePriceB: 50m,
+            ReferenceTimeUtc: generatedAtUtc,
+            AlignedReturnPairs: 1400,
+            MeanLogReturnA: meanLogReturnA,
+            MeanLogReturnB: -0.0001,
+            DriftA: meanLogReturnA + 0.5 * 0.002 * 0.002,
+            DriftB: -0.0001 + 0.5 * 0.002 * 0.002,
+            VolatilityA: 0.002,
+            VolatilityB: 0.002,
+            Correlation: 0.42);
+        var diag = FuturesMultiverseSimulator.SimulateFromParametersWithDiagnostics(
+            assetA,
+            assetB,
+            parameters,
+            generatedAtUtc,
+            12345L + forecastId,
+            opts);
+        var sim = diag.Result;
+        var useRealSim = withChartPayload && chartPayloadOverride is null;
+        var finalWinsA = useRealSim ? sim.WinsA : winsA;
+        var finalWinsB = useRealSim ? sim.WinsB : winsB;
+        var finalDraws = useRealSim ? sim.Draws : draws;
+        var total = finalWinsA + finalWinsB + finalDraws;
+        var payloadJson = chartPayloadOverride ?? (withChartPayload
+            ? FuturesMultiverseChartPayload.Serialize(FuturesMultiverseChartPayload.FromDiagnostic(diag, includeIllustrativePaths: false))
+            : null);
+
         db.FuturesMultiverseForecast.Add(new FuturesMultiverseForecast
         {
             ForecastId = forecastId,
@@ -329,22 +417,23 @@ public sealed class FuturesMultiverseApiTests
             SimulationSeed = 12345L + forecastId,
             ReferencePriceA = 100m,
             ReferencePriceB = 50m,
-            MeanLogReturnA = 0.0001,
+            MeanLogReturnA = meanLogReturnA,
             MeanLogReturnB = -0.0001,
-            DriftA = 0.000102,
-            DriftB = -0.000098,
+            DriftA = parameters.DriftA,
+            DriftB = parameters.DriftB,
             VolatilityA = 0.002,
             VolatilityB = 0.002,
             Correlation = 0.42,
-            WinsA = winsA,
-            WinsB = winsB,
-            Draws = draws,
-            ProbabilityA = Math.Round((decimal)winsA / total, 6),
-            ProbabilityB = Math.Round((decimal)winsB / total, 6),
-            ProbabilityDraw = Math.Round((decimal)draws / total, 6),
-            ProjectedMeanReturnAPercent = 0.92m,
-            ProjectedMeanReturnBPercent = -0.15m,
-            FavoriteAsset = winsA > winsB ? assetA : assetB
+            WinsA = finalWinsA,
+            WinsB = finalWinsB,
+            Draws = finalDraws,
+            ProbabilityA = Math.Round((decimal)finalWinsA / total, 6),
+            ProbabilityB = Math.Round((decimal)finalWinsB / total, 6),
+            ProbabilityDraw = Math.Round((decimal)finalDraws / total, 6),
+            ProjectedMeanReturnAPercent = useRealSim ? sim.ProjectedMeanReturnAPercent : 0.92m,
+            ProjectedMeanReturnBPercent = useRealSim ? sim.ProjectedMeanReturnBPercent : -0.15m,
+            FavoriteAsset = finalWinsA > finalWinsB ? assetA : assetB,
+            ChartPayloadJson = payloadJson
         });
 
         if (withOutcome)

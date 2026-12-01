@@ -159,6 +159,7 @@ namespace EthicAI.EntityModel
                 entity.Property(e => e.ProjectedMeanReturnAPercent).HasColumnName("vl_projected_mean_return_a").HasPrecision(18, 6);
                 entity.Property(e => e.ProjectedMeanReturnBPercent).HasColumnName("vl_projected_mean_return_b").HasPrecision(18, 6);
                 entity.Property(e => e.FavoriteAsset).HasColumnName("tx_favorite_asset").HasMaxLength(30);
+                entity.Property(e => e.ChartPayloadJson).HasColumnName("tx_chart_payload").HasColumnType("jsonb");
 
                 entity.HasIndex(e => new { e.MatchId, e.HorizonMinutes, e.GeneratedAtUtc, e.SourceType })
                     .IsUnique()

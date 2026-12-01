@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -193,7 +194,7 @@ public sealed class FuturesMultiversePageTests
         var enSection = enJson["futuresMultiverse"]!.AsObject();
         var expectedKeys = enSection.Select(kvp => kvp.Key).ToArray();
 
-        Assert.Equal(52, expectedKeys.Length);
+        Assert.Equal(80, expectedKeys.Length);
 
         var enPlaceholders = enSection.ToDictionary(
             kvp => kvp.Key,
@@ -229,25 +230,98 @@ public sealed class FuturesMultiversePageTests
         var pageCss = File.ReadAllText(Path.Combine(webRoot, "Components", "Pages", "Internet", "FuturesMultiversePage.razor.css"));
         var stageRazor = File.ReadAllText(Path.Combine(webRoot, "Components", "Shared", "FuturesMultiverseStage.razor"));
         var stageCss = File.ReadAllText(Path.Combine(webRoot, "Components", "Shared", "FuturesMultiverseStage.razor.css"));
+        var chartsRazor = File.ReadAllText(Path.Combine(webRoot, "Components", "Shared", "FuturesMultiverseCharts.razor"));
+        var chartsCss = File.ReadAllText(Path.Combine(webRoot, "Components", "Shared", "FuturesMultiverseCharts.razor.css"));
 
         Assert.Contains("<FuturesMultiverseStage", pageRazor);
+        Assert.Contains("<FuturesMultiverseCharts", pageRazor);
         Assert.Contains("catch (JSDisconnectedException)", stageRazor);
         Assert.Contains("/js/dist/futures-multiverse/multiverse-view.js", stageRazor);
         Assert.DoesNotContain("./js/", pageRazor);
         Assert.DoesNotContain("./js/", stageRazor);
-        Assert.DoesNotContain("#f7931a", pageRazor + stageRazor, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("#627eea", pageRazor + stageRazor, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("#f7931a", pageRazor + stageRazor + chartsRazor, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("#627eea", pageRazor + stageRazor + chartsRazor, StringComparison.OrdinalIgnoreCase);
 
-        var combinedCss = pageCss + "\n" + stageCss;
+        var postResultIdx = stageRazor.IndexOf("@PostResultContent", StringComparison.Ordinal);
+        var favoriteIdx = stageRazor.IndexOf("data-fm=\"favorite-banner\"", StringComparison.Ordinal);
+        var outcomeIdx = stageRazor.IndexOf("Forecast.Outcome is", StringComparison.Ordinal);
+        Assert.True(favoriteIdx >= 0 && postResultIdx > favoriteIdx && outcomeIdx > postResultIdx);
+
+        var combinedCss = pageCss + "\n" + stageCss + "\n" + chartsCss;
         Assert.Contains("#c1f20f", combinedCss, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("#185957", combinedCss, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("#5ae2da", chartsCss, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("#737a82", combinedCss, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("#f7931a", combinedCss, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("#627eea", combinedCss, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("repeat(20, minmax(0, 1fr))", stageCss);
+        Assert.Contains("repeat(2, minmax(0, 1fr))", chartsCss);
         Assert.Contains("@media (max-width: 960px)", stageCss);
+        Assert.Contains("@media (max-width: 960px)", chartsCss);
         Assert.Contains("@media (max-width: 680px)", combinedCss);
         Assert.Contains("@media (prefers-reduced-motion: reduce)", combinedCss);
+    }
+
+    [Fact]
+    public void ChartSvg_BuildsConsistentAxesMarginsCulturesAndPalette()
+    {
+        var service = new FuturesMultiversePreviewService();
+        var run = service.RunSimulation(service.GetPresetOrDefault("equilibrio-absoluto").Parameters);
+        var charts = run.ForecastDto.Charts!;
+
+        var ptCulture = CultureInfo.GetCultureInfo("pt-BR");
+        var enCulture = CultureInfo.GetCultureInfo("en-US");
+        var deCulture = CultureInfo.GetCultureInfo("de-DE");
+
+        var returnSvg = FuturesMultiverseChartSvg.BuildReturnHistogram(
+            charts.ReturnHistogram,
+            ptCulture,
+            "Histograma <SKY> & QTUM",
+            "%");
+        Assert.Contains("role=\"img\"", returnSvg);
+        Assert.Contains("Histograma &lt;SKY&gt; &amp; QTUM", returnSvg);
+        Assert.Contains("#c1f20f", returnSvg);
+        Assert.Contains("#5ae2da", returnSvg);
+        Assert.Equal(48, Regex.Matches(returnSvg, "<rect ").Count);
+        Assert.DoesNotContain("NaN", returnSvg, StringComparison.Ordinal);
+        Assert.DoesNotContain("Infinity", returnSvg, StringComparison.Ordinal);
+
+        var spreadSvg = FuturesMultiverseChartSvg.BuildSpreadHistogram(
+            charts.SpreadHistogram,
+            (double)run.ForecastDto.MinimumAdvantagePercentagePoints,
+            deCulture,
+            "Spread",
+            " Pp");
+        Assert.Contains("#737a82", spreadSvg);
+        Assert.Contains("Pp</text>", spreadSvg);
+        Assert.DoesNotContain("NaN", spreadSvg, StringComparison.Ordinal);
+
+        // Skewed positive-leaning spread [-1, +11] must position "0 pp" mathematically (around x ~ 88), not blindly at center (x ~ 312).
+        var skewedBins = new List<FuturesMultiverseChartSpreadBinDto>
+        {
+            new() { MinPercentagePoints = -1.0, MaxPercentagePoints = 5.0, Count = 4000, DominantOutcome = "asset_a" },
+            new() { MinPercentagePoints = 5.0, MaxPercentagePoints = 11.0, Count = 6000, DominantOutcome = "asset_a" }
+        };
+        var skewedSvg = FuturesMultiverseChartSvg.BuildSpreadHistogram(skewedBins, 0.2, enCulture, "Skewed", " pp");
+        Assert.DoesNotContain("<text x=\"313\"", skewedSvg, StringComparison.Ordinal);
+        Assert.DoesNotContain(">0 pp</text>", skewedSvg, StringComparison.Ordinal);
+
+        var pathsSvg = FuturesMultiverseChartSvg.BuildIllustrativePaths(
+            charts.IllustrativePaths,
+            charts.IllustrativePathSteps,
+            enCulture,
+            "Paths",
+            "0 min",
+            "90 min",
+            "%");
+        Assert.Equal(24, Regex.Matches(pathsSvg, "<polyline ").Count);
+        Assert.Contains("0 min</text>", pathsSvg);
+        Assert.Contains("90 min</text>", pathsSvg);
+        Assert.DoesNotContain("NaN", pathsSvg, StringComparison.Ordinal);
+
+        Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildReturnHistogram([], enCulture, "Empty"));
+        Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildSpreadHistogram([], 0.2, enCulture, "Empty"));
+        Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildIllustrativePaths([], 18, enCulture, "Empty", "0", "90"));
     }
 
     private static string[] ExtractPlaceholders(string value)

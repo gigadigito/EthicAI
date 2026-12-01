@@ -211,14 +211,23 @@ public sealed class FuturesMultiverseCycleService(
             asOfUtc,
             opts.NormalizedModelVersion);
 
-        var sim = FuturesMultiverseSimulator.Simulate(new MultiverseSimulationRequest(
+        // Diagnostics are collected inside the very same simulation loop that produces the
+        // official probabilities (bit-for-bit parity with Simulate), so the chart aggregates
+        // always describe the executed 10.000 universes. Illustrative trajectories are not
+        // persisted; they are rebuilt deterministically from the recorded seed and parameters.
+        var diagnostic = FuturesMultiverseSimulator.SimulateWithDiagnostics(new MultiverseSimulationRequest(
             AssetA: symbolA,
             AssetB: symbolB,
             SeriesA: observationsA,
             SeriesB: observationsB,
             AsOfUtc: asOfUtc,
             Seed: seed,
-            Options: opts));
+            Options: opts),
+            histogramBinCount: FuturesMultiverseChartPayload.DefaultHistogramBinCount,
+            illustrativePathCount: FuturesMultiverseChartPayload.DefaultIllustrativePathCount,
+            illustrativePathSteps: FuturesMultiverseChartPayload.DefaultIllustrativePathSteps);
+
+        var sim = diagnostic.Result;
 
         if (!sim.IsAvailable)
         {
@@ -228,7 +237,9 @@ public sealed class FuturesMultiverseCycleService(
             return MatchForecastOutcome.Unavailable;
         }
 
-        var persisted = await PersistForecastAsync(matchId, sim, ct);
+        var chartPayload = FuturesMultiverseChartPayload.Serialize(
+            FuturesMultiverseChartPayload.FromDiagnostic(diagnostic, includeIllustrativePaths: false));
+        var persisted = await PersistForecastAsync(matchId, sim, chartPayload, ct);
         return persisted ? MatchForecastOutcome.Persisted : MatchForecastOutcome.SkippedFresh;
     }
 
@@ -249,7 +260,7 @@ public sealed class FuturesMultiverseCycleService(
         return fetched;
     }
 
-    private async Task<bool> PersistForecastAsync(int matchId, MultiverseSimulationResult sim, CancellationToken ct)
+    private async Task<bool> PersistForecastAsync(int matchId, MultiverseSimulationResult sim, string chartPayloadJson, CancellationToken ct)
     {
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async token =>
@@ -310,7 +321,8 @@ public sealed class FuturesMultiverseCycleService(
                 ProbabilityDraw = Math.Round((decimal)sim.ProbabilityDraw, 6, MidpointRounding.AwayFromZero),
                 ProjectedMeanReturnAPercent = Math.Round(sim.ProjectedMeanReturnAPercent, 6, MidpointRounding.AwayFromZero),
                 ProjectedMeanReturnBPercent = Math.Round(sim.ProjectedMeanReturnBPercent, 6, MidpointRounding.AwayFromZero),
-                FavoriteAsset = sim.Favorite
+                FavoriteAsset = sim.Favorite,
+                ChartPayloadJson = chartPayloadJson
             };
 
             db.FuturesMultiverseForecast.Add(entity);

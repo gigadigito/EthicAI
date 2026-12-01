@@ -32,7 +32,12 @@
 }
 else
 {
-    <div @ref="_stageRef" id="@_containerId" class="fm-stage" data-fm-root="@Forecast.MatchId">
+    <div @ref="_stageRef"
+         id="@_containerId"
+         class="fm-stage"
+         data-fm-root="@Forecast.MatchId"
+         data-fm-forecast-id="@Forecast.ForecastId"
+         data-fm-seed="@Forecast.SimulationSeed">
         @if (Forecast.IsBacktest)
         {
             <div class="fm-notice fm-notice--backtest" role="note">
@@ -147,6 +152,8 @@ else
             <p>@FavoriteSubline</p>
         </section>
 
+        @PostResultContent
+
         @if (Forecast.Outcome is { } outcome)
         {
             <section class="fm-outcome" aria-label="@T("observedOutcomeTitle", Forecast.HorizonMinutes)">
@@ -224,6 +231,7 @@ else
     [Parameter] public int? DisplayDraws { get; set; }
     [Parameter] public int? DisplayTotalRevealed { get; set; }
     [Parameter] public RenderFragment? UnavailableActions { get; set; }
+    [Parameter] public RenderFragment? PostResultContent { get; set; }
 
     private readonly SemaphoreSlim _jsGate = new(1, 1);
     private readonly CancellationTokenSource _disposeCts = new();

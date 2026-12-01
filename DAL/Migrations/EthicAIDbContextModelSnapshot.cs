@@ -123,6 +123,10 @@ namespace DAL.Migrations
                     .HasColumnType("integer")
                     .HasColumnName("nr_candle_interval_minutes");
 
+                b.Property<string>("ChartPayloadJson")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("tx_chart_payload");
+
                 b.Property<double>("Correlation")
                     .HasColumnType("double precision")
                     .HasColumnName("vl_correlation");

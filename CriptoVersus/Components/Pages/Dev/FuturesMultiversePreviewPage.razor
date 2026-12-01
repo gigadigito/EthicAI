@@ -2,7 +2,6 @@
 @page "/dev/futures-multiverse-preview"
 @rendermode InteractiveServer
 @using System.Globalization
-@using System.Text
 @using BLL.FuturesMultiverse
 @using CriptoVersus.Web.Services
 @inject IWebHostEnvironment HostEnvironment
@@ -118,67 +117,13 @@ else
                                         DisplayWinsA="@ActiveCheckpoint.WinsA"
                                         DisplayWinsB="@ActiveCheckpoint.WinsB"
                                         DisplayDraws="@ActiveCheckpoint.Draws"
-                                        DisplayTotalRevealed="@ActiveCheckpoint.RevealedUniverses" />
+                                        DisplayTotalRevealed="@ActiveCheckpoint.RevealedUniverses">
+                    <PostResultContent>
+                        <FuturesMultiverseCharts Forecast="@_run.ForecastDto" Culture="pt" />
+                    </PostResultContent>
+                </FuturesMultiverseStage>
             }
         </section>
-
-        @if (_run is not null && _run.Diagnostic.Result.IsAvailable)
-        {
-            var diag = _run.Diagnostic;
-            <section class="fm-dev__charts" aria-label="Gráficos analíticos da simulação">
-                <article class="fm-dev__chart-card">
-                    <div class="fm-dev__chart-head">
-                        <div>
-                            <span class="fm-dev__chart-tag fm-dev__chart-tag--terminal">Distribuição terminal real · @FormatInt(diag.Result.TotalUniverses) universos em T = @diag.Result.HorizonMinutes min</span>
-                            <h3>Distribuição de retornos projetados (RA vs RB) e spread relativo (RA − RB)</h3>
-                        </div>
-                        <div class="fm-dev__chart-legend">
-                            <span><i class="fm-swatch fm-swatch--a"></i>@_params.AssetASymbol</span>
-                            <span><i class="fm-swatch fm-swatch--b"></i>@_params.AssetBSymbol</span>
-                            <span><i class="fm-swatch fm-swatch--draw"></i>Empate (±@_params.MinimumAdvantagePercentagePoints.ToString("0.##", PtBr) pp)</span>
-                        </div>
-                    </div>
-
-                    <div class="fm-dev__chart-pair">
-                        <div class="fm-dev__svg-box">
-                            <p class="fm-dev__chart-caption">Histograma de retorno terminal (%) — S(T)/S(0) − 1</p>
-                            @((MarkupString)BuildReturnHistogramSvg(diag))
-                            <div class="fm-dev__quantiles">
-                                <span><strong>@_params.AssetASymbol:</strong> P05 @FormatPct(diag.DistributionA.P05Percent) · P50 @FormatPct(diag.DistributionA.P50Percent) · P95 @FormatPct(diag.DistributionA.P95Percent)</span>
-                                <span><strong>@_params.AssetBSymbol:</strong> P05 @FormatPct(diag.DistributionB.P05Percent) · P50 @FormatPct(diag.DistributionB.P50Percent) · P95 @FormatPct(diag.DistributionB.P95Percent)</span>
-                            </div>
-                        </div>
-
-                        <div class="fm-dev__svg-box">
-                            <p class="fm-dev__chart-caption">Histograma do spread D = RA − RB (pontos percentuais)</p>
-                            @((MarkupString)BuildSpreadHistogramSvg(diag))
-                            <div class="fm-dev__quantiles">
-                                <span><strong>Spread D:</strong> P05 @FormatPp(diag.SpreadDistribution.P05Percent) · Mediana @FormatPp(diag.SpreadDistribution.P50Percent) · P95 @FormatPp(diag.SpreadDistribution.P95Percent)</span>
-                                <span><strong>Margem:</strong> Vitória ≥ +@_params.MinimumAdvantagePercentagePoints.ToString("0.##", PtBr) pp / ≤ −@_params.MinimumAdvantagePercentagePoints.ToString("0.##", PtBr) pp</span>
-                            </div>
-                        </div>
-                    </div>
-                </article>
-
-                <article class="fm-dev__chart-card">
-                    <div class="fm-dev__chart-head">
-                        <div>
-                            <span class="fm-dev__chart-tag fm-dev__chart-tag--paths">Trajetórias ilustrativas GBM · Amostra de @diag.IllustrativePaths.Count caminhos intermediários</span>
-                            <h3>Dinâmica temporal ilustrativa (t = 0 até @diag.Result.HorizonMinutes min)</h3>
-                        </div>
-                    </div>
-                    <p class="fm-dev__distinction">
-                        <strong>Nota de transparência matemática:</strong> estas @diag.IllustrativePaths.Count trajetórias multi-etapa são
-                        geradas em fluxo PRNG derivado exclusivamente para ilustrar volatilidade e correlação ao longo do tempo.
-                        A contagem oficial dos @FormatInt(diag.Result.TotalUniverses) universos acima utiliza exclusivamente a distribuição
-                        terminal fechada S(T) em T = @diag.Result.HorizonMinutes min.
-                    </p>
-                    <div class="fm-dev__svg-box">
-                        @((MarkupString)BuildIllustrativePathsSvg(diag))
-                    </div>
-                </article>
-            </section>
-        }
 
         <section class="fm-dev__panel fm-dev__controls" aria-label="Parâmetros da simulação">
             <div class="fm-dev__panel-head">
@@ -598,214 +543,11 @@ else
         }
     }
 
-    private static string BuildReturnHistogramSvg(MultiverseDiagnosticSimulationResult diag)
-    {
-        var bins = diag.ReturnHistogram;
-        if (bins.Count == 0) return string.Empty;
-
-        const double width = 640;
-        const double height = 210;
-        const double padL = 42;
-        const double padR = 14;
-        const double padT = 14;
-        const double padB = 30;
-        var plotW = width - padL - padR;
-        var plotH = height - padT - padB;
-
-        var maxCount = Math.Max(1, bins.Max(b => Math.Max(b.CountA, b.CountB)));
-        var minVal = bins[0].MinPercent;
-        var maxVal = bins[^1].MaxPercent;
-        var barGroupW = plotW / bins.Count;
-        var barW = Math.Max(2.0, barGroupW * 0.40);
-
-        var sb = new StringBuilder();
-        sb.Append($"<svg viewBox=\"0 0 {Inv(width)} {Inv(height)}\" class=\"fm-dev__svg\" role=\"img\" aria-label=\"Histograma comparativo de retornos terminais simulados\">");
-
-        // Horizontal subtle guides
-        for (var g = 1; g <= 3; g++)
-        {
-            var gy = padT + plotH * (1.0 - g / 4.0);
-            sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(gy)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(gy)}\" stroke=\"rgba(243,245,247,0.08)\" stroke-width=\"1\" />");
-        }
-
-        // Zero return reference line
-        if (minVal <= 0.0 && maxVal >= 0.0 && maxVal > minVal)
-        {
-            var zx = padL + ((0.0 - minVal) / (maxVal - minVal)) * plotW;
-            sb.Append($"<line x1=\"{Inv(zx)}\" y1=\"{Inv(padT)}\" x2=\"{Inv(zx)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.35)\" stroke-dasharray=\"4 3\" stroke-width=\"1.2\" />");
-        }
-
-        for (var i = 0; i < bins.Count; i++)
-        {
-            var bin = bins[i];
-            var gx = padL + i * barGroupW;
-            var hA = (bin.CountA / (double)maxCount) * plotH;
-            var hB = (bin.CountB / (double)maxCount) * plotH;
-
-            sb.Append($"<rect x=\"{Inv(gx + 1)}\" y=\"{Inv(padT + plotH - hA)}\" width=\"{Inv(barW)}\" height=\"{Inv(Math.Max(0, hA))}\" rx=\"1.5\" fill=\"#c1f20f\" fill-opacity=\"0.86\" />");
-            sb.Append($"<rect x=\"{Inv(gx + 1 + barW + 1)}\" y=\"{Inv(padT + plotH - hB)}\" width=\"{Inv(barW)}\" height=\"{Inv(Math.Max(0, hB))}\" rx=\"1.5\" fill=\"#5ae2da\" fill-opacity=\"0.78\" />");
-        }
-
-        sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(padT + plotH)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.28)\" />");
-        sb.Append($"<text x=\"{Inv(padL)}\" y=\"{Inv(height - 9)}\" fill=\"#97a4b5\" font-size=\"11\">{minVal.ToString("0.##", CultureInfo.InvariantCulture)}%</text>");
-        sb.Append($"<text x=\"{Inv(padL + plotW * 0.5)}\" y=\"{Inv(height - 9)}\" text-anchor=\"middle\" fill=\"#97a4b5\" font-size=\"11\">{((minVal + maxVal) * 0.5).ToString("0.##", CultureInfo.InvariantCulture)}%</text>");
-        sb.Append($"<text x=\"{Inv(width - padR)}\" y=\"{Inv(height - 9)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{maxVal.ToString("0.##", CultureInfo.InvariantCulture)}%</text>");
-        sb.Append("</svg>");
-        return sb.ToString();
-    }
-
-    private static string BuildSpreadHistogramSvg(MultiverseDiagnosticSimulationResult diag)
-    {
-        var bins = diag.SpreadHistogram;
-        if (bins.Count == 0) return string.Empty;
-
-        const double width = 640;
-        const double height = 210;
-        const double padL = 42;
-        const double padR = 14;
-        const double padT = 14;
-        const double padB = 30;
-        var plotW = width - padL - padR;
-        var plotH = height - padT - padB;
-
-        var maxCount = Math.Max(1, bins.Max(b => b.Count));
-        var minVal = bins[0].MinPercentagePoints;
-        var maxVal = bins[^1].MaxPercentagePoints;
-        var barGroupW = plotW / bins.Count;
-        var barW = Math.Max(3.0, barGroupW * 0.80);
-        var margin = (double)diag.Result.MinimumAdvantagePercentagePoints;
-
-        var sb = new StringBuilder();
-        sb.Append($"<svg viewBox=\"0 0 {Inv(width)} {Inv(height)}\" class=\"fm-dev__svg\" role=\"img\" aria-label=\"Distribuição da diferença relativa RA menos RB com banda de empate\">");
-
-        // Highlight draw band [-margin, +margin]
-        if (maxVal > minVal && margin > 0)
-        {
-            var xLeft = padL + Math.Clamp((-margin - minVal) / (maxVal - minVal), 0.0, 1.0) * plotW;
-            var xRight = padL + Math.Clamp((margin - minVal) / (maxVal - minVal), 0.0, 1.0) * plotW;
-            if (xRight > xLeft)
-                sb.Append($"<rect x=\"{Inv(xLeft)}\" y=\"{Inv(padT)}\" width=\"{Inv(xRight - xLeft)}\" height=\"{Inv(plotH)}\" fill=\"rgba(115,122,130,0.16)\" />");
-        }
-
-        for (var i = 0; i < bins.Count; i++)
-        {
-            var bin = bins[i];
-            var gx = padL + i * barGroupW + (barGroupW - barW) * 0.5;
-            var h = (bin.Count / (double)maxCount) * plotH;
-            var fill = bin.DominantOutcome switch
-            {
-                MultiverseOutcome.AssetA => "#c1f20f",
-                MultiverseOutcome.AssetB => "#5ae2da",
-                _ => "#737a82"
-            };
-            sb.Append($"<rect x=\"{Inv(gx)}\" y=\"{Inv(padT + plotH - h)}\" width=\"{Inv(barW)}\" height=\"{Inv(Math.Max(0, h))}\" rx=\"2\" fill=\"{fill}\" fill-opacity=\"0.88\" />");
-        }
-
-        sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(padT + plotH)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.28)\" />");
-        sb.Append($"<text x=\"{Inv(padL)}\" y=\"{Inv(height - 9)}\" fill=\"#97a4b5\" font-size=\"11\">{minVal.ToString("0.##", CultureInfo.InvariantCulture)} pp</text>");
-        sb.Append($"<text x=\"{Inv(padL + plotW * 0.5)}\" y=\"{Inv(height - 9)}\" text-anchor=\"middle\" fill=\"#97a4b5\" font-size=\"11\">0 pp</text>");
-        sb.Append($"<text x=\"{Inv(width - padR)}\" y=\"{Inv(height - 9)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{maxVal.ToString("0.##", CultureInfo.InvariantCulture)} pp</text>");
-        sb.Append("</svg>");
-        return sb.ToString();
-    }
-
-    private static string BuildIllustrativePathsSvg(MultiverseDiagnosticSimulationResult diag)
-    {
-        var paths = diag.IllustrativePaths;
-        if (paths.Count == 0) return string.Empty;
-
-        const double width = 1040;
-        const double height = 240;
-        const double padL = 52;
-        const double padR = 22;
-        const double padT = 16;
-        const double padB = 30;
-        var plotW = width - padL - padR;
-        var plotH = height - padT - padB;
-
-        var minVal = double.PositiveInfinity;
-        var maxVal = double.NegativeInfinity;
-        foreach (var path in paths)
-        {
-            foreach (var v in path.ReturnPercentSeriesA)
-            {
-                if (v < minVal) minVal = v;
-                if (v > maxVal) maxVal = v;
-            }
-            foreach (var v in path.ReturnPercentSeriesB)
-            {
-                if (v < minVal) minVal = v;
-                if (v > maxVal) maxVal = v;
-            }
-        }
-
-        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
-            return string.Empty;
-
-        minVal = Math.Min(minVal, 0.0);
-        maxVal = Math.Max(maxVal, 0.0);
-        if (maxVal - minVal < 0.25)
-        {
-            minVal -= 0.25;
-            maxVal += 0.25;
-        }
-
-        double MapY(double v) => padT + plotH * (1.0 - (v - minVal) / (maxVal - minVal));
-
-        var sb = new StringBuilder();
-        sb.Append($"<svg viewBox=\"0 0 {Inv(width)} {Inv(height)}\" class=\"fm-dev__svg fm-dev__svg--wide\" role=\"img\" aria-label=\"Trajetórias ilustrativas GBM ao longo do horizonte temporal\">");
-
-        var yZero = MapY(0.0);
-        sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(yZero)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(yZero)}\" stroke=\"rgba(243,245,247,0.34)\" stroke-dasharray=\"5 4\" stroke-width=\"1.2\" />");
-
-        var steps = Math.Max(1, diag.IllustrativePathSteps);
-        foreach (var path in paths)
-        {
-            sb.Append(BuildPolyline(path.ReturnPercentSeriesB, steps, padL, plotW, MapY, "#5ae2da", 0.55));
-            sb.Append(BuildPolyline(path.ReturnPercentSeriesA, steps, padL, plotW, MapY, "#c1f20f", 0.72));
-        }
-
-        sb.Append($"<line x1=\"{Inv(width - padR)}\" y1=\"{Inv(padT)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.22)\" />");
-        sb.Append($"<text x=\"{Inv(padL - 8)}\" y=\"{Inv(padT + 10)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{maxVal.ToString("0.0", CultureInfo.InvariantCulture)}%</text>");
-        sb.Append($"<text x=\"{Inv(padL - 8)}\" y=\"{Inv(yZero + 4)}\" text-anchor=\"end\" fill=\"#c2ccd9\" font-size=\"11\">0%</text>");
-        sb.Append($"<text x=\"{Inv(padL - 8)}\" y=\"{Inv(padT + plotH)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{minVal.ToString("0.0", CultureInfo.InvariantCulture)}%</text>");
-        sb.Append($"<text x=\"{Inv(padL)}\" y=\"{Inv(height - 8)}\" fill=\"#97a4b5\" font-size=\"11\">t = 0 min</text>");
-        sb.Append($"<text x=\"{Inv(width - padR)}\" y=\"{Inv(height - 8)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">T = {diag.Result.HorizonMinutes} min</text>");
-        sb.Append("</svg>");
-        return sb.ToString();
-    }
-
-    private static string BuildPolyline(
-        double[] values,
-        int steps,
-        double padL,
-        double plotW,
-        Func<double, double> mapY,
-        string color,
-        double opacity)
-    {
-        var pts = new StringBuilder();
-        for (var s = 0; s < values.Length; s++)
-        {
-            var x = padL + (s / (double)steps) * plotW;
-            var y = mapY(values[s]);
-            if (s > 0) pts.Append(' ');
-            pts.Append(Inv(x)).Append(',').Append(Inv(y));
-        }
-        return $"<polyline fill=\"none\" stroke=\"{color}\" stroke-opacity=\"{Inv(opacity)}\" stroke-width=\"1.8\" points=\"{pts}\" />";
-    }
-
-    private static string Inv(double value)
-        => value.ToString("0.###", CultureInfo.InvariantCulture);
-
     private static string FormatInt(int value)
         => value.ToString("N0", PtBr);
 
     private static string FormatPct(double value)
         => $"{value.ToString("+0.00;-0.00;0.00", PtBr)}%";
-
-    private static string FormatPp(double value)
-        => $"{value.ToString("+0.00;-0.00;0.00", PtBr)} pp";
 
     public async ValueTask DisposeAsync()
     {

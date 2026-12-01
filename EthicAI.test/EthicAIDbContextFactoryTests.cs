@@ -95,7 +95,8 @@ public sealed class EthicAIDbContextFactoryTests
         Assert.Contains("20261015000000_AddCandleBattlesArcade", migrations);
         Assert.Contains("20261017000000_AddSocialPublicationControl", migrations);
         Assert.Contains("20261201120000_AddFuturesMultiversePersistence", migrations);
-        Assert.Equal("20261201120000_AddFuturesMultiversePersistence", migrations[^1]);
+        Assert.Contains("20261201220000_AddFuturesMultiverseChartPayload", migrations);
+        Assert.Equal("20261201220000_AddFuturesMultiverseChartPayload", migrations[^1]);
     }
 
     [Theory]

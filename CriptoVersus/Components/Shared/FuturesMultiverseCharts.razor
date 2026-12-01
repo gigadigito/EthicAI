@@ -1,0 +1,244 @@
+@using System.Globalization
+@using CriptoVersus.Web.Services
+@using DTOs
+@inject AppCultureService AppCulture
+@inject LocalizationService Localization
+@inject MatchSlugHelper MatchSlugHelper
+
+@if (IsLoading)
+{
+    <section class="fm-charts fm-charts--unavailable"
+             data-fm-charts="true"
+             data-fm-charts-state="loading"
+             role="status"
+             aria-live="polite"
+             aria-busy="true"
+             aria-label="@T("chartsLoadingTitle")">
+        <div class="fm-charts__notice fm-charts__notice--loading">
+            <div class="fm-charts__spinner" aria-hidden="true"></div>
+            <h2>@T("chartsLoadingTitle")</h2>
+        </div>
+    </section>
+}
+else if (Forecast is not { Available: true })
+{
+    // The stage already renders the localized unavailable panel for missing forecasts.
+}
+else if (Forecast.Charts is not { } charts)
+{
+    <section class="fm-charts fm-charts--unavailable"
+             data-fm-charts="true"
+             data-fm-charts-state="unavailable"
+             data-fm-forecast-id="@Forecast.ForecastId"
+             data-fm-seed="@Forecast.SimulationSeed"
+             role="status"
+             aria-live="polite"
+             aria-label="@T("chartsUnavailableTitle")">
+        <div class="fm-charts__notice">
+            <h2>@T("chartsUnavailableTitle")</h2>
+            <p>@T("chartsUnavailableBody")</p>
+        </div>
+    </section>
+}
+else
+{
+    var marginText = Forecast.MinimumAdvantagePercentagePoints.ToString("0.##", ActiveCultureInfo);
+
+    <section class="fm-charts"
+             data-fm-charts="true"
+             data-fm-charts-state="ready"
+             data-fm-forecast-id="@Forecast.ForecastId"
+             data-fm-seed="@Forecast.SimulationSeed"
+             data-fm-universes="@charts.TotalUniverses"
+             data-fm-margin-pp="@Forecast.MinimumAdvantagePercentagePoints.ToString("0.####", CultureInfo.InvariantCulture)"
+             aria-label="@T("chartsSectionAria")">
+        <article class="fm-charts__card"
+                 data-fm-chart="terminal-distribution"
+                 aria-label="@T("chartsTerminalTitle", FormatInt(charts.TotalUniverses))">
+            <header class="fm-charts__head">
+                <div>
+                    <span class="fm-charts__tag fm-charts__tag--terminal">@T("chartsTerminalTag", FormatInt(charts.TotalUniverses), Forecast.HorizonMinutes)</span>
+                    <h2>@T("chartsTerminalTitle", FormatInt(charts.TotalUniverses))</h2>
+                    <p class="fm-charts__subtitle">@T("chartsTerminalSubtitle")</p>
+                </div>
+                <div class="fm-charts__legend">
+                    <span><i class="fm-charts__swatch fm-charts__swatch--a" aria-hidden="true"></i>@DisplaySymbolA</span>
+                    <span><i class="fm-charts__swatch fm-charts__swatch--b" aria-hidden="true"></i>@DisplaySymbolB</span>
+                    <span><i class="fm-charts__swatch fm-charts__swatch--draw" aria-hidden="true"></i>@T("chartsDrawLegend", marginText)</span>
+                </div>
+            </header>
+
+            <div class="fm-charts__pair">
+                <div class="fm-charts__svg-box" data-fm-chart="return-histogram">
+                    <p class="fm-charts__caption">
+                        @T("chartsReturnHistogramTitle")
+                        <span class="fm-charts__formula">@T("chartsReturnHistogramFormula")</span>
+                    </p>
+                    @((MarkupString)_cachedReturnHistogramSvg)
+                    <div class="fm-charts__quantiles">
+                        <span class="fm-charts__quantiles-legend">@T("chartsQuantilesLegend")</span>
+                        <span>@T("chartsAssetQuantiles", DisplaySymbolA, FormatPct(charts.DistributionA.P05Percent), FormatPct(charts.DistributionA.P50Percent), FormatPct(charts.DistributionA.P95Percent))</span>
+                        <span>@T("chartsAssetQuantiles", DisplaySymbolB, FormatPct(charts.DistributionB.P05Percent), FormatPct(charts.DistributionB.P50Percent), FormatPct(charts.DistributionB.P95Percent))</span>
+                    </div>
+                </div>
+
+                <div class="fm-charts__svg-box" data-fm-chart="spread-histogram">
+                    <p class="fm-charts__caption">
+                        @T("chartsSpreadHistogramTitle")
+                        <span class="fm-charts__formula">@T("chartsSpreadHistogramFormula")</span>
+                    </p>
+                    @((MarkupString)_cachedSpreadHistogramSvg)
+                    <div class="fm-charts__quantiles">
+                        <span>@T("chartsSpreadQuantiles", FormatPp(charts.SpreadDistribution.P05Percent), FormatPp(charts.SpreadDistribution.P50Percent), FormatPp(charts.SpreadDistribution.P95Percent))</span>
+                        <span>@T("chartsDrawMargin", marginText)</span>
+                    </div>
+                </div>
+            </div>
+        </article>
+
+        <article class="fm-charts__card"
+                 data-fm-chart="illustrative-paths"
+                 aria-label="@T("chartsGbmTitle")">
+            <header class="fm-charts__head">
+                <div>
+                    <span class="fm-charts__tag fm-charts__tag--paths">@T("chartsGbmPathsBadge", charts.IllustrativePathCount)</span>
+                    <h2>@T("chartsGbmTitle")</h2>
+                    <p class="fm-charts__subtitle">@T("chartsGbmSubtitle", Forecast.HorizonMinutes)</p>
+                </div>
+                <div class="fm-charts__legend">
+                    <span><i class="fm-charts__swatch fm-charts__swatch--a" aria-hidden="true"></i>@DisplaySymbolA</span>
+                    <span><i class="fm-charts__swatch fm-charts__swatch--b" aria-hidden="true"></i>@DisplaySymbolB</span>
+                </div>
+            </header>
+
+            <p class="fm-charts__distinction">
+                <strong>@T("chartsTransparencyNoteTitle")</strong>
+                @T("chartsTransparencyNote", charts.IllustrativePathCount, FormatInt(charts.TotalUniverses), Forecast.HorizonMinutes)
+            </p>
+
+            <div class="fm-charts__svg-box">
+                @((MarkupString)_cachedPathsSvg)
+            </div>
+        </article>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public FuturesMultiverseDto? Forecast { get; set; }
+    [Parameter] public string Culture { get; set; } = AppCultureService.DefaultRouteCulture;
+    [Parameter] public bool IsLoading { get; set; }
+
+    private SnapshotKey? _lastRenderedKey;
+    private bool _shouldRender = true;
+    private string _cachedReturnHistogramSvg = string.Empty;
+    private string _cachedSpreadHistogramSvg = string.Empty;
+    private string _cachedPathsSvg = string.Empty;
+
+    private string NormalizedCulture => AppCulture.NormalizeRouteCulture(Culture);
+
+    private string T(string key, params object?[] args)
+        => Localization.T($"futuresMultiverse.{key}", NormalizedCulture, args);
+
+    private CultureInfo ActiveCultureInfo
+    {
+        get
+        {
+            try { return CultureInfo.GetCultureInfo(AppCulture.ToCultureCode(NormalizedCulture)); }
+            catch (CultureNotFoundException) { return CultureInfo.InvariantCulture; }
+        }
+    }
+
+    private string DisplaySymbolA => NormalizeDisplayTicker(Forecast?.AssetA);
+    private string DisplaySymbolB => NormalizeDisplayTicker(Forecast?.AssetB);
+
+    protected override void OnParametersSet()
+    {
+        var nextKey = new SnapshotKey(
+            IsLoading,
+            Forecast?.Available ?? false,
+            Forecast?.ForecastId,
+            Forecast?.SimulationSeed ?? 0L,
+            Forecast?.GeneratedAtUtc,
+            Forecast?.TotalUniverses ?? 0,
+            Forecast?.HorizonMinutes ?? 0,
+            Forecast?.MinimumAdvantagePercentagePoints ?? 0m,
+            DisplaySymbolA,
+            DisplaySymbolB,
+            Forecast?.Charts,
+            NormalizedCulture);
+
+        if (_lastRenderedKey is not null && _lastRenderedKey == nextKey)
+        {
+            _shouldRender = false;
+            return;
+        }
+
+        _lastRenderedKey = nextKey;
+        _shouldRender = true;
+
+        if (!IsLoading && Forecast is { Available: true, Charts: { } charts })
+        {
+            var cultureInfo = ActiveCultureInfo;
+            _cachedReturnHistogramSvg = FuturesMultiverseChartSvg.BuildReturnHistogram(
+                charts.ReturnHistogram,
+                cultureInfo,
+                T("chartsReturnHistogramAria", DisplaySymbolA, DisplaySymbolB),
+                T("chartsPercentSuffix"));
+
+            _cachedSpreadHistogramSvg = FuturesMultiverseChartSvg.BuildSpreadHistogram(
+                charts.SpreadHistogram,
+                (double)Forecast.MinimumAdvantagePercentagePoints,
+                cultureInfo,
+                T("chartsSpreadHistogramAria", DisplaySymbolA, DisplaySymbolB),
+                T("chartsPointsSuffix"));
+
+            _cachedPathsSvg = FuturesMultiverseChartSvg.BuildIllustrativePaths(
+                charts.IllustrativePaths,
+                charts.IllustrativePathSteps,
+                cultureInfo,
+                T("chartsPathsAria", Forecast.HorizonMinutes),
+                T("chartsAxisStart", 0),
+                T("chartsAxisEnd", Forecast.HorizonMinutes),
+                T("chartsPercentSuffix"));
+        }
+        else
+        {
+            _cachedReturnHistogramSvg = string.Empty;
+            _cachedSpreadHistogramSvg = string.Empty;
+            _cachedPathsSvg = string.Empty;
+        }
+    }
+
+    protected override bool ShouldRender() => _shouldRender;
+
+    private string NormalizeDisplayTicker(string? raw)
+    {
+        var normalized = MatchSlugHelper.NormalizeTicker(raw);
+        return string.IsNullOrWhiteSpace(normalized)
+            ? (raw?.Trim().ToUpperInvariant() ?? "--")
+            : normalized.ToUpperInvariant();
+    }
+
+    private string FormatInt(int value)
+        => value.ToString("N0", ActiveCultureInfo);
+
+    private string FormatPct(double value)
+        => $"{value.ToString("+0.00;-0.00;0.00", ActiveCultureInfo)}{T("chartsPercentSuffix")}";
+
+    private string FormatPp(double value)
+        => $"{value.ToString("+0.00;-0.00;0.00", ActiveCultureInfo)}{T("chartsPointsSuffix")}";
+
+    private sealed record SnapshotKey(
+        bool IsLoading,
+        bool Available,
+        long? ForecastId,
+        long SimulationSeed,
+        DateTime? GeneratedAtUtc,
+        int TotalUniverses,
+        int HorizonMinutes,
+        decimal MinimumAdvantagePercentagePoints,
+        string SymbolA,
+        string SymbolB,
+        FuturesMultiverseChartsDto? Charts,
+        string Culture);
+}

@@ -95,7 +95,7 @@ public sealed class FuturesMultiverseQueryService(
             }
 
             var dto = forecast is not null
-                ? MapToDto(match, forecast)
+                ? MapToDto(match, forecast, includeCharts: true)
                 : BuildUnavailableDto(match, opts, isFinished);
 
             var ttlSeconds = dto.Available
@@ -146,7 +146,7 @@ public sealed class FuturesMultiverseQueryService(
             MatchId = match.MatchId,
             AssetA = match.TeamA.Currency.Symbol,
             AssetB = match.TeamB.Currency.Symbol,
-            Forecasts = rows.Select(f => MapToDto(match, f)).ToArray()
+            Forecasts = rows.Select(f => MapToDto(match, f, includeCharts: false)).ToArray()
         };
 
         cache.Set(cacheKey, result, TimeSpan.FromSeconds(opts.ClampedCacheDurationSeconds));
@@ -194,7 +194,7 @@ public sealed class FuturesMultiverseQueryService(
             IsBalanced = true
         };
 
-    private static FuturesMultiverseDto MapToDto(Match match, FuturesMultiverseForecast forecast)
+    private static FuturesMultiverseDto MapToDto(Match match, FuturesMultiverseForecast forecast, bool includeCharts = true)
     {
         var stepsT = (double)forecast.HorizonMinutes / Math.Max(1, forecast.CandleIntervalMinutes);
         var horizonVolAPct = Math.Round((decimal)(Math.Max(0.0, forecast.VolatilityA) * Math.Sqrt(stepsT) * 100.0), 4, MidpointRounding.AwayFromZero);
@@ -242,6 +242,7 @@ public sealed class FuturesMultiverseQueryService(
             SimulationSeed = forecast.SimulationSeed,
             GeneratedAtUtc = DateTime.SpecifyKind(forecast.GeneratedAtUtc, DateTimeKind.Utc),
             TargetAtUtc = DateTime.SpecifyKind(forecast.TargetAtUtc, DateTimeKind.Utc),
+            Charts = includeCharts ? MapCharts(forecast) : null,
             Outcome = forecast.Outcome is null
                 ? null
                 : new FuturesMultiverseOutcomeDto
@@ -263,9 +264,39 @@ public sealed class FuturesMultiverseQueryService(
         };
     }
 
+    /// <summary>
+    /// Maps the aggregated chart payload recorded with the very simulation execution that
+    /// produced the official probabilities. Returns null for historical executions without
+    /// aggregates or for payloads inconsistent with the recorded universe counts, in which
+    /// case the public page shows its localized unavailability notice.
+    /// </summary>
+    private static FuturesMultiverseChartsDto? MapCharts(FuturesMultiverseForecast forecast)
+    {
+        var charts = FuturesMultiverseChartPayload.Deserialize(forecast.ChartPayloadJson);
+        if (!FuturesMultiverseChartPayload.IsValidForForecast(charts, forecast.TotalUniverses))
+            return null;
+
+        // Illustrative trajectories are never persisted; they are rebuilt from the recorded
+        // seed and estimated parameters of the same execution, keeping the payload light.
+        FuturesMultiverseChartPayload.RestoreIllustrativePaths(
+            charts!,
+            forecast.SimulationSeed,
+            forecast.DriftA,
+            forecast.DriftB,
+            forecast.VolatilityA,
+            forecast.VolatilityB,
+            forecast.Correlation,
+            forecast.HorizonMinutes,
+            forecast.CandleIntervalMinutes);
+
+        charts!.ForecastId = forecast.ForecastId;
+        charts!.GeneratedAtUtc = DateTime.SpecifyKind(forecast.GeneratedAtUtc, DateTimeKind.Utc);
+        charts!.MinimumAdvantagePercentagePoints = forecast.MinimumAdvantagePercentagePoints;
+        return charts;
+    }
+
     private static string BuildLatestCacheKey(long generation, int matchId)
         => $"futures-multiverse:v{generation}:latest:{matchId}";
-
     private static string BuildHistoryCacheKey(long generation, int matchId, int take)
         => $"futures-multiverse:v{generation}:history:{matchId}:{take}";
 }

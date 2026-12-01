@@ -386,6 +386,180 @@ public sealed class FuturesMultiverseSimulatorTests
             FuturesMultiverseEvaluator.ComputeValidationReport(samples.Reverse()));
     }
 
+    [Theory]
+    [InlineData(0.0, 0.0, 0.0025, 0.0025, 0.25, 0.2)]
+    [InlineData(0.00035, -0.00015, 0.0020, 0.0022, 0.20, 0.2)]
+    [InlineData(-0.00020, 0.00030, 0.0065, 0.0070, 0.10, 0.5)]
+    [InlineData(0.0, 0.0, 0.0025, 0.0025, 1.0, 0.2)]
+    [InlineData(0.0, 0.0, 0.0025, 0.0025, -1.0, 1.0)]
+    [InlineData(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)]
+    public void SimulateWithDiagnostics_HistogramsPercentilesAndMarginClassification_AreMathematicallyConsistent(
+        double meanA,
+        double meanB,
+        double volA,
+        double volB,
+        double correlation,
+        decimal marginPp)
+    {
+        var options = new FuturesMultiverseOptions
+        {
+            MinimumAdvantagePercentagePoints = marginPp,
+            TotalUniverses = 10_000
+        };
+        var parameters = new MultiverseEstimatedParameters(
+            ReferencePriceA: 100m,
+            ReferencePriceB: 50m,
+            ReferenceTimeUtc: BaseAsOfUtc,
+            AlignedReturnPairs: 1440,
+            MeanLogReturnA: meanA,
+            MeanLogReturnB: meanB,
+            DriftA: meanA + 0.5 * volA * volA,
+            DriftB: meanB + 0.5 * volB * volB,
+            VolatilityA: volA,
+            VolatilityB: volB,
+            Correlation: correlation);
+
+        var diag = FuturesMultiverseSimulator.SimulateFromParametersWithDiagnostics(
+            "SKY", "QTUM", parameters, BaseAsOfUtc, 20261201L, options);
+
+        Assert.True(diag.Result.IsAvailable);
+        Assert.Equal(10_000, diag.Result.WinsA + diag.Result.WinsB + diag.Result.Draws);
+        Assert.Equal(24, diag.ReturnHistogram.Count);
+        Assert.Equal(24, diag.SpreadHistogram.Count);
+        Assert.Equal(10_000, diag.ReturnHistogram.Sum(b => b.CountA));
+        Assert.Equal(10_000, diag.ReturnHistogram.Sum(b => b.CountB));
+        Assert.Equal(10_000, diag.SpreadHistogram.Sum(b => b.Count));
+        Assert.All(diag.ReturnHistogram, b =>
+        {
+            Assert.True(b.MinPercent <= b.MaxPercent);
+            Assert.True(b.CountA >= 0 && b.CountB >= 0);
+        });
+        Assert.All(diag.SpreadHistogram, b =>
+        {
+            Assert.True(b.MinPercentagePoints <= b.MaxPercentagePoints);
+            Assert.True(b.Count >= 0);
+        });
+
+        AssertMonotonicDistribution(diag.DistributionA);
+        AssertMonotonicDistribution(diag.DistributionB);
+        AssertMonotonicDistribution(diag.SpreadDistribution);
+
+        if (volA == 0.0 && volB == 0.0 && marginPp == 0m)
+        {
+            Assert.Equal(10_000, diag.Result.Draws);
+            Assert.All(diag.SpreadHistogram.Where(b => b.Count > 0), b =>
+                Assert.Equal(MultiverseOutcome.Draw, b.DominantOutcome));
+        }
+    }
+
+    [Fact]
+    public void SimulateWithDiagnostics_IllustrativePaths_AreDeterministicAndDoNotInterfereWithOfficialCounts()
+    {
+        var seriesA = BuildLogLinearSeries(100m, 200, i => 0.00018 + Math.Sin(i * 0.23) * 0.0018);
+        var seriesB = BuildLogLinearSeries(40m, 200, i => -0.00008 + Math.Cos(i * 0.21) * 0.0016);
+        var options = new FuturesMultiverseOptions();
+        var req = new MultiverseSimulationRequest("SKY", "QTUM", seriesA, seriesB, BaseAsOfUtc, 20261299L, options);
+
+        var official = FuturesMultiverseSimulator.Simulate(req);
+        var diag0 = FuturesMultiverseSimulator.SimulateWithDiagnostics(req, histogramBinCount: 24, illustrativePathCount: 0, illustrativePathSteps: 18);
+        var diag12 = FuturesMultiverseSimulator.SimulateWithDiagnostics(req, histogramBinCount: 24, illustrativePathCount: 12, illustrativePathSteps: 18);
+        var diag24 = FuturesMultiverseSimulator.SimulateWithDiagnostics(req, histogramBinCount: 24, illustrativePathCount: 24, illustrativePathSteps: 30);
+
+        Assert.Equal(official, diag0.Result);
+        Assert.Equal(official, diag12.Result);
+        Assert.Equal(official, diag24.Result);
+        Assert.Equal(12, diag12.IllustrativePaths.Count);
+
+        var rebuilt = FuturesMultiverseSimulator.GenerateIllustrativePaths(
+            official.Seed,
+            official.DriftA,
+            official.DriftB,
+            official.VolatilityA,
+            official.VolatilityB,
+            official.Correlation,
+            official.HorizonMinutes,
+            official.CandleIntervalMinutes,
+            12,
+            18);
+
+        Assert.Equal(12, rebuilt.Length);
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Equal(diag12.IllustrativePaths[i].ReturnPercentSeriesA, rebuilt[i].ReturnPercentSeriesA);
+            Assert.Equal(diag12.IllustrativePaths[i].ReturnPercentSeriesB, rebuilt[i].ReturnPercentSeriesB);
+            Assert.Equal(19, rebuilt[i].ReturnPercentSeriesA.Length);
+            Assert.Equal(0.0, rebuilt[i].ReturnPercentSeriesA[0]);
+            Assert.Equal(0.0, rebuilt[i].ReturnPercentSeriesB[0]);
+        }
+
+        var distinctSeedPaths = FuturesMultiverseSimulator.GenerateIllustrativePaths(
+            official.Seed + 1,
+            official.DriftA,
+            official.DriftB,
+            official.VolatilityA,
+            official.VolatilityB,
+            official.Correlation,
+            official.HorizonMinutes,
+            official.CandleIntervalMinutes,
+            12,
+            18);
+        Assert.NotEqual(rebuilt[0].ReturnPercentSeriesA, distinctSeedPaths[0].ReturnPercentSeriesA);
+    }
+
+    [Fact]
+    public void FuturesMultiverseChartPayload_RoundTripsValidAggregatesAndRejectsCorruptOrMismatchedData()
+    {
+        var seriesA = BuildLogLinearSeries(100m, 200, i => 0.00018 + Math.Sin(i * 0.23) * 0.0018);
+        var seriesB = BuildLogLinearSeries(40m, 200, i => -0.00008 + Math.Cos(i * 0.21) * 0.0016);
+        var options = new FuturesMultiverseOptions();
+        var diag = FuturesMultiverseSimulator.SimulateWithDiagnostics(
+            new MultiverseSimulationRequest("SKY", "QTUM", seriesA, seriesB, BaseAsOfUtc, 20261201L, options));
+
+        var compact = FuturesMultiverseChartPayload.FromDiagnostic(diag, includeIllustrativePaths: false);
+        Assert.Empty(compact.IllustrativePaths);
+
+        var json = FuturesMultiverseChartPayload.Serialize(compact);
+        var restored = FuturesMultiverseChartPayload.Deserialize(json);
+        Assert.True(FuturesMultiverseChartPayload.IsValidForForecast(restored, 10_000));
+
+        FuturesMultiverseChartPayload.RestoreIllustrativePaths(
+            restored!,
+            diag.Result.Seed,
+            diag.Result.DriftA,
+            diag.Result.DriftB,
+            diag.Result.VolatilityA,
+            diag.Result.VolatilityB,
+            diag.Result.Correlation,
+            diag.Result.HorizonMinutes,
+            diag.Result.CandleIntervalMinutes);
+
+        Assert.True(FuturesMultiverseChartPayload.IsValidForForecast(restored, 10_000));
+        Assert.Equal(12, restored!.IllustrativePaths.Count);
+        Assert.All(restored.IllustrativePaths, p =>
+        {
+            Assert.Equal(19, p.ReturnPercentSeriesA.Count);
+            Assert.Equal(0.0, p.ReturnPercentSeriesA[0]);
+            Assert.Equal(0.0, p.ReturnPercentSeriesB[0]);
+        });
+
+        Assert.Null(FuturesMultiverseChartPayload.Deserialize("{not-json"));
+        Assert.False(FuturesMultiverseChartPayload.IsValidForForecast(null, 10_000));
+        Assert.False(FuturesMultiverseChartPayload.IsValidForForecast(restored, 9_999));
+
+        restored.ReturnHistogram[0].CountA += 1;
+        Assert.False(FuturesMultiverseChartPayload.IsValidForForecast(restored, 10_000));
+    }
+
+    private static void AssertMonotonicDistribution(MultiverseDistributionSummary d)
+    {
+        Assert.True(double.IsFinite(d.MeanPercent));
+        Assert.True(double.IsFinite(d.StdDevPercent) && d.StdDevPercent >= 0.0);
+        Assert.True(d.MinPercent <= d.P05Percent + 1e-12);
+        Assert.True(d.P05Percent <= d.P50Percent + 1e-12);
+        Assert.True(d.P50Percent <= d.P95Percent + 1e-12);
+        Assert.True(d.P95Percent <= d.MaxPercent + 1e-12);
+    }
+
     private static PriceObservation[] BuildLogLinearSeries(
         decimal startPrice,
         int candleCount,

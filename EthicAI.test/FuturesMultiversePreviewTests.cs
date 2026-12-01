@@ -73,6 +73,7 @@ public sealed class FuturesMultiversePreviewTests
             {
                 Assert.False(run1.Diagnostic.Result.IsAvailable);
                 Assert.Equal("insufficient_historical_data", run1.Diagnostic.Result.UnavailableReason);
+                Assert.Null(run1.ForecastDto.Charts);
             }
             else
             {
@@ -83,6 +84,13 @@ public sealed class FuturesMultiversePreviewTests
                 Assert.Equal(run1.Diagnostic.Result.WinsA, run1.Diagnostic.RevealCheckpoints[^1].WinsA);
                 Assert.Equal(run1.Diagnostic.Result.WinsB, run1.Diagnostic.RevealCheckpoints[^1].WinsB);
                 Assert.Equal(run1.Diagnostic.Result.Draws, run1.Diagnostic.RevealCheckpoints[^1].Draws);
+                Assert.NotNull(run1.ForecastDto.Charts);
+                Assert.Equal(24, run1.ForecastDto.Charts!.ReturnHistogram.Count);
+                Assert.Equal(24, run1.ForecastDto.Charts.SpreadHistogram.Count);
+                Assert.Equal(run1.Diagnostic.Result.TotalUniverses, run1.ForecastDto.Charts.ReturnHistogram.Sum(b => b.CountA));
+                Assert.Equal(run1.Diagnostic.Result.TotalUniverses, run1.ForecastDto.Charts.ReturnHistogram.Sum(b => b.CountB));
+                Assert.Equal(run1.Diagnostic.Result.TotalUniverses, run1.ForecastDto.Charts.SpreadHistogram.Sum(b => b.Count));
+                Assert.Equal(12, run1.ForecastDto.Charts.IllustrativePaths.Count);
             }
         }
     }
@@ -188,6 +196,10 @@ public sealed class FuturesMultiversePreviewTests
         Assert.Contains("@page \"/dev/futures-multiverse-preview\"", razor);
         Assert.Contains("@layout BlankLayout", razor);
         Assert.Contains("noindex,nofollow,noarchive", razor);
+        Assert.Contains("<FuturesMultiverseCharts", razor);
+        Assert.DoesNotContain("BuildReturnHistogramSvg", razor);
+        Assert.DoesNotContain("BuildSpreadHistogramSvg", razor);
+        Assert.DoesNotContain("BuildIllustrativePathsSvg", razor);
         Assert.DoesNotContain("CriptoVersusApiClient", razor);
         Assert.DoesNotContain("DashboardHubClient", razor);
         Assert.DoesNotContain("EthicAIDbContext", razor);

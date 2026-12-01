@@ -1,0 +1,229 @@
+/* Futures Multiverse analytical charts: official palette
+   #171c26 background, #1e2430 cards, #c1f20f Asset A, #185957/#5ae2da Asset B, #737a82 draws. */
+.fm-charts {
+    --fm-charts-bg: var(--fm-bg, #171c26);
+    --fm-charts-surface: var(--fm-surface, #1e2430);
+    --fm-charts-a: var(--fm-side-a, var(--fm-a, #c1f20f));
+    --fm-charts-b: var(--fm-side-b, var(--fm-b, #185957));
+    --fm-charts-b-ink: var(--fm-side-b-ink, var(--fm-b-ink, #5ae2da));
+    --fm-charts-draw: var(--fm-draw, #737a82);
+    --fm-charts-text: var(--fm-text, #f3f5f7);
+    --fm-charts-muted: var(--fm-text-muted, var(--fm-muted, #c2ccd9));
+    --fm-charts-soft: var(--fm-text-soft, var(--fm-soft, #97a4b5));
+    --fm-charts-border: var(--fm-border, rgba(243, 245, 247, 0.14));
+
+    display: grid;
+    gap: 1rem;
+    color: var(--fm-charts-text);
+    min-width: 0;
+}
+
+.fm-charts--unavailable {
+    display: block;
+}
+
+.fm-charts__notice {
+    padding: clamp(1.1rem, 2.6vw, 1.8rem);
+    border-radius: 14px;
+    background: var(--fm-charts-surface);
+    border: 1px solid var(--fm-charts-border);
+    text-align: center;
+    display: grid;
+    justify-items: center;
+    gap: 0.55rem;
+}
+
+.fm-charts__spinner {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 3px solid rgba(243, 245, 247, 0.2);
+    border-top-color: var(--fm-charts-a);
+    animation: fm-charts-spin 0.9s linear infinite;
+}
+
+@keyframes fm-charts-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.fm-charts__notice h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+
+.fm-charts__notice p {
+    margin: 0;
+    max-width: 62ch;
+    color: var(--fm-charts-muted);
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+
+.fm-charts__card {
+    background: var(--fm-charts-surface);
+    border: 1px solid var(--fm-charts-border);
+    border-radius: 14px;
+    padding: clamp(0.85rem, 1.8vw, 1.25rem);
+    display: grid;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.fm-charts__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.65rem 1rem;
+}
+
+.fm-charts__head h2 {
+    margin: 0.35rem 0 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.fm-charts__subtitle {
+    margin: 0.28rem 0 0;
+    color: var(--fm-charts-muted);
+    font-size: 0.84rem;
+}
+
+.fm-charts__tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.62rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.fm-charts__tag--terminal {
+    background: rgba(193, 242, 15, 0.14);
+    color: var(--fm-charts-a);
+    border: 1px solid rgba(193, 242, 15, 0.4);
+}
+
+.fm-charts__tag--paths {
+    background: rgba(90, 226, 218, 0.14);
+    color: var(--fm-charts-b-ink);
+    border: 1px solid rgba(90, 226, 218, 0.4);
+}
+
+.fm-charts__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    font-size: 0.8rem;
+    color: var(--fm-charts-muted);
+}
+
+.fm-charts__legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.fm-charts__swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+}
+
+.fm-charts__swatch--a { background: var(--fm-charts-a); }
+.fm-charts__swatch--b { background: var(--fm-charts-b-ink); }
+.fm-charts__swatch--draw { background: var(--fm-charts-draw); }
+
+.fm-charts__pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+    min-width: 0;
+}
+
+.fm-charts__svg-box {
+    background: var(--fm-charts-bg);
+    border: 1px solid var(--fm-charts-border);
+    border-radius: 12px;
+    padding: 0.7rem 0.85rem;
+    display: grid;
+    gap: 0.45rem;
+    align-content: start;
+    min-width: 0;
+}
+
+.fm-charts__caption {
+    margin: 0;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--fm-charts-muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.45rem;
+}
+
+.fm-charts__formula {
+    font-weight: 600;
+    color: var(--fm-charts-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.fm-charts__svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.fm-charts__quantiles {
+    display: grid;
+    gap: 0.22rem;
+    font-size: 0.76rem;
+    color: var(--fm-charts-soft);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.fm-charts__quantiles-legend {
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.fm-charts__distinction {
+    margin: 0;
+    padding: 0.62rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid rgba(90, 226, 218, 0.28);
+    background: rgba(24, 89, 87, 0.22);
+    color: var(--fm-charts-muted);
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+@media (max-width: 960px) {
+    .fm-charts__pair {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 680px) {
+    .fm-charts__card {
+        padding: 0.75rem;
+    }
+
+    .fm-charts__svg-box {
+        padding: 0.6rem 0.65rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fm-charts,
+    .fm-charts * {
+        transition: none !important;
+        animation: none !important;
+    }
+}

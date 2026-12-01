@@ -38,6 +38,16 @@ public sealed class FuturesMultiverseCycleServiceTests
         Assert.Equal("QTUM", forecast.AssetB);
         Assert.Equal(10_000, forecast.TotalUniverses);
         Assert.Equal(10_000, forecast.WinsA + forecast.WinsB + forecast.Draws);
+        Assert.False(string.IsNullOrWhiteSpace(forecast.ChartPayloadJson));
+
+        var charts = FuturesMultiverseChartPayload.Deserialize(forecast.ChartPayloadJson);
+        Assert.True(FuturesMultiverseChartPayload.IsValidForForecast(charts, 10_000));
+        Assert.Equal(24, charts!.ReturnHistogram.Count);
+        Assert.Equal(24, charts.SpreadHistogram.Count);
+        Assert.Equal(forecast.MinimumAdvantagePercentagePoints, charts.MinimumAdvantagePercentagePoints);
+        Assert.Equal(12, charts.IllustrativePathCount);
+        Assert.Equal(18, charts.IllustrativePathSteps);
+        Assert.Empty(charts.IllustrativePaths);
 
         var match = await db.Match.AsNoTracking().SingleAsync(m => m.MatchId == 58101);
         Assert.Equal(2, match.ScoreA);
@@ -75,7 +85,14 @@ public sealed class FuturesMultiverseCycleServiceTests
 
         var third = await service.RunCycleAsync(CycleNowUtc.AddSeconds(65), CancellationToken.None);
         Assert.Equal(1, third.ForecastsPersisted);
-        Assert.Equal(2, await db.FuturesMultiverseForecast.CountAsync(f => f.MatchId == 58102));
+        var stored = await db.FuturesMultiverseForecast
+            .AsNoTracking()
+            .Where(f => f.MatchId == 58102)
+            .OrderBy(f => f.GeneratedAtUtc)
+            .ToListAsync();
+        Assert.Equal(2, stored.Count);
+        Assert.All(stored, f => Assert.True(FuturesMultiverseChartPayload.IsValidForForecast(
+            FuturesMultiverseChartPayload.Deserialize(f.ChartPayloadJson), f.TotalUniverses)));
     }
 
     [Fact]

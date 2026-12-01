@@ -412,6 +412,76 @@ public static class FuturesMultiverseSimulator
         FuturesMultiverseOptions options)
         => SimulateCore(assetA, assetB, parameters, generatedAtUtc, seed, options, collector: null);
 
+    /// <summary>
+    /// Deterministically rebuilds the illustrative multi-step GBM trajectories for a recorded
+    /// simulation execution. The PRNG stream is derived exclusively from <paramref name="seed"/>,
+    /// so the samples never interfere with the terminal universes and always reproduce the exact
+    /// series generated alongside the official probabilities. Volatility and correlation follow
+    /// the same correlated GBM increments used by the terminal model.
+    /// </summary>
+    public static MultiverseIllustrativePath[] GenerateIllustrativePaths(
+        long seed,
+        double driftA,
+        double driftB,
+        double volatilityA,
+        double volatilityB,
+        double correlation,
+        int horizonMinutes,
+        int candleIntervalMinutes,
+        int pathCount,
+        int pathSteps)
+    {
+        if (pathCount <= 0 || pathSteps <= 0)
+            return [];
+
+        // Same bounds enforced by SimulateFromParametersWithDiagnostics for its diagnostic sample.
+        pathCount = Math.Clamp(pathCount, 0, 32);
+        pathSteps = Math.Clamp(pathSteps, 2, 60);
+
+        // Separate derived PRNG stream so multi-step visual paths never interfere with terminal universes.
+        var pathSeed = unchecked((ulong)seed) ^ 0x517CC1B727220A95UL;
+        var rng = new Xoshiro256StarStar(pathSeed);
+
+        var stepsT = (double)horizonMinutes / Math.Max(1, candleIntervalMinutes);
+        var dt = stepsT / pathSteps;
+        var sqrtDt = Math.Sqrt(dt);
+
+        var driftStepA = (driftA - 0.5 * volatilityA * volatilityA) * dt;
+        var driftStepB = (driftB - 0.5 * volatilityB * volatilityB) * dt;
+        var volStepA = Math.Max(0.0, volatilityA) * sqrtDt;
+        var volStepB = Math.Max(0.0, volatilityB) * sqrtDt;
+
+        var rho = double.IsFinite(correlation)
+            ? Math.Clamp(correlation, -1.0, 1.0)
+            : 0.0;
+        var corrOrthogonal = Math.Sqrt(Math.Max(0.0, 1.0 - rho * rho));
+
+        var paths = new MultiverseIllustrativePath[pathCount];
+        for (var p = 0; p < pathCount; p++)
+        {
+            var seriesA = new double[pathSteps + 1];
+            var seriesB = new double[pathSteps + 1];
+            double cumA = 0.0, cumB = 0.0;
+
+            for (var s = 1; s <= pathSteps; s++)
+            {
+                var (x, y) = rng.NextStandardNormalPair();
+                var zA = x;
+                var zB = rho * x + corrOrthogonal * y;
+
+                cumA = Math.Clamp(cumA + driftStepA + volStepA * zA, -700.0, 700.0);
+                cumB = Math.Clamp(cumB + driftStepB + volStepB * zB, -700.0, 700.0);
+
+                seriesA[s] = (Math.Exp(cumA) - 1.0) * 100.0;
+                seriesB[s] = (Math.Exp(cumB) - 1.0) * 100.0;
+            }
+
+            paths[p] = new MultiverseIllustrativePath(p, seriesA, seriesB);
+        }
+
+        return paths;
+    }
+
     public static MultiverseDiagnosticSimulationResult SimulateFromParametersWithDiagnostics(
         string assetA,
         string assetB,
@@ -493,7 +563,8 @@ public static class FuturesMultiverseSimulator
             sumReturnA += returnAPercent;
             sumReturnB += returnBPercent;
 
-            switch (ClassifyUniverseOutcome(returnAPercent, returnBPercent, minMarginDouble))
+            var outcome = ClassifyUniverseOutcome(returnAPercent, returnBPercent, minMarginDouble);
+            switch (outcome)
             {
                 case MultiverseOutcome.AssetA:
                     winsA++;
@@ -506,7 +577,7 @@ public static class FuturesMultiverseSimulator
                     break;
             }
 
-            collector?.Record(i, returnAPercent, returnBPercent, winsA, winsB, draws);
+            collector?.Record(i, returnAPercent, returnBPercent, outcome, winsA, winsB, draws);
         }
 
         var probA = (double)winsA / totalUniverses;
@@ -659,6 +730,7 @@ public static class FuturesMultiverseSimulator
         private readonly double[] _returnsA;
         private readonly double[] _returnsB;
         private readonly double[] _spreads;
+        private readonly MultiverseOutcome[] _outcomes;
         private readonly int _totalUniverses;
         private readonly int _histogramBinCount;
         private readonly int _illustrativePathCount;
@@ -679,14 +751,23 @@ public static class FuturesMultiverseSimulator
             _returnsA = new double[totalUniverses];
             _returnsB = new double[totalUniverses];
             _spreads = new double[totalUniverses];
+            _outcomes = new MultiverseOutcome[totalUniverses];
             _checkpoints[0] = new MultiverseRevealCheckpoint(0, 0, 0, 0, 0);
         }
 
-        public void Record(int index, double returnAPercent, double returnBPercent, int winsA, int winsB, int draws)
+        public void Record(
+            int index,
+            double returnAPercent,
+            double returnBPercent,
+            MultiverseOutcome outcome,
+            int winsA,
+            int winsB,
+            int draws)
         {
             _returnsA[index] = returnAPercent;
             _returnsB[index] = returnBPercent;
             _spreads[index] = returnAPercent - returnBPercent;
+            _outcomes[index] = outcome;
 
             var revealedCount = index + 1;
             while (_nextCheckpointStep <= 100 && revealedCount >= CheckpointThreshold(_nextCheckpointStep, _totalUniverses))
@@ -712,7 +793,7 @@ public static class FuturesMultiverseSimulator
             var distSpread = SummarizeDistribution(_spreads);
             var empiricalCorrelation = ComputePearsonCorrelation(_returnsA, _returnsB);
             var returnHist = BuildReturnHistogram(_returnsA, _returnsB, _histogramBinCount);
-            var spreadHist = BuildSpreadHistogram(_spreads, (double)options.ClampedMinimumAdvantagePercentagePoints, _histogramBinCount);
+            var spreadHist = BuildSpreadHistogram(_spreads, _outcomes, (double)options.ClampedMinimumAdvantagePercentagePoints, _histogramBinCount);
             var paths = BuildIllustrativePaths(parameters, seed, options, _illustrativePathCount, _illustrativePathSteps);
 
             return new MultiverseDiagnosticSimulationResult(
@@ -858,7 +939,11 @@ public static class FuturesMultiverseSimulator
             return bins;
         }
 
-        private static MultiverseSpreadBin[] BuildSpreadHistogram(double[] spreads, double minMargin, int binCount)
+        private static MultiverseSpreadBin[] BuildSpreadHistogram(
+            double[] spreads,
+            MultiverseOutcome[] outcomes,
+            double minMargin,
+            int binCount)
         {
             var min = double.PositiveInfinity;
             var max = double.NegativeInfinity;
@@ -878,11 +963,26 @@ public static class FuturesMultiverseSimulator
             }
 
             var counts = new int[binCount];
+            var winsAByBin = new int[binCount];
+            var winsBByBin = new int[binCount];
+            var drawsByBin = new int[binCount];
             var width = (max - min) / binCount;
             for (var i = 0; i < spreads.Length; i++)
             {
                 var idx = Math.Clamp((int)Math.Floor((spreads[i] - min) / width), 0, binCount - 1);
                 counts[idx]++;
+                switch (outcomes[i])
+                {
+                    case MultiverseOutcome.AssetA:
+                        winsAByBin[idx]++;
+                        break;
+                    case MultiverseOutcome.AssetB:
+                        winsBByBin[idx]++;
+                        break;
+                    default:
+                        drawsByBin[idx]++;
+                        break;
+                }
             }
 
             var bins = new MultiverseSpreadBin[binCount];
@@ -891,11 +991,30 @@ public static class FuturesMultiverseSimulator
                 var bMin = min + b * width;
                 var bMax = b == binCount - 1 ? max : min + (b + 1) * width;
                 var mid = (bMin + bMax) * 0.5;
-                var dominant = ClassifyUniverseOutcome(mid, 0.0, minMargin);
+                var dominant = counts[b] == 0
+                    ? ClassifyUniverseOutcome(mid, 0.0, minMargin)
+                    : ResolveBinDominantOutcome(winsAByBin[b], winsBByBin[b], drawsByBin[b], mid, minMargin);
                 bins[b] = new MultiverseSpreadBin(bMin, bMax, counts[b], dominant);
             }
 
             return bins;
+        }
+
+        private static MultiverseOutcome ResolveBinDominantOutcome(
+            int winsA,
+            int winsB,
+            int draws,
+            double binMidpoint,
+            double minMargin)
+        {
+            if (winsA > winsB && winsA > draws)
+                return MultiverseOutcome.AssetA;
+            if (winsB > winsA && winsB > draws)
+                return MultiverseOutcome.AssetB;
+            if (draws > winsA && draws > winsB)
+                return MultiverseOutcome.Draw;
+
+            return ClassifyUniverseOutcome(binMidpoint, 0.0, minMargin);
         }
 
         private static MultiverseIllustrativePath[] BuildIllustrativePaths(
@@ -904,52 +1023,16 @@ public static class FuturesMultiverseSimulator
             FuturesMultiverseOptions options,
             int pathCount,
             int pathSteps)
-        {
-            if (pathCount <= 0 || pathSteps <= 0)
-                return [];
-
-            // Separate derived PRNG stream so multi-step visual paths never interfere with terminal universes.
-            var pathSeed = unchecked((ulong)seed) ^ 0x517CC1B727220A95UL;
-            var rng = new Xoshiro256StarStar(pathSeed);
-
-            var stepsT = (double)options.ClampedHorizonMinutes / options.ClampedCandleIntervalMinutes;
-            var dt = stepsT / pathSteps;
-            var sqrtDt = Math.Sqrt(dt);
-
-            var driftStepA = (parameters.DriftA - 0.5 * parameters.VolatilityA * parameters.VolatilityA) * dt;
-            var driftStepB = (parameters.DriftB - 0.5 * parameters.VolatilityB * parameters.VolatilityB) * dt;
-            var volStepA = Math.Max(0.0, parameters.VolatilityA) * sqrtDt;
-            var volStepB = Math.Max(0.0, parameters.VolatilityB) * sqrtDt;
-
-            var rho = double.IsFinite(parameters.Correlation)
-                ? Math.Clamp(parameters.Correlation, -1.0, 1.0)
-                : 0.0;
-            var corrOrthogonal = Math.Sqrt(Math.Max(0.0, 1.0 - rho * rho));
-
-            var paths = new MultiverseIllustrativePath[pathCount];
-            for (var p = 0; p < pathCount; p++)
-            {
-                var seriesA = new double[pathSteps + 1];
-                var seriesB = new double[pathSteps + 1];
-                double cumA = 0.0, cumB = 0.0;
-
-                for (var s = 1; s <= pathSteps; s++)
-                {
-                    var (x, y) = rng.NextStandardNormalPair();
-                    var zA = x;
-                    var zB = rho * x + corrOrthogonal * y;
-
-                    cumA = Math.Clamp(cumA + driftStepA + volStepA * zA, -700.0, 700.0);
-                    cumB = Math.Clamp(cumB + driftStepB + volStepB * zB, -700.0, 700.0);
-
-                    seriesA[s] = (Math.Exp(cumA) - 1.0) * 100.0;
-                    seriesB[s] = (Math.Exp(cumB) - 1.0) * 100.0;
-                }
-
-                paths[p] = new MultiverseIllustrativePath(p, seriesA, seriesB);
-            }
-
-            return paths;
-        }
+            => FuturesMultiverseSimulator.GenerateIllustrativePaths(
+                seed,
+                parameters.DriftA,
+                parameters.DriftB,
+                parameters.VolatilityA,
+                parameters.VolatilityB,
+                parameters.Correlation,
+                options.ClampedHorizonMinutes,
+                options.ClampedCandleIntervalMinutes,
+                pathCount,
+                pathSteps);
     }
 }

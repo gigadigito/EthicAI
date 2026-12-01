@@ -50,7 +50,7 @@ The root Dockerfile remains the existing API image mechanism. Web and Worker pro
 
 ## PostgreSQL homologation gate
 
-API and Worker currently run EF migrations at startup. In homologation, start exactly one migration-owning process first with the feature disabled. Verify migration `20261201120000_AddFuturesMultiversePersistence`, table/index creation, the unique key, both immutable-update triggers and advisory-lock behavior. Run concurrent Worker instances only to prove that one forecast is persisted for the same match/as-of instant. Measure lock waits with the existing PostgreSQL observability tooling. Production migration remains forbidden without explicit authorization and a database backup/restore point.
+API and Worker currently run EF migrations at startup. In homologation, start exactly one migration-owning process first with the feature disabled. Verify migrations `20261201120000_AddFuturesMultiversePersistence` and `20261201220000_AddFuturesMultiverseChartPayload`, table/index creation, the nullable `tx_chart_payload jsonb` column on `futures_multiverse_forecast`, the unique key, both immutable-update triggers and advisory-lock behavior. Legacy rows created before `20261201220000_AddFuturesMultiverseChartPayload` keep `tx_chart_payload = NULL` without rewriting history, and the public page degrades cleanly with a localized chart-unavailability notice while displaying probabilities, the 100-dot grid, and metrics. Run concurrent Worker instances only to prove that one forecast is persisted for the same match/as-of instant. Measure lock waits with the existing PostgreSQL observability tooling. Production migration remains forbidden without explicit authorization and a database backup/restore point.
 
 ## Health and smoke checks
 
@@ -68,7 +68,7 @@ Capture before/after baselines for Worker RSS, process CPU, cycle duration, main
 
 ## Rollout and rollback
 
-Roll out in this order: database migration (feature off), API, Worker, Web, smoke tests, then enable API/Worker/Web. Roll back immediately by setting `FuturesMultiverse__Enabled=false` on all three processes and restarting them through the existing deployment supervisor. This preserves forecasts for audit and leaves every other modality untouched. If binary rollback is needed, restore the previous Web/API/Worker artifacts. Do not run the migration `Down` in production during ordinary rollback; the additive tables are harmless while disabled and dropping them destroys audit data.
+Roll out in this order: database migrations (`20261201120000_AddFuturesMultiversePersistence` and expand-only `20261201220000_AddFuturesMultiverseChartPayload`, feature off), API, Worker, Web, smoke tests, then enable API/Worker/Web. Roll back immediately by setting `FuturesMultiverse__Enabled=false` on all three processes and restarting them through the existing deployment supervisor. This preserves forecasts for audit and leaves every other modality untouched. If binary rollback is needed, restore the previous Web/API/Worker artifacts. Do not run the migration `Down` in production during ordinary rollback; the additive tables/columns are harmless while disabled and dropping them destroys audit data.
 
 ## Known limits
 

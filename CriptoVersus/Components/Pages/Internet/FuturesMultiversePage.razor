@@ -140,6 +140,9 @@
         <FuturesMultiverseStage Forecast="@_forecast"
                                 Culture="@_culture"
                                 IsMatchFinished="@(_match?.IsFinished == true)">
+            <PostResultContent>
+                <FuturesMultiverseCharts Forecast="@_forecast" Culture="@_culture" />
+            </PostResultContent>
             <UnavailableActions>
                 @if (_match?.IsFinished != true)
                 {
@@ -235,7 +238,7 @@
             return;
         }
 
-        if (_forecast is { Available: true })
+        if (_match is not null)
             EnsureRealtimeSubscriptions();
     }
 
@@ -370,6 +373,7 @@
             var changed = _forecast is null
                 || _forecast.ForecastId != latestForecast.ForecastId
                 || _forecast.Available != latestForecast.Available
+                || (_forecast.Charts is null) != (latestForecast.Charts is null)
                 || (_forecast.Outcome is null && latestForecast.Outcome is not null)
                 || (_match?.IsFinished != latestMatch?.IsFinished);
 
