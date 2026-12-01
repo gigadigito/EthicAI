@@ -4238,176 +4238,168 @@
             outline-color: #c1f20f;
         }
 
-        /* HomeMatchActions: três experiências compactas em cima; Match é o CTA principal abaixo. */
+        /* ==================================================
+       HomeMatchActions - Grid unificado
+       ================================================== */
+
         .public-home-arena .home-match-actions {
-            /* Destaque: 2,25rem; cards compactos: 2,15rem (mesma altura nos quatro botões). */
-            --home-match-action-height: 2.25rem;
-            display: flex;
-            flex-direction: column;
+            --home-match-action-height: 40px;
+            --home-match-action-petroleo: #185957;
+            --home-match-action-limao: #c1f20f;
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            grid-template-rows: none !important;
+            grid-auto-rows: var(--home-match-action-height);
+            grid-auto-flow: row;
             align-items: stretch;
+            justify-items: stretch;
             width: 100%;
             min-width: 0;
-            gap: .5rem;
-        }
-
-        .public-home-arena .home-match-actions__secondary {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            align-items: stretch;
-            gap: .35rem;
-            width: 100%;
-            min-width: 0;
-        }
-
-        .public-home-arena .home-match-actions__primary {
-            display: flex;
-            justify-content: center;
-            align-items: stretch;
-            width: 100%;
-            min-width: 0;
-        }
-
-        .public-home-arena .home-match-actions .home-match-actions__link {
-            box-sizing: border-box;
-            display: inline-flex;
-            flex: 0 0 auto;
-            align-items: center;
-            justify-content: center;
-            gap: .3rem;
-            min-width: 0;
-            margin: 0;
-            height: var(--home-match-action-height);
-            min-height: var(--home-match-action-height);
-            max-height: var(--home-match-action-height);
-            padding-block: 0;
-            border-radius: 8px;
-            text-align: center;
-            text-decoration: none;
-            font-weight: 700;
-            letter-spacing: 0;
-            line-height: 1.15;
-            white-space: nowrap;
-            transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
-        }
-
-        .public-home-arena .home-match-actions__secondary > .home-match-actions__link {
-            width: 100%;
-            height: var(--home-match-action-height);
-            min-height: var(--home-match-action-height);
-            max-height: var(--home-match-action-height);
-            padding: 0 .25rem;
-            font-size: .7rem;
-        }
-
-
-        .public-home-arena .home-match-actions__primary >
-        .home-match-actions__link--match {
-            width: 42%;
             max-width: none;
-            height: var(--home-match-action-height);
-            min-height: var(--home-match-action-height);
-            max-height: var(--home-match-action-height);
-            padding: 0 .65rem;
-            font-size: .9rem;
-            color: #171c26;
-            background: #c1f20f;
-            border-color: #c1f20f;
-            box-shadow: 0 6px 18px rgba(193, 242, 15, .12);
+            gap: 6px;
         }
 
+            /* Todos os botões com as mesmas dimensões */
 
-            .public-home-arena .home-match-actions__primary > .home-match-actions__link--match:is(:visited, :active) {
-                color: #171c26;
+            .public-home-arena .home-match-actions > .home-match-actions__link {
+                box-sizing: border-box;
+                display: flex !important;
+                align-items: center;
+                justify-content: center;
+                grid-column: auto !important;
+                grid-row: auto !important;
+                align-self: stretch;
+                justify-self: stretch;
+                width: 100% !important;
+                min-width: 0;
+                max-width: none !important;
+                height: var(--home-match-action-height) !important;
+                min-height: var(--home-match-action-height) !important;
+                max-height: var(--home-match-action-height) !important;
+                margin: 0 !important;
+                padding: 4px 6px !important;
+                gap: 5px;
+                border: 1px solid transparent;
+                border-radius: 8px;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 0;
+                line-height: 1.15;
+                text-align: center;
+                text-decoration: none;
+                white-space: nowrap;
+                box-shadow: none;
+                transform: none;
+                transition: background-color .16s ease, border-color .16s ease;
             }
 
-            .public-home-arena .home-match-actions__primary > .home-match-actions__link--match:is(:hover, :focus-visible) {
-                color: #171c26;
-                background: #d4ff52;
-                border-color: #d4ff52;
-                box-shadow: 0 8px 22px rgba(193, 242, 15, .2);
+            /* Baleia, Pressure e Candle */
+
+            .public-home-arena .home-match-actions >
+            .home-match-actions__link--petroleo {
+                background: var(--home-match-action-petroleo) !important;
+                border-color: var(--home-match-action-petroleo) !important;
+                color: #f3f5f7 !important;
             }
 
-        .public-home-arena .home-match-actions .home-match-actions__link > span {
+                .public-home-arena .home-match-actions >
+                .home-match-actions__link--petroleo:hover {
+                    background: #216f6c !important;
+                    border-color: #63aaa6 !important;
+                    color: #ffffff !important;
+                }
+
+            /* Multiverse e Match */
+
+            .public-home-arena .home-match-actions >
+            .home-match-actions__link--limao {
+                background: var(--home-match-action-limao) !important;
+                border-color: var(--home-match-action-limao) !important;
+                color: #171c26 !important;
+            }
+
+                .public-home-arena .home-match-actions >
+                .home-match-actions__link--limao:hover {
+                    background: #d4ff52 !important;
+                    border-color: #d4ff52 !important;
+                    color: #171c26 !important;
+                }
+
+        /* Textos */
+
+        .public-home-arena .home-match-actions__link > span {
             display: block;
-            overflow: hidden;
             min-width: 0;
+            overflow: hidden;
             text-overflow: ellipsis;
+            white-space: nowrap;
+            color: inherit;
         }
 
-        .public-home-arena .home-match-actions .bi {
+        /* Ícones */
+
+        .public-home-arena .home-match-actions__link > .bi {
             flex: 0 0 auto;
-            font-size: .85rem;
+            font-size: 15px;
             line-height: 1;
-        }
-
-        .public-home-arena .home-match-actions__primary .bi {
-            font-size: 1rem;
+            color: inherit;
         }
 
         .public-home-arena .home-match-actions__whale-icon {
-            width: .9rem;
-            height: .66rem;
+            width: 18px;
+            height: 14px;
             flex: 0 0 auto;
             fill: currentColor;
         }
 
-        .public-home-arena .home-match-actions__link--whale,
-        .public-home-arena .home-match-actions__link--whale:visited,
-        .public-home-arena .home-match-actions__link--pressure,
-        .public-home-arena .home-match-actions__link--pressure:visited,
-        .public-home-arena .home-match-actions__link--candle,
-        .public-home-arena .home-match-actions__link--candle:visited {
-            color: #fff;
-            background: #075b59;
-            border-color: #075b59;
-            box-shadow: none;
+        /* Acessibilidade */
+
+        .public-home-arena .home-match-actions__link:focus-visible {
+            outline: 2px solid #ffffff;
+            outline-offset: 2px;
         }
 
-            .public-home-arena .home-match-actions__link--whale:is(:hover, :focus-visible, :active),
-            .public-home-arena .home-match-actions__link--pressure:is(:hover, :focus-visible, :active),
-            .public-home-arena .home-match-actions__link--candle:is(:hover, :focus-visible, :active) {
-                color: #fff;
-                background: #087873;
-                border-color: #087873;
-                box-shadow: 0 0 0 2px rgba(8, 120, 115, .22);
-            }
+        /* Cards compactos */
 
-        /* Cards pequenos: respeita o espaço reduzido no grid de quatro colunas. */
         .public-home-arena .arena-match-card__actions.home-match-actions {
-            --home-match-action-height: 2.15rem;
-            gap: .38rem;
+            --home-match-action-height: 36px;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            width: 100%;
+            gap: 5px;
         }
 
-            .public-home-arena .arena-match-card__actions.home-match-actions .home-match-actions__secondary > a {
-                height: var(--home-match-action-height);
-                min-height: var(--home-match-action-height);
-                max-height: var(--home-match-action-height);
-                padding: 0 .15rem;
-                font-size: .68rem;
+            .public-home-arena .arena-match-card__actions.home-match-actions >
+            .home-match-actions__link {
+                font-size: 11px;
             }
 
-            .public-home-arena .arena-match-card__actions.home-match-actions .home-match-actions__primary > a {
-                height: var(--home-match-action-height);
-                min-height: var(--home-match-action-height);
-                max-height: var(--home-match-action-height);
-                font-size: .85rem;
-            }
+    /* Mobile */
 
-    @@media (max-width: 480px) {
-        .public-home-arena .home-match-actions__secondary {
-            gap: .25rem;
+    @@media (max-width: 576px) {
+
+        .public-home-arena .home-match-actions {
+            --home-match-action-height: 44px;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 6px;
         }
 
-            .public-home-arena .home-match-actions__secondary > .home-match-actions__link {
-                padding-inline: .12rem;
-                font-size: .66rem;
-            }
+        .public-home-arena .arena-match-card__actions.home-match-actions {
+            --home-match-action-height: 44px;
+        }
 
-        .public-home-arena .home-match-actions__primary > .home-match-actions__link--match {
-            width: 70%;
-            height: var(--home-match-action-height);
-            min-height: var(--home-match-action-height);
-            max-height: var(--home-match-action-height);
+        .public-home-arena .home-match-actions >
+        .home-match-actions__link {
+            font-size: 11px;
+            padding: 4px 6px !important;
+        }
+    }
+
+    /* Redução de movimento */
+
+    @@media (prefers-reduced-motion: reduce) {
+
+        .public-home-arena .home-match-actions__link {
+            transition: none;
         }
     }
 
