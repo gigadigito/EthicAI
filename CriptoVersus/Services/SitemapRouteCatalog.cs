@@ -151,6 +151,9 @@ public static class SitemapRouteCatalog
             "daily", 0.66m, "monthly", 0.56m),
         new("arena-pressure", "/{culture}/tv/pressure/{matchId}/{slug}",
             (routes, culture, id, slug) => routes.BuildArenaPressurePath(culture, id, slug),
+            "hourly", 0.64m, "monthly", 0.54m),
+        new("futures-multiverse", "/{culture}/tv/futures-multiverso/{matchId}/{slug}",
+            (routes, culture, id, slug) => routes.BuildFuturesMultiversePath(culture, id, slug),
             "hourly", 0.64m, "monthly", 0.54m)
     ];
 
@@ -174,7 +177,8 @@ public static class SitemapRouteCatalog
             "Culture-less alias; the page canonicalizes to the localized URL already listed in the sitemap.",
             "/stats", "/stats/matches", "/stats/teams", "/stats/rankings", "/stats/records",
             "/stats/teams/{slug}", "/match/{matchId}/{slug}", "/tv/match/{matchId}/{slug}",
-            "/tv/whale-ocean/{matchId}/{slug}", "/tv/pressure/{matchId}/{slug}"),
+            "/tv/whale-ocean/{matchId}/{slug}", "/tv/pressure/{matchId}/{slug}",
+            "/tv/futures-multiverso/{matchId}/{slug}"),
         new("localized-match-route-aliases", SitemapExclusionKind.AliasRedirect,
             "Alias of the canonical match route (pt uses /partida, other cultures use /match); the middleware 301-redirects to the canonical form.",
             "/pt/match/{matchId}/{slug}",
@@ -205,6 +209,9 @@ public static class SitemapRouteCatalog
         new("arena-pressure-dev-sandbox", SitemapExclusionKind.Diagnostic,
             "Arena Pressure preview (Development only, feature gated).",
             "/dev/arena-pressure-preview"),
+        new("futures-multiverse-dev-sandbox", SitemapExclusionKind.Diagnostic,
+            "Futures Multiverse DEV sandbox (Development only, feature gated; returns 404 otherwise).",
+            "/dev/futures-multiverse-preview"),
         new("candle-battle-arcade-turbo-dev-preview", SitemapExclusionKind.Diagnostic,
             "Candle Battle Arcade Turbo calibration preview (Development only); the gate answers 404 in production.",
             "/dev/candle-battle-arcade-turbo-preview"),

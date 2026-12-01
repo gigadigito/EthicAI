@@ -1,0 +1,574 @@
+@using System.Globalization
+@using BLL.FuturesMultiverse
+@using CriptoVersus.Web.Services
+@using DTOs
+@using Microsoft.JSInterop
+@inject AppCultureService AppCulture
+@inject BrowserTimeZoneService TimeZoneService
+@inject LocalizationService Localization
+@inject MatchSlugHelper MatchSlugHelper
+@inject IJSRuntime JS
+@inject ILogger<FuturesMultiverseStage> Logger
+@implements IAsyncDisposable
+
+@if (Forecast is not { Available: true })
+{
+    <section class="fm-stage fm-stage--unavailable" role="status" aria-live="polite">
+        <div class="fm-unavailable">
+            <h2>@(IsMatchFinished ? T("unavailableFinishedTitle") : T("unavailableLiveTitle"))</h2>
+            <p>@(IsMatchFinished ? T("unavailableFinishedBody") : T("unavailableLiveBody"))</p>
+            @if (!string.IsNullOrWhiteSpace(Forecast?.UnavailableReason))
+            {
+                <span class="fm-unavailable__code">@Forecast.UnavailableReason</span>
+            }
+            @if (UnavailableActions is not null)
+            {
+                <div class="fm-unavailable__actions">
+                    @UnavailableActions
+                </div>
+            }
+        </div>
+    </section>
+}
+else
+{
+    <div @ref="_stageRef" id="@_containerId" class="fm-stage" data-fm-root="@Forecast.MatchId">
+        @if (Forecast.IsBacktest)
+        {
+            <div class="fm-notice fm-notice--backtest" role="note">
+                @T("backtestNotice")
+            </div>
+        }
+
+        <section class="fm-scoreboard" aria-label="@T("dominanceBarTitle")">
+            <article class="fm-side-kpi fm-side-kpi--a">
+                <div class="fm-side-kpi__head">
+                    <span class="fm-marker fm-marker--a" aria-hidden="true"></span>
+                    <span class="fm-side-kpi__name">@EffectiveHeaderLabelA</span>
+                    <small>@T("sideALabel")</small>
+                </div>
+                <strong class="fm-side-kpi__pct" data-fm="pct-a">@FormatProbabilityPercent(EffectiveProbabilityA)</strong>
+                <div class="fm-side-kpi__sub">
+                    <span data-fm="wins-a">@T("universesCount", FormatInt(EffectiveWinsA))</span>
+                    <span class="fm-dot-tally" data-fm="dots-a">@($"{EffectiveDotsA}/100")</span>
+                </div>
+            </article>
+
+            <article class="fm-side-kpi fm-side-kpi--draw">
+                <div class="fm-side-kpi__head">
+                    <span class="fm-marker fm-marker--draw" aria-hidden="true"></span>
+                    <span class="fm-side-kpi__name">@T("drawsLabel")</span>
+                </div>
+                <strong class="fm-side-kpi__pct" data-fm="pct-draw">@FormatProbabilityPercent(EffectiveProbabilityDraw)</strong>
+                <div class="fm-side-kpi__sub">
+                    <span data-fm="wins-draw">@T("universesCount", FormatInt(EffectiveDraws))</span>
+                    <span class="fm-dot-tally" data-fm="dots-draw">@($"{EffectiveDotsDraw}/100")</span>
+                </div>
+            </article>
+
+            <article class="fm-side-kpi fm-side-kpi--b">
+                <div class="fm-side-kpi__head">
+                    <span class="fm-marker fm-marker--b" aria-hidden="true"></span>
+                    <span class="fm-side-kpi__name">@EffectiveHeaderLabelB</span>
+                    <small>@T("sideBLabel")</small>
+                </div>
+                <strong class="fm-side-kpi__pct" data-fm="pct-b">@FormatProbabilityPercent(EffectiveProbabilityB)</strong>
+                <div class="fm-side-kpi__sub">
+                    <span data-fm="wins-b">@T("universesCount", FormatInt(EffectiveWinsB))</span>
+                    <span class="fm-dot-tally" data-fm="dots-b">@($"{EffectiveDotsB}/100")</span>
+                </div>
+            </article>
+        </section>
+
+        <section class="fm-matrix-section" aria-label="@T("matrixAria", FormatInt(Forecast.TotalUniverses), DisplaySymbolA, DisplaySymbolB)">
+            <div class="fm-matrix-grid" data-fm-grid role="img"
+                 aria-label="@T("matrixAria", FormatInt(Forecast.TotalUniverses), DisplaySymbolA, DisplaySymbolB)">
+                @for (var i = 0; i < FinalGrid.Length; i++)
+                {
+                    var isRevealed = !ExternalRevealControl || i < ClampedRevealedDots;
+                    var outcomeToken = isRevealed ? ToDotToken(FinalGrid[i]) : "neutral";
+                    var dotTitle = !isRevealed
+                        ? "..."
+                        : FinalGrid[i] switch
+                        {
+                            MultiverseOutcome.AssetA => DisplaySymbolA,
+                            MultiverseOutcome.AssetB => DisplaySymbolB,
+                            _ => T("drawsLabel")
+                        };
+                    <span class="fm-dot" data-fm-dot="@i" data-outcome="@outcomeToken" title="@dotTitle" aria-hidden="true"></span>
+                }
+            </div>
+
+            <div class="fm-legend">
+                <span class="fm-legend__item">
+                    <span class="fm-marker fm-marker--a" aria-hidden="true"></span>
+                    <span>@DisplaySymbolA</span>
+                </span>
+                <span class="fm-legend__item">
+                    <span class="fm-marker fm-marker--draw" aria-hidden="true"></span>
+                    <span>@T("drawsLabel")</span>
+                </span>
+                <span class="fm-legend__item">
+                    <span class="fm-marker fm-marker--b" aria-hidden="true"></span>
+                    <span>@DisplaySymbolB</span>
+                </span>
+                <span class="fm-legend__note">@T("matrixLegendNote", FormatInt(Math.Max(1, Forecast.TotalUniverses / 100)))</span>
+            </div>
+        </section>
+
+        <section class="fm-dominance" aria-label="@T("dominanceBarTitle")">
+            <div class="fm-dominance__labels">
+                <span class="fm-dominance__label fm-dominance__label--a">
+                    <strong>@DisplaySymbolA</strong>
+                    <span>@FormatProbabilityPercent(EffectiveProbabilityA)</span>
+                </span>
+                <span class="fm-dominance__label fm-dominance__label--draw">
+                    <span>@T("drawsLabel")</span>
+                    <strong>@FormatProbabilityPercent(EffectiveProbabilityDraw)</strong>
+                </span>
+                <span class="fm-dominance__label fm-dominance__label--b">
+                    <span>@FormatProbabilityPercent(EffectiveProbabilityB)</span>
+                    <strong>@DisplaySymbolB</strong>
+                </span>
+            </div>
+
+            <div class="fm-dominance__track" aria-hidden="true">
+                <span class="fm-dominance__seg fm-dominance__seg--a" data-fm="bar-a"
+                      style="width:@FormatCssPercent(EffectiveProbabilityA)"></span>
+                <span class="fm-dominance__seg fm-dominance__seg--draw" data-fm="bar-draw"
+                      style="width:@FormatCssPercent(EffectiveProbabilityDraw)"></span>
+                <span class="fm-dominance__seg fm-dominance__seg--b" data-fm="bar-b"
+                      style="width:@FormatCssPercent(EffectiveProbabilityB)"></span>
+            </div>
+        </section>
+
+        <section class="fm-favorite @FavoriteCssModifier" data-fm="favorite-banner" data-revealed="@(IsFavoriteRevealed ? "true" : "false")" aria-live="polite">
+            <h2>@FavoriteHeadline</h2>
+            <p>@FavoriteSubline</p>
+        </section>
+
+        @if (Forecast.Outcome is { } outcome)
+        {
+            <section class="fm-outcome" aria-label="@T("observedOutcomeTitle", Forecast.HorizonMinutes)">
+                <div class="fm-outcome__head">
+                    <h3>@T("observedOutcomeTitle", Forecast.HorizonMinutes)</h3>
+                    <span class="fm-outcome__badge">
+                        @FormatObservedWinner(outcome)
+                    </span>
+                </div>
+                <div class="fm-outcome__details">
+                    <span>@T("observedReturnsDetail", DisplaySymbolA, FormatSignedPercent(outcome.ActualReturnAPercent), DisplaySymbolB, FormatSignedPercent(outcome.ActualReturnBPercent))</span>
+                    <span>@($"{T("brierScoreLabel")}: {outcome.MulticlassBrierScore.ToString("0.0000", ActiveCultureInfo)}")</span>
+                </div>
+            </section>
+        }
+
+        <section class="fm-metrics" aria-label="@T("metricsTitle")">
+            <h2 class="fm-metrics__title">@T("metricsTitle")</h2>
+            <dl class="fm-metrics__grid">
+                <div>
+                    <dt>@T("totalUniversesLabel")</dt>
+                    <dd>@FormatInt(Forecast.TotalUniverses)</dd>
+                </div>
+                <div>
+                    <dt>@T("lastUpdatedLabel")</dt>
+                    <dd>@FormatUtcTimestamp(Forecast.GeneratedAtUtc)</dd>
+                </div>
+                <div>
+                    <dt>@T("targetHorizonLabel")</dt>
+                    <dd>@FormatUtcTimestamp(Forecast.TargetAtUtc)</dd>
+                </div>
+                <div>
+                    <dt>@T("projectedReturnLabel")</dt>
+                    <dd>@($"{DisplaySymbolA} {FormatSignedPercent(Forecast.ProjectedMeanReturnAPercent)} · {DisplaySymbolB} {FormatSignedPercent(Forecast.ProjectedMeanReturnBPercent)}")</dd>
+                </div>
+                <div>
+                    <dt>@T("volatilityLabel", Forecast.HorizonMinutes)</dt>
+                    <dd>@($"{DisplaySymbolA} {FormatUnsignedPercent(Forecast.HorizonVolatilityAPercent)} · {DisplaySymbolB} {FormatUnsignedPercent(Forecast.HorizonVolatilityBPercent)}")</dd>
+                </div>
+                <div>
+                    <dt>@T("correlationLabel")</dt>
+                    <dd>@FormatCorrelation(Forecast.Correlation)</dd>
+                </div>
+                <div>
+                    <dt>@T("minimumAdvantageLabel")</dt>
+                    <dd>@T("percentagePointsUnit", Forecast.MinimumAdvantagePercentagePoints.ToString("0.##", ActiveCultureInfo))</dd>
+                </div>
+                <div>
+                    <dt>@T("modelVersionLabel")</dt>
+                    <dd>@($"{Forecast.Model} v{Forecast.ModelVersion}")</dd>
+                </div>
+            </dl>
+        </section>
+
+        <footer class="fm-footer">
+            @if (IsMatchFinished)
+            {
+                <p class="fm-footer__separation">@T("officialSeparationNote")</p>
+            }
+            <p class="fm-footer__disclaimer">@T("disclaimer")</p>
+        </footer>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public FuturesMultiverseDto? Forecast { get; set; }
+    [Parameter] public string Culture { get; set; } = AppCultureService.DefaultRouteCulture;
+    [Parameter] public bool IsMatchFinished { get; set; }
+    [Parameter] public string? AssetADisplayName { get; set; }
+    [Parameter] public string? AssetBDisplayName { get; set; }
+    [Parameter] public bool ExternalRevealControl { get; set; }
+    [Parameter] public int RevealedDotCount { get; set; } = MultiverseDotGridAllocator.TotalDots;
+    [Parameter] public int? DisplayWinsA { get; set; }
+    [Parameter] public int? DisplayWinsB { get; set; }
+    [Parameter] public int? DisplayDraws { get; set; }
+    [Parameter] public int? DisplayTotalRevealed { get; set; }
+    [Parameter] public RenderFragment? UnavailableActions { get; set; }
+
+    private readonly SemaphoreSlim _jsGate = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly string _containerId = $"fm-stage-{Guid.NewGuid():N}";
+
+    private ElementReference _stageRef;
+    private IJSObjectReference? _module;
+    private bool _jsMounted;
+    private long? _renderedForecastKey;
+    private bool _disposed;
+
+    private string NormalizedCulture => AppCulture.NormalizeRouteCulture(Culture);
+
+    private string T(string key, params object?[] args)
+        => Localization.T($"futuresMultiverse.{key}", NormalizedCulture, args);
+
+    private CultureInfo ActiveCultureInfo
+    {
+        get
+        {
+            try { return CultureInfo.GetCultureInfo(AppCulture.ToCultureCode(NormalizedCulture)); }
+            catch (CultureNotFoundException) { return CultureInfo.InvariantCulture; }
+        }
+    }
+
+    private string DisplaySymbolA => NormalizeDisplayTicker(Forecast?.AssetA);
+    private string DisplaySymbolB => NormalizeDisplayTicker(Forecast?.AssetB);
+
+    private string EffectiveHeaderLabelA => string.IsNullOrWhiteSpace(AssetADisplayName) || string.Equals(AssetADisplayName.Trim(), DisplaySymbolA, StringComparison.OrdinalIgnoreCase)
+        ? DisplaySymbolA
+        : $"{AssetADisplayName.Trim()} ({DisplaySymbolA})";
+
+    private string EffectiveHeaderLabelB => string.IsNullOrWhiteSpace(AssetBDisplayName) || string.Equals(AssetBDisplayName.Trim(), DisplaySymbolB, StringComparison.OrdinalIgnoreCase)
+        ? DisplaySymbolB
+        : $"{AssetBDisplayName.Trim()} ({DisplaySymbolB})";
+
+    private int ClampedRevealedDots => Math.Clamp(RevealedDotCount, 0, MultiverseDotGridAllocator.TotalDots);
+
+    private bool IsFavoriteRevealed => !ExternalRevealControl || ClampedRevealedDots >= MultiverseDotGridAllocator.TotalDots;
+
+    private int CurrentHorizonMinutes => Forecast?.HorizonMinutes > 0 ? Forecast.HorizonMinutes : 90;
+
+    private MultiverseDotGridAllocator.DotAllocation FinalAllocation => Forecast is { Available: true }
+        ? MultiverseDotGridAllocator.AllocateDots(Forecast.WinsA, Forecast.WinsB, Forecast.Draws)
+        : new MultiverseDotGridAllocator.DotAllocation(0, 0, MultiverseDotGridAllocator.TotalDots);
+
+    private MultiverseOutcome[] FinalGrid => Forecast is { Available: true }
+        ? MultiverseDotGridAllocator.BuildDeterministicGrid(Forecast.WinsA, Forecast.WinsB, Forecast.Draws)
+        : Enumerable.Repeat(MultiverseOutcome.Draw, MultiverseDotGridAllocator.TotalDots).ToArray();
+
+    private int EffectiveWinsA => ExternalRevealControl && DisplayWinsA.HasValue ? Math.Max(0, DisplayWinsA.Value) : (Forecast?.WinsA ?? 0);
+    private int EffectiveWinsB => ExternalRevealControl && DisplayWinsB.HasValue ? Math.Max(0, DisplayWinsB.Value) : (Forecast?.WinsB ?? 0);
+    private int EffectiveDraws => ExternalRevealControl && DisplayDraws.HasValue ? Math.Max(0, DisplayDraws.Value) : (Forecast?.Draws ?? 0);
+
+    private double EffectiveProbabilityA
+    {
+        get
+        {
+            if (!ExternalRevealControl)
+                return Forecast?.ProbabilityA ?? 0.0;
+            var total = DisplayTotalRevealed ?? (EffectiveWinsA + EffectiveWinsB + EffectiveDraws);
+            return total > 0 ? (double)EffectiveWinsA / total : 0.0;
+        }
+    }
+
+    private double EffectiveProbabilityB
+    {
+        get
+        {
+            if (!ExternalRevealControl)
+                return Forecast?.ProbabilityB ?? 0.0;
+            var total = DisplayTotalRevealed ?? (EffectiveWinsA + EffectiveWinsB + EffectiveDraws);
+            return total > 0 ? (double)EffectiveWinsB / total : 0.0;
+        }
+    }
+
+    private double EffectiveProbabilityDraw
+    {
+        get
+        {
+            if (!ExternalRevealControl)
+                return Forecast?.ProbabilityDraw ?? 0.0;
+            var total = DisplayTotalRevealed ?? (EffectiveWinsA + EffectiveWinsB + EffectiveDraws);
+            return total > 0 ? (double)EffectiveDraws / total : 0.0;
+        }
+    }
+
+    private int EffectiveDotsA
+    {
+        get
+        {
+            if (!ExternalRevealControl) return FinalAllocation.DotsA;
+            var grid = FinalGrid;
+            var count = 0;
+            for (var i = 0; i < ClampedRevealedDots; i++)
+                if (grid[i] == MultiverseOutcome.AssetA) count++;
+            return count;
+        }
+    }
+
+    private int EffectiveDotsB
+    {
+        get
+        {
+            if (!ExternalRevealControl) return FinalAllocation.DotsB;
+            var grid = FinalGrid;
+            var count = 0;
+            for (var i = 0; i < ClampedRevealedDots; i++)
+                if (grid[i] == MultiverseOutcome.AssetB) count++;
+            return count;
+        }
+    }
+
+    private int EffectiveDotsDraw
+    {
+        get
+        {
+            if (!ExternalRevealControl) return FinalAllocation.DotsDraw;
+            var grid = FinalGrid;
+            var count = 0;
+            for (var i = 0; i < ClampedRevealedDots; i++)
+                if (grid[i] == MultiverseOutcome.Draw) count++;
+            return count;
+        }
+    }
+
+    private string FavoriteCssModifier
+    {
+        get
+        {
+            if (Forecast is not { Available: true } || !IsFavoriteRevealed || Forecast.IsBalanced || string.IsNullOrWhiteSpace(Forecast.Favorite))
+                return "fm-favorite--balanced";
+
+            return string.Equals(Forecast.Favorite, Forecast.AssetA, StringComparison.OrdinalIgnoreCase)
+                ? "fm-favorite--a"
+                : "fm-favorite--b";
+        }
+    }
+
+    private string FavoriteHeadline
+    {
+        get
+        {
+            if (Forecast is not { Available: true })
+                return string.Empty;
+
+            if (!IsFavoriteRevealed)
+                return $"{ClampedRevealedDots}/100 ({FormatInt(DisplayTotalRevealed ?? 0)} / {FormatInt(Forecast.TotalUniverses)})";
+
+            if (Forecast.IsBalanced || string.IsNullOrWhiteSpace(Forecast.Favorite))
+                return T("balancedHeadline");
+
+            return T("favoriteHeadline", NormalizeDisplayTicker(Forecast.Favorite));
+        }
+    }
+
+    private string FavoriteSubline
+    {
+        get
+        {
+            if (Forecast is not { Available: true })
+                return string.Empty;
+
+            if (!IsFavoriteRevealed)
+                return T("probabilisticBadge");
+
+            if (Forecast.IsBalanced || string.IsNullOrWhiteSpace(Forecast.Favorite))
+                return T("balancedSubline", CurrentHorizonMinutes);
+
+            var isA = string.Equals(Forecast.Favorite, Forecast.AssetA, StringComparison.OrdinalIgnoreCase);
+            var wins = isA ? Forecast.WinsA : Forecast.WinsB;
+            var pct = isA ? Forecast.ProbabilityA : Forecast.ProbabilityB;
+            return T("favoriteSubline", FormatInt(wins), FormatInt(Forecast.TotalUniverses), FormatProbabilityPercent(pct));
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await TimeZoneService.EnsureInitializedAsync();
+
+        if (_disposed || _disposeCts.IsCancellationRequested || ExternalRevealControl)
+            return;
+
+        if (Forecast is { Available: true })
+            await SyncJsProjectionAsync();
+    }
+
+    private async Task SyncJsProjectionAsync()
+    {
+        if (_disposed || ExternalRevealControl || Forecast is not { Available: true })
+            return;
+
+        var key = HashCode.Combine(
+            Forecast.ForecastId ?? 0L,
+            Forecast.WinsA,
+            Forecast.WinsB,
+            Forecast.Draws,
+            Forecast.Outcome is not null);
+
+        if (_jsMounted && _renderedForecastKey == key)
+            return;
+
+        if (!await _jsGate.WaitAsync(0, _disposeCts.Token))
+            return;
+
+        try
+        {
+            if (_disposed || ExternalRevealControl || Forecast is not { Available: true })
+                return;
+
+            _module ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                _disposeCts.Token,
+                "/js/dist/futures-multiverse/multiverse-view.js?v=20261201");
+
+            var payload = new
+            {
+                winsA = Forecast.WinsA,
+                winsB = Forecast.WinsB,
+                draws = Forecast.Draws,
+                probabilityA = Forecast.ProbabilityA,
+                probabilityB = Forecast.ProbabilityB,
+                probabilityDraw = Forecast.ProbabilityDraw,
+                totalUniverses = Forecast.TotalUniverses,
+                locale = AppCulture.ToCultureCode(NormalizedCulture),
+                sideALabel = T("sideALabel"),
+                sideBLabel = T("sideBLabel"),
+                drawsLabel = T("drawsLabel"),
+                assetA = DisplaySymbolA,
+                assetB = DisplaySymbolB,
+                universesTemplate = T("universesCount")
+            };
+
+            if (!_jsMounted)
+            {
+                await _module.InvokeVoidAsync("mount", _disposeCts.Token, _containerId, _stageRef, payload);
+                _jsMounted = true;
+            }
+            else
+            {
+                await _module.InvokeVoidAsync("update", _disposeCts.Token, _containerId, payload, _stageRef);
+            }
+
+            _renderedForecastKey = key;
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (JSException ex)
+        {
+            Logger.LogDebug(ex, "Futures Multiverse JS sync failed gracefully; SSR grid remains active.");
+        }
+        finally
+        {
+            _jsGate.Release();
+        }
+    }
+
+    private string NormalizeDisplayTicker(string? raw)
+    {
+        var normalized = MatchSlugHelper.NormalizeTicker(raw);
+        return string.IsNullOrWhiteSpace(normalized)
+            ? (raw?.Trim().ToUpperInvariant() ?? "--")
+            : normalized.ToUpperInvariant();
+    }
+
+    private string FormatInt(int value)
+        => value.ToString("N0", ActiveCultureInfo);
+
+    private string FormatProbabilityPercent(double probability)
+    {
+        var pct = Math.Clamp(probability * 100.0, 0.0, 100.0);
+        return pct.ToString("0.0", ActiveCultureInfo) + "%";
+    }
+
+    private static string FormatCssPercent(double probability)
+        => FormattableString.Invariant($"{Math.Clamp(probability * 100.0, 0.0, 100.0):0.##}%");
+
+    private string FormatSignedPercent(decimal value)
+    {
+        var formatted = value.ToString("0.00", ActiveCultureInfo);
+        return value > 0m ? $"+{formatted}%" : $"{formatted}%";
+    }
+
+    private string FormatUnsignedPercent(decimal value)
+        => $"{Math.Abs(value).ToString("0.00", ActiveCultureInfo)}%";
+
+    private string FormatCorrelation(double correlation)
+    {
+        var formatted = correlation.ToString("0.000", ActiveCultureInfo);
+        return correlation > 0 ? $"+{formatted}" : formatted;
+    }
+
+    private string FormatUtcTimestamp(DateTime? utc)
+        => utc.HasValue
+            ? TimeZoneService.FormatDateTime(utc, AppCulture.ToCultureCode(NormalizedCulture), includeSeconds: false)
+            : "--";
+
+    private string FormatObservedWinner(FuturesMultiverseOutcomeDto outcome)
+    {
+        if (string.IsNullOrWhiteSpace(outcome.ObservedWinnerAsset))
+            return T("observedDrawLabel", Forecast?.MinimumAdvantagePercentagePoints.ToString("0.##", ActiveCultureInfo));
+
+        var winner = NormalizeDisplayTicker(outcome.ObservedWinnerAsset);
+        var spreadAbs = Math.Abs(outcome.ActualSpreadPercentagePoints).ToString("0.00", ActiveCultureInfo);
+        return T("observedWinnerLabel", winner, spreadAbs);
+    }
+
+    private static string ToDotToken(MultiverseOutcome outcome) => outcome switch
+    {
+        MultiverseOutcome.AssetA => "a",
+        MultiverseOutcome.AssetB => "b",
+        _ => "draw"
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        try { _disposeCts.Cancel(); } catch { }
+
+        if (_module is not null)
+        {
+            try { await _module.InvokeVoidAsync("dispose", _containerId); }
+            catch (JSDisconnectedException) { }
+            catch (InvalidOperationException) { }
+            catch (OperationCanceledException) { }
+
+            try { await _module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+            catch (InvalidOperationException) { }
+
+            _module = null;
+        }
+
+        _jsGate.Dispose();
+        _disposeCts.Dispose();
+    }
+}

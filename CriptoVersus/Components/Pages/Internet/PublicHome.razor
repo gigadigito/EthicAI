@@ -223,14 +223,17 @@
                                       MatchUrl="@GetPublicMatchUrl(hero.MatchId, hero.TeamA, hero.TeamB)"
                                       WhaleUrl="@GetWhaleOceanUrl(hero)"
                                       PressureUrl="@GetPressureUrl(hero)"
+                                      MultiverseUrl="@GetFuturesMultiverseUrl(hero)"
                                       CandleText="@ArenaText("candle")"
                                       MatchText="@ArenaText("match")"
                                       WhaleText="@ArenaText("whale")"
                                       PressureText="@GetPressureText()"
+                                      MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
                                       CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
-                                      PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)" />
+                                      PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
+                                      MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB))" />
                 </article>
             }
             else if (HeroFallbackMatch is not null)
@@ -314,14 +317,17 @@
                                       MatchUrl="@GetPublicMatchUrl(hero.MatchId, hero.TeamA, hero.TeamB)"
                                       WhaleUrl="@GetWhaleOceanUrl(hero)"
                                       PressureUrl="@GetPressureUrl(hero)"
+                                      MultiverseUrl="@GetFuturesMultiverseUrl(hero)"
                                       CandleText="@ArenaText("candle")"
                                       MatchText="@ArenaText("match")"
                                       WhaleText="@ArenaText("whale")"
                                       PressureText="@GetPressureText()"
+                                      MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
                                       CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
-                                      PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)" />
+                                      PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
+                                      MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB))" />
                 </article>
             }
 
@@ -443,14 +449,17 @@
                                               MatchUrl="@GetPublicMatchUrl(match)"
                                               WhaleUrl="@GetWhaleOceanUrl(match)"
                                               PressureUrl="@GetPressureUrl(match)"
+                                              MultiverseUrl="@GetFuturesMultiverseUrl(match)"
                                               CandleText="@ArenaText("candle")"
                                               MatchText="@ArenaText("match")"
                                               WhaleText="@ArenaText("whale")"
                                               PressureText="@GetPressureText()"
+                                              MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
                                               CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                               MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                               WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
-                                              PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)" />
+                                              PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
+                                              MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB))" />
                         </div>
                     </article>
                 }
@@ -527,14 +536,17 @@
                                           MatchUrl="@GetPublicMatchUrl(match)"
                                           WhaleUrl="@GetWhaleOceanUrl(match)"
                                           PressureUrl="@GetPressureUrl(match)"
+                                          MultiverseUrl="@GetFuturesMultiverseUrl(match)"
                                           CandleText="@ArenaText("candle")"
                                           MatchText="@ArenaText("match")"
                                           WhaleText="@ArenaText("whale")"
                                           PressureText="@GetPressureText()"
+                                          MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
                                           CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                           MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                           WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
-                                          PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)" />
+                                          PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
+                                          MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB))" />
                     </div>
                 </article>
             }
@@ -892,6 +904,21 @@
             CurrentCulture,
             match.MatchId,
             string.IsNullOrWhiteSpace(slug) ? $"match-{match.MatchId}" : slug);
+    }
+    private string GetFuturesMultiverseUrl(HotMatchDto match)
+    {
+        var slug = !string.IsNullOrWhiteSpace(match.Slug)
+            ? match.Slug
+            : MatchSlugHelper.BuildSlug(match.TeamA, match.TeamB);
+        return RouteLocalization.BuildFuturesMultiversePath(
+            CurrentCulture, match.MatchId, string.IsNullOrWhiteSpace(slug) ? $"match-{match.MatchId}" : slug);
+    }
+
+    private string GetFuturesMultiverseUrl(MatchDto match)
+    {
+        var slug = MatchSlugHelper.BuildSlug(match.TeamA, match.TeamB);
+        return RouteLocalization.BuildFuturesMultiversePath(
+            CurrentCulture, match.MatchId, string.IsNullOrWhiteSpace(slug) ? $"match-{match.MatchId}" : slug);
     }
     private MatchDto ToMatchCard(HotMatchDto match)
         => match.MatchSnapshot ?? new MatchDto

@@ -1,0 +1,826 @@
+@layout BlankLayout
+@page "/dev/futures-multiverse-preview"
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Text
+@using BLL.FuturesMultiverse
+@using CriptoVersus.Web.Services
+@inject IWebHostEnvironment HostEnvironment
+@inject IConfiguration Configuration
+@inject FuturesMultiversePreviewService PreviewService
+@implements IAsyncDisposable
+
+<PageTitle>Futures Multiverse DEV Sandbox | CriptoVersus</PageTitle>
+<HeadContent><meta name="robots" content="noindex,nofollow,noarchive" /></HeadContent>
+
+@if (!Allowed)
+{
+    <main class="fm-dev-denied">
+        <h1>Not found</h1>
+    </main>
+}
+else
+{
+    <main class="fm-dev" data-fm-dev="true">
+        <header class="fm-dev__header">
+            <div class="fm-dev__title-group">
+                <div class="fm-dev__eyebrow-row">
+                    <span class="fm-dev__badge">DEV SANDBOX · ISOLADO</span>
+                    <span class="fm-dev__pill">Motor real C# (BLL.FuturesMultiverse) · Sem API / Worker / PostgreSQL</span>
+                </div>
+                <h1>CriptoVersus — Futures Multiverse DEV</h1>
+                <p>
+                    Ambiente local determinístico para calibração matemática, presets extremos e validação visual
+                    sem infraestrutura externa.
+                </p>
+            </div>
+
+            <div class="fm-dev__pair-chip" aria-label="Ativos configurados">
+                <span class="fm-dev__coin fm-dev__coin--a">@_params.AssetAName (<strong>@_params.AssetASymbol</strong>) · $@_params.InitialPriceA.ToString("0.####", PtBr)</span>
+                <span class="fm-dev__vs">VS</span>
+                <span class="fm-dev__coin fm-dev__coin--b">@_params.AssetBName (<strong>@_params.AssetBSymbol</strong>) · $@_params.InitialPriceB.ToString("0.####", PtBr)</span>
+            </div>
+        </header>
+
+        <section class="fm-dev__panel fm-dev__presets" aria-label="Cenários predefinidos">
+            <div class="fm-dev__panel-head">
+                <h2>Cenários predefinidos (@PreviewService.Presets.Count)</h2>
+                <span class="fm-dev__hint">@_activePresetDescription</span>
+            </div>
+            <div class="fm-dev__preset-grid">
+                @foreach (var preset in PreviewService.Presets)
+                {
+                    var active = string.Equals(_selectedPresetKey, preset.Key, StringComparison.Ordinal);
+                    <button type="button"
+                            class="fm-dev__preset-btn @(active ? "is-active" : null)"
+                            title="@preset.Description"
+                            @onclick="() => SelectPreset(preset.Key)">
+                        @preset.Label
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section class="fm-dev__panel fm-dev__transport" aria-label="Execução e reprodução">
+            <div class="fm-dev__btn-row">
+                <button type="button" class="fm-dev__btn fm-dev__btn--primary" @onclick="RunAndAnimateAsync">Simular</button>
+                @if (_playing)
+                {
+                    <button type="button" class="fm-dev__btn" @onclick="Pause">Pause</button>
+                }
+                else
+                {
+                    <button type="button" class="fm-dev__btn" @onclick="Play">Play</button>
+                }
+                <button type="button" class="fm-dev__btn" @onclick="Reset">Reset</button>
+                <button type="button" class="fm-dev__btn" @onclick="ApplyNewSeed">Nova Seed</button>
+                <button type="button" class="fm-dev__btn" @onclick="StepForward" disabled="@(!CanStep)">Avançar um passo</button>
+                <button type="button" class="fm-dev__btn fm-dev__btn--ghost" @onclick="RevealAll" disabled="@(!ResultAvailable || _revealStep >= 100)">Revelar 100%</button>
+            </div>
+
+            <div class="fm-dev__transport-meta">
+                <label class="fm-dev__inline-field">
+                    <span>Modo</span>
+                    <select @bind="_modeInput" @bind:after="OnModeChanged">
+                        <option value="@MultiversePreviewMode.ManualParameters">Parâmetros manuais (m, σ, ρ)</option>
+                        <option value="@MultiversePreviewMode.SyntheticCandles">Histórico sintético (candles 1m)</option>
+                    </select>
+                </label>
+
+                <label class="fm-dev__inline-field">
+                    <span>Velocidade</span>
+                    <select @bind="_speed" aria-label="Velocidade de animação">
+                        <option value="0.25">0.25x</option>
+                        <option value="0.5">0.5x</option>
+                        <option value="1">1x</option>
+                        <option value="2">2x</option>
+                        <option value="4">4x</option>
+                    </select>
+                </label>
+
+                <div class="fm-dev__progress" role="status" aria-live="polite">
+                    <strong>@_revealStep/100 bolinhas</strong>
+                    <span>@(ResultAvailable ? $"{FormatInt(ActiveCheckpoint.RevealedUniverses)} / {FormatInt(SimResult.TotalUniverses)} universos" : "Estado indisponível")</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="fm-dev__stage-wrap" aria-label="Visualização oficial Futures Multiverse">
+            @if (_run is not null)
+            {
+                <FuturesMultiverseStage Forecast="@_run.ForecastDto"
+                                        Culture="pt"
+                                        IsMatchFinished="false"
+                                        AssetADisplayName="@_params.AssetAName"
+                                        AssetBDisplayName="@_params.AssetBName"
+                                        ExternalRevealControl="true"
+                                        RevealedDotCount="@_revealStep"
+                                        DisplayWinsA="@ActiveCheckpoint.WinsA"
+                                        DisplayWinsB="@ActiveCheckpoint.WinsB"
+                                        DisplayDraws="@ActiveCheckpoint.Draws"
+                                        DisplayTotalRevealed="@ActiveCheckpoint.RevealedUniverses" />
+            }
+        </section>
+
+        @if (_run is not null && _run.Diagnostic.Result.IsAvailable)
+        {
+            var diag = _run.Diagnostic;
+            <section class="fm-dev__charts" aria-label="Gráficos analíticos da simulação">
+                <article class="fm-dev__chart-card">
+                    <div class="fm-dev__chart-head">
+                        <div>
+                            <span class="fm-dev__chart-tag fm-dev__chart-tag--terminal">Distribuição terminal real · @FormatInt(diag.Result.TotalUniverses) universos em T = @diag.Result.HorizonMinutes min</span>
+                            <h3>Distribuição de retornos projetados (RA vs RB) e spread relativo (RA − RB)</h3>
+                        </div>
+                        <div class="fm-dev__chart-legend">
+                            <span><i class="fm-swatch fm-swatch--a"></i>@_params.AssetASymbol</span>
+                            <span><i class="fm-swatch fm-swatch--b"></i>@_params.AssetBSymbol</span>
+                            <span><i class="fm-swatch fm-swatch--draw"></i>Empate (±@_params.MinimumAdvantagePercentagePoints.ToString("0.##", PtBr) pp)</span>
+                        </div>
+                    </div>
+
+                    <div class="fm-dev__chart-pair">
+                        <div class="fm-dev__svg-box">
+                            <p class="fm-dev__chart-caption">Histograma de retorno terminal (%) — S(T)/S(0) − 1</p>
+                            @((MarkupString)BuildReturnHistogramSvg(diag))
+                            <div class="fm-dev__quantiles">
+                                <span><strong>@_params.AssetASymbol:</strong> P05 @FormatPct(diag.DistributionA.P05Percent) · P50 @FormatPct(diag.DistributionA.P50Percent) · P95 @FormatPct(diag.DistributionA.P95Percent)</span>
+                                <span><strong>@_params.AssetBSymbol:</strong> P05 @FormatPct(diag.DistributionB.P05Percent) · P50 @FormatPct(diag.DistributionB.P50Percent) · P95 @FormatPct(diag.DistributionB.P95Percent)</span>
+                            </div>
+                        </div>
+
+                        <div class="fm-dev__svg-box">
+                            <p class="fm-dev__chart-caption">Histograma do spread D = RA − RB (pontos percentuais)</p>
+                            @((MarkupString)BuildSpreadHistogramSvg(diag))
+                            <div class="fm-dev__quantiles">
+                                <span><strong>Spread D:</strong> P05 @FormatPp(diag.SpreadDistribution.P05Percent) · Mediana @FormatPp(diag.SpreadDistribution.P50Percent) · P95 @FormatPp(diag.SpreadDistribution.P95Percent)</span>
+                                <span><strong>Margem:</strong> Vitória ≥ +@_params.MinimumAdvantagePercentagePoints.ToString("0.##", PtBr) pp / ≤ −@_params.MinimumAdvantagePercentagePoints.ToString("0.##", PtBr) pp</span>
+                            </div>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="fm-dev__chart-card">
+                    <div class="fm-dev__chart-head">
+                        <div>
+                            <span class="fm-dev__chart-tag fm-dev__chart-tag--paths">Trajetórias ilustrativas GBM · Amostra de @diag.IllustrativePaths.Count caminhos intermediários</span>
+                            <h3>Dinâmica temporal ilustrativa (t = 0 até @diag.Result.HorizonMinutes min)</h3>
+                        </div>
+                    </div>
+                    <p class="fm-dev__distinction">
+                        <strong>Nota de transparência matemática:</strong> estas @diag.IllustrativePaths.Count trajetórias multi-etapa são
+                        geradas em fluxo PRNG derivado exclusivamente para ilustrar volatilidade e correlação ao longo do tempo.
+                        A contagem oficial dos @FormatInt(diag.Result.TotalUniverses) universos acima utiliza exclusivamente a distribuição
+                        terminal fechada S(T) em T = @diag.Result.HorizonMinutes min.
+                    </p>
+                    <div class="fm-dev__svg-box">
+                        @((MarkupString)BuildIllustrativePathsSvg(diag))
+                    </div>
+                </article>
+            </section>
+        }
+
+        <section class="fm-dev__panel fm-dev__controls" aria-label="Parâmetros da simulação">
+            <div class="fm-dev__panel-head">
+                <h2>Parâmetros configuráveis do Sandbox</h2>
+                <span class="fm-dev__hint">Fórmula GBM: S(T) = S(0) × exp(m × T + σ × sqrt(T) × Z), com μ = m + σ²/2</span>
+            </div>
+
+            <div class="fm-dev__form-grid">
+                <fieldset class="fm-dev__group fm-dev__group--a">
+                    <legend>Ativo A (#c1f20f)</legend>
+                    <label>
+                        <span>Nome do ativo A</span>
+                        <input type="text" maxlength="32" @bind="_assetANameInput" />
+                    </label>
+                    <label>
+                        <span>Símbolo A (ticker)</span>
+                        <input type="text" maxlength="16" @bind="_assetASymbolInput" />
+                    </label>
+                    <label>
+                        <span>Preço inicial S₀ (USD)</span>
+                        <input type="number" step="0.0001" min="0.000001" @bind="_priceAInput" />
+                    </label>
+                    <label>
+                        <span>Retorno médio esperado m (%/min)</span>
+                        <input type="number" step="0.001" min="-5" max="5" @bind="_meanReturnAPercentInput" />
+                        <small>No horizonte (@_horizonInput min): @((_meanReturnAPercentInput * _horizonInput).ToString("+0.00;-0.00;0.00", PtBr))%</small>
+                    </label>
+                    <label>
+                        <span>Volatilidade por minuto σ (%/min)</span>
+                        <input type="number" step="0.005" min="0" max="10" @bind="_volAPercentInput" />
+                        <small>No horizonte (σ√T): @((_volAPercentInput * Math.Sqrt(Math.Max(1, _horizonInput))).ToString("0.00", PtBr))%</small>
+                    </label>
+                </fieldset>
+
+                <fieldset class="fm-dev__group fm-dev__group--b">
+                    <legend>Ativo B (#185957)</legend>
+                    <label>
+                        <span>Nome do ativo B</span>
+                        <input type="text" maxlength="32" @bind="_assetBNameInput" />
+                    </label>
+                    <label>
+                        <span>Símbolo B (ticker)</span>
+                        <input type="text" maxlength="16" @bind="_assetBSymbolInput" />
+                    </label>
+                    <label>
+                        <span>Preço inicial S₀ (USD)</span>
+                        <input type="number" step="0.0001" min="0.000001" @bind="_priceBInput" />
+                    </label>
+                    <label>
+                        <span>Retorno médio esperado m (%/min)</span>
+                        <input type="number" step="0.001" min="-5" max="5" @bind="_meanReturnBPercentInput" />
+                        <small>No horizonte (@_horizonInput min): @((_meanReturnBPercentInput * _horizonInput).ToString("+0.00;-0.00;0.00", PtBr))%</small>
+                    </label>
+                    <label>
+                        <span>Volatilidade por minuto σ (%/min)</span>
+                        <input type="number" step="0.005" min="0" max="10" @bind="_volBPercentInput" />
+                        <small>No horizonte (σ√T): @((_volBPercentInput * Math.Sqrt(Math.Max(1, _horizonInput))).ToString("0.00", PtBr))%</small>
+                    </label>
+                </fieldset>
+
+                <fieldset class="fm-dev__group fm-dev__group--sim">
+                    <legend>Universo e Estimação</legend>
+                    <label>
+                        <span>Correlação ρ (adimensional, −1 a +1)</span>
+                        <input type="number" step="0.05" min="-1" max="1" @bind="_correlationInput" />
+                    </label>
+                    <label>
+                        <span>Quantidade de universos (unidades)</span>
+                        <input type="number" step="500" min="100" max="100000" @bind="_universesInput" />
+                    </label>
+                    <label>
+                        <span>Horizonte futuro T (minutos)</span>
+                        <input type="number" step="5" min="1" max="1440" @bind="_horizonInput" />
+                    </label>
+                    <label>
+                        <span>Margem mínima de vitória (pp)</span>
+                        <input type="number" step="0.05" min="0" max="100" @bind="_marginInput" />
+                    </label>
+                    <label>
+                        <span>Janela histórica (minutos · candles 1m)</span>
+                        <input type="number" step="60" min="30" max="10080" @bind="_windowMinutesInput" />
+                    </label>
+                    <label>
+                        <span>Seed determinística (Int64)</span>
+                        <input type="number" step="1" @bind="_seedInput" />
+                    </label>
+                </fieldset>
+            </div>
+
+            <div class="fm-dev__controls-footer">
+                <button type="button" class="fm-dev__btn fm-dev__btn--primary" @onclick="RunAndAnimateAsync">Aplicar parâmetros e simular</button>
+                <button type="button" class="fm-dev__btn" @onclick="RunInstant">Aplicar sem re-animar (100%)</button>
+            </div>
+        </section>
+
+        @if (_run is not null)
+        {
+            var r = _run.Diagnostic.Result;
+            var d = _run.Diagnostic;
+            <details class="fm-dev__diag" open>
+                <summary>Diagnóstico matemático técnico · @(r.IsAvailable ? "Simulação válida" : "Indisponível") · Determinismo: @(_run.DeterminismVerified ? "VERIFICADO" : "FALHA")</summary>
+                <dl class="fm-dev__diag-grid">
+                    <div>
+                        <dt>Seed utilizada</dt>
+                        <dd>@r.Seed</dd>
+                    </div>
+                    <div>
+                        <dt>Tempo de processamento</dt>
+                        <dd>@($"{_run.ElapsedMilliseconds.ToString("0.00", PtBr)} ms (check: {_run.DeterminismCheckElapsedMilliseconds.ToString("0.00", PtBr)} ms)")</dd>
+                    </div>
+                    <div>
+                        <dt>Versão do modelo</dt>
+                        <dd>@($"{r.Model} v{r.ModelVersion}")</dd>
+                    </div>
+                    <div>
+                        <dt>Modo / Amostras alinhadas (1m)</dt>
+                        <dd>@($"{_params.Mode} · {FormatInt(r.AlignedSampleCount)} pares")</dd>
+                    </div>
+                    <div>
+                        <dt>Parâmetros estimados μ (deriva GBM %/min)</dt>
+                        <dd>@($"{_params.AssetASymbol}: {(r.DriftA * 100.0).ToString("0.00000", PtBr)}% · {_params.AssetBSymbol}: {(r.DriftB * 100.0).ToString("0.00000", PtBr)}%")</dd>
+                    </div>
+                    <div>
+                        <dt>Média dos retornos log (m %/min)</dt>
+                        <dd>@($"{_params.AssetASymbol}: {(r.MeanLogReturnA * 100.0).ToString("0.00000", PtBr)}% · {_params.AssetBSymbol}: {(r.MeanLogReturnB * 100.0).ToString("0.00000", PtBr)}%")</dd>
+                    </div>
+                    <div>
+                        <dt>Média simulada terminal (%)</dt>
+                        <dd>@($"{_params.AssetASymbol}: {FormatPct(d.DistributionA.MeanPercent)} · {_params.AssetBSymbol}: {FormatPct(d.DistributionB.MeanPercent)}")</dd>
+                    </div>
+                    <div>
+                        <dt>Desvio padrão σ (%/min · terminal %)</dt>
+                        <dd>@($"{_params.AssetASymbol}: {(r.VolatilityA * 100.0).ToString("0.0000", PtBr)}%/m ({d.DistributionA.StdDevPercent.ToString("0.00", PtBr)}%) · {_params.AssetBSymbol}: {(r.VolatilityB * 100.0).ToString("0.0000", PtBr)}%/m ({d.DistributionB.StdDevPercent.ToString("0.00", PtBr)}%)")</dd>
+                    </div>
+                    <div>
+                        <dt>Correlação de Pearson (entrada / empírica)</dt>
+                        <dd>@($"{r.Correlation.ToString("+0.0000;-0.0000;0.0000", PtBr)} · empírica: {d.EmpiricalSimulatedCorrelation.ToString("+0.0000;-0.0000;0.0000", PtBr)}")</dd>
+                    </div>
+                    <div>
+                        <dt>Vitórias e empates</dt>
+                        <dd>@($"{_params.AssetASymbol}: {FormatInt(r.WinsA)} · {_params.AssetBSymbol}: {FormatInt(r.WinsB)} · Empates: {FormatInt(r.Draws)}")</dd>
+                    </div>
+                    <div>
+                        <dt>Validação da soma dos universos</dt>
+                        <dd class="@(_run.UniverseSumValid ? "is-ok" : "is-fail")">
+                            @(r.IsAvailable ? $"{(_run.UniverseSumValid ? "OK" : "FALHA")} ({FormatInt(r.WinsA + r.WinsB + r.Draws)} / {FormatInt(r.TotalUniverses)})" : "N/A (indisponível)")
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>Validação da soma das probabilidades</dt>
+                        <dd class="@(_run.ProbabilitySumValid ? "is-ok" : "is-fail")">
+                            @(r.IsAvailable ? $"{(_run.ProbabilitySumValid ? "OK" : "FALHA")} ({_run.ProbabilitySum.ToString("0.00000000", PtBr)})" : "N/A (indisponível)")
+                        </dd>
+                    </div>
+                    <div class="fm-dev__diag-wide">
+                        <dt>Verificação de determinismo (2 execuções independentes com mesma seed e parâmetros)</dt>
+                        <dd class="@(_run.DeterminismVerified ? "is-ok" : "is-fail")">
+                            @(_run.DeterminismVerified
+                                ? "OK — resultados idênticos bit a bit entre SimulateWithDiagnostics e o motor base."
+                                : "FALHA — divergência detectada entre execuções.")
+                        </dd>
+                    </div>
+                </dl>
+            </details>
+        }
+    </main>
+}
+
+@code {
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+    [Inject] private IHttpContextAccessor HttpContextAccessor { get; set; } = null!;
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private Task? _playbackTask;
+    private bool _playing;
+    private bool _disposed;
+    private string _speed = "1";
+    private int _revealStep = 100;
+
+    private string _selectedPresetKey = "equilibrio-absoluto";
+    private string _activePresetDescription = string.Empty;
+    private MultiversePreviewParameters _params = new();
+    private MultiversePreviewRunResult? _run;
+
+    // Form fields bound cleanly to UI inputs
+    private MultiversePreviewMode _modeInput = MultiversePreviewMode.ManualParameters;
+    private string _assetANameInput = "Sky";
+    private string _assetASymbolInput = "SKY";
+    private string _assetBNameInput = "Qtum";
+    private string _assetBSymbolInput = "QTUM";
+    private decimal _priceAInput = 100m;
+    private decimal _priceBInput = 25m;
+    private double _meanReturnAPercentInput;
+    private double _meanReturnBPercentInput;
+    private double _volAPercentInput = 0.25;
+    private double _volBPercentInput = 0.25;
+    private double _correlationInput = 0.25;
+    private int _universesInput = 10_000;
+    private int _horizonInput = 90;
+    private decimal _marginInput = 0.2m;
+    private int _windowMinutesInput = 1440;
+    private long _seedInput = 20261201L;
+    private int? _syntheticCandleCountOverride;
+
+    private bool Allowed => FuturesMultiversePreviewOptions.IsAllowed(Configuration, HostEnvironment);
+
+    private bool ResultAvailable => _run?.Diagnostic.Result.IsAvailable == true;
+    private MultiverseSimulationResult SimResult => _run!.Diagnostic.Result;
+    private bool CanStep => ResultAvailable && _revealStep < 100;
+
+    private MultiverseRevealCheckpoint ActiveCheckpoint
+    {
+        get
+        {
+            var checkpoints = _run?.Diagnostic.RevealCheckpoints;
+            if (checkpoints is null || checkpoints.Count == 0)
+                return new MultiverseRevealCheckpoint(0, 0, 0, 0, 0);
+
+            var idx = Math.Clamp(_revealStep, 0, checkpoints.Count - 1);
+            return checkpoints[idx];
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        if (!Allowed)
+        {
+            var ctx = HttpContextAccessor.HttpContext;
+            if (ctx is not null && !ctx.Response.HasStarted)
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        LoadPreset("equilibrio-absoluto", revealImmediately: true);
+        _playbackTask = RunPlaybackLoopAsync(_lifetime.Token);
+    }
+
+    private void SelectPreset(string key)
+    {
+        _playing = false;
+        LoadPreset(key, revealImmediately: true);
+    }
+
+    private void LoadPreset(string key, bool revealImmediately)
+    {
+        var preset = PreviewService.GetPresetOrDefault(key);
+        _selectedPresetKey = preset.Key;
+        _activePresetDescription = preset.Description;
+        SyncInputsFromParameters(preset.Parameters);
+        ExecuteCurrentSimulation(revealImmediately ? 100 : 0);
+    }
+
+    private void SyncInputsFromParameters(MultiversePreviewParameters p)
+    {
+        _modeInput = p.Mode;
+        _assetANameInput = p.AssetAName;
+        _assetASymbolInput = p.AssetASymbol;
+        _assetBNameInput = p.AssetBName;
+        _assetBSymbolInput = p.AssetBSymbol;
+        _priceAInput = p.InitialPriceA;
+        _priceBInput = p.InitialPriceB;
+        _meanReturnAPercentInput = p.MeanLogReturnPerMinuteAPercent;
+        _meanReturnBPercentInput = p.MeanLogReturnPerMinuteBPercent;
+        _volAPercentInput = p.VolatilityPerMinuteAPercent;
+        _volBPercentInput = p.VolatilityPerMinuteBPercent;
+        _correlationInput = p.Correlation;
+        _universesInput = p.TotalUniverses;
+        _horizonInput = p.HorizonMinutes;
+        _marginInput = p.MinimumAdvantagePercentagePoints;
+        _windowMinutesInput = p.HistoricalWindowMinutes;
+        _seedInput = p.Seed;
+        _syntheticCandleCountOverride = p.SyntheticCandleCountOverride;
+    }
+
+    private MultiversePreviewParameters ReadInputs()
+        => new()
+        {
+            Mode = _modeInput,
+            AssetAName = _assetANameInput,
+            AssetASymbol = _assetASymbolInput,
+            AssetBName = _assetBNameInput,
+            AssetBSymbol = _assetBSymbolInput,
+            InitialPriceA = _priceAInput,
+            InitialPriceB = _priceBInput,
+            MeanLogReturnPerMinuteAPercent = _meanReturnAPercentInput,
+            MeanLogReturnPerMinuteBPercent = _meanReturnBPercentInput,
+            VolatilityPerMinuteAPercent = _volAPercentInput,
+            VolatilityPerMinuteBPercent = _volBPercentInput,
+            Correlation = _correlationInput,
+            TotalUniverses = _universesInput,
+            HorizonMinutes = _horizonInput,
+            MinimumAdvantagePercentagePoints = _marginInput,
+            HistoricalWindowMinutes = _windowMinutesInput,
+            SyntheticCandleCountOverride = _syntheticCandleCountOverride,
+            Seed = _seedInput
+        };
+
+    private void ExecuteCurrentSimulation(int targetRevealStep)
+    {
+        _params = ReadInputs();
+        _run = PreviewService.RunSimulation(_params);
+        _params = _run.AppliedParameters;
+        SyncInputsFromParameters(_params);
+        _revealStep = ResultAvailable ? Math.Clamp(targetRevealStep, 0, 100) : 0;
+    }
+
+    private void OnModeChanged()
+    {
+        if (_modeInput == MultiversePreviewMode.ManualParameters)
+            _syntheticCandleCountOverride = null;
+
+        RunInstant();
+    }
+
+    private Task RunAndAnimateAsync()
+    {
+        _syntheticCandleCountOverride = string.Equals(_selectedPresetKey, "historico-insuficiente", StringComparison.Ordinal) && _modeInput == MultiversePreviewMode.SyntheticCandles
+            ? _syntheticCandleCountOverride
+            : null;
+        ExecuteCurrentSimulation(0);
+        _playing = ResultAvailable;
+        return Task.CompletedTask;
+    }
+
+    private void RunInstant()
+    {
+        if (_modeInput == MultiversePreviewMode.ManualParameters)
+            _syntheticCandleCountOverride = null;
+        _playing = false;
+        ExecuteCurrentSimulation(100);
+    }
+
+    private void Play()
+    {
+        if (!ResultAvailable)
+            return;
+
+        if (_revealStep >= 100)
+            _revealStep = 0;
+
+        _playing = true;
+    }
+
+    private void Pause() => _playing = false;
+
+    private void Reset()
+    {
+        _playing = false;
+        LoadPreset(_selectedPresetKey, revealImmediately: false);
+    }
+
+    private void StepForward()
+    {
+        _playing = false;
+        if (!ResultAvailable)
+            return;
+
+        _revealStep = Math.Min(100, _revealStep + 1);
+    }
+
+    private void RevealAll()
+    {
+        _playing = false;
+        if (ResultAvailable)
+            _revealStep = 100;
+    }
+
+    private void ApplyNewSeed()
+    {
+        var s = unchecked((ulong)_seedInput) + 0x9E3779B97F4A7C15UL;
+        s = (s ^ (s >> 30)) * 0xBF58476D1CE4E5B9UL;
+        s = (s ^ (s >> 27)) * 0x94D049BB133111EBUL;
+        var next = unchecked((long)((s ^ (s >> 31)) & long.MaxValue));
+        _seedInput = next == 0 ? 1L : next;
+
+        var keepRevealed = _revealStep >= 100 || !_playing;
+        ExecuteCurrentSimulation(keepRevealed ? 100 : _revealStep);
+    }
+
+    private async Task RunPlaybackLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(45));
+        double stepAccumulator = 0;
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (!_playing || !ResultAvailable)
+                    continue;
+
+                var multiplier = double.TryParse(_speed, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                    ? Math.Clamp(parsed, 0.25, 4.0)
+                    : 1.0;
+
+                // At 1x speed, advances ~1 dot every 45ms (~4.5s full reveal; adjustable 0.25x..4x).
+                stepAccumulator += multiplier;
+                var deltaSteps = (int)Math.Floor(stepAccumulator);
+                if (deltaSteps <= 0)
+                    continue;
+
+                stepAccumulator -= deltaSteps;
+                var next = Math.Min(100, _revealStep + deltaSteps);
+                if (next != _revealStep)
+                {
+                    _revealStep = next;
+                    if (_revealStep >= 100)
+                        _playing = false;
+
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private static string BuildReturnHistogramSvg(MultiverseDiagnosticSimulationResult diag)
+    {
+        var bins = diag.ReturnHistogram;
+        if (bins.Count == 0) return string.Empty;
+
+        const double width = 640;
+        const double height = 210;
+        const double padL = 42;
+        const double padR = 14;
+        const double padT = 14;
+        const double padB = 30;
+        var plotW = width - padL - padR;
+        var plotH = height - padT - padB;
+
+        var maxCount = Math.Max(1, bins.Max(b => Math.Max(b.CountA, b.CountB)));
+        var minVal = bins[0].MinPercent;
+        var maxVal = bins[^1].MaxPercent;
+        var barGroupW = plotW / bins.Count;
+        var barW = Math.Max(2.0, barGroupW * 0.40);
+
+        var sb = new StringBuilder();
+        sb.Append($"<svg viewBox=\"0 0 {Inv(width)} {Inv(height)}\" class=\"fm-dev__svg\" role=\"img\" aria-label=\"Histograma comparativo de retornos terminais simulados\">");
+
+        // Horizontal subtle guides
+        for (var g = 1; g <= 3; g++)
+        {
+            var gy = padT + plotH * (1.0 - g / 4.0);
+            sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(gy)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(gy)}\" stroke=\"rgba(243,245,247,0.08)\" stroke-width=\"1\" />");
+        }
+
+        // Zero return reference line
+        if (minVal <= 0.0 && maxVal >= 0.0 && maxVal > minVal)
+        {
+            var zx = padL + ((0.0 - minVal) / (maxVal - minVal)) * plotW;
+            sb.Append($"<line x1=\"{Inv(zx)}\" y1=\"{Inv(padT)}\" x2=\"{Inv(zx)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.35)\" stroke-dasharray=\"4 3\" stroke-width=\"1.2\" />");
+        }
+
+        for (var i = 0; i < bins.Count; i++)
+        {
+            var bin = bins[i];
+            var gx = padL + i * barGroupW;
+            var hA = (bin.CountA / (double)maxCount) * plotH;
+            var hB = (bin.CountB / (double)maxCount) * plotH;
+
+            sb.Append($"<rect x=\"{Inv(gx + 1)}\" y=\"{Inv(padT + plotH - hA)}\" width=\"{Inv(barW)}\" height=\"{Inv(Math.Max(0, hA))}\" rx=\"1.5\" fill=\"#c1f20f\" fill-opacity=\"0.86\" />");
+            sb.Append($"<rect x=\"{Inv(gx + 1 + barW + 1)}\" y=\"{Inv(padT + plotH - hB)}\" width=\"{Inv(barW)}\" height=\"{Inv(Math.Max(0, hB))}\" rx=\"1.5\" fill=\"#5ae2da\" fill-opacity=\"0.78\" />");
+        }
+
+        sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(padT + plotH)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.28)\" />");
+        sb.Append($"<text x=\"{Inv(padL)}\" y=\"{Inv(height - 9)}\" fill=\"#97a4b5\" font-size=\"11\">{minVal.ToString("0.##", CultureInfo.InvariantCulture)}%</text>");
+        sb.Append($"<text x=\"{Inv(padL + plotW * 0.5)}\" y=\"{Inv(height - 9)}\" text-anchor=\"middle\" fill=\"#97a4b5\" font-size=\"11\">{((minVal + maxVal) * 0.5).ToString("0.##", CultureInfo.InvariantCulture)}%</text>");
+        sb.Append($"<text x=\"{Inv(width - padR)}\" y=\"{Inv(height - 9)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{maxVal.ToString("0.##", CultureInfo.InvariantCulture)}%</text>");
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    private static string BuildSpreadHistogramSvg(MultiverseDiagnosticSimulationResult diag)
+    {
+        var bins = diag.SpreadHistogram;
+        if (bins.Count == 0) return string.Empty;
+
+        const double width = 640;
+        const double height = 210;
+        const double padL = 42;
+        const double padR = 14;
+        const double padT = 14;
+        const double padB = 30;
+        var plotW = width - padL - padR;
+        var plotH = height - padT - padB;
+
+        var maxCount = Math.Max(1, bins.Max(b => b.Count));
+        var minVal = bins[0].MinPercentagePoints;
+        var maxVal = bins[^1].MaxPercentagePoints;
+        var barGroupW = plotW / bins.Count;
+        var barW = Math.Max(3.0, barGroupW * 0.80);
+        var margin = (double)diag.Result.MinimumAdvantagePercentagePoints;
+
+        var sb = new StringBuilder();
+        sb.Append($"<svg viewBox=\"0 0 {Inv(width)} {Inv(height)}\" class=\"fm-dev__svg\" role=\"img\" aria-label=\"Distribuição da diferença relativa RA menos RB com banda de empate\">");
+
+        // Highlight draw band [-margin, +margin]
+        if (maxVal > minVal && margin > 0)
+        {
+            var xLeft = padL + Math.Clamp((-margin - minVal) / (maxVal - minVal), 0.0, 1.0) * plotW;
+            var xRight = padL + Math.Clamp((margin - minVal) / (maxVal - minVal), 0.0, 1.0) * plotW;
+            if (xRight > xLeft)
+                sb.Append($"<rect x=\"{Inv(xLeft)}\" y=\"{Inv(padT)}\" width=\"{Inv(xRight - xLeft)}\" height=\"{Inv(plotH)}\" fill=\"rgba(115,122,130,0.16)\" />");
+        }
+
+        for (var i = 0; i < bins.Count; i++)
+        {
+            var bin = bins[i];
+            var gx = padL + i * barGroupW + (barGroupW - barW) * 0.5;
+            var h = (bin.Count / (double)maxCount) * plotH;
+            var fill = bin.DominantOutcome switch
+            {
+                MultiverseOutcome.AssetA => "#c1f20f",
+                MultiverseOutcome.AssetB => "#5ae2da",
+                _ => "#737a82"
+            };
+            sb.Append($"<rect x=\"{Inv(gx)}\" y=\"{Inv(padT + plotH - h)}\" width=\"{Inv(barW)}\" height=\"{Inv(Math.Max(0, h))}\" rx=\"2\" fill=\"{fill}\" fill-opacity=\"0.88\" />");
+        }
+
+        sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(padT + plotH)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.28)\" />");
+        sb.Append($"<text x=\"{Inv(padL)}\" y=\"{Inv(height - 9)}\" fill=\"#97a4b5\" font-size=\"11\">{minVal.ToString("0.##", CultureInfo.InvariantCulture)} pp</text>");
+        sb.Append($"<text x=\"{Inv(padL + plotW * 0.5)}\" y=\"{Inv(height - 9)}\" text-anchor=\"middle\" fill=\"#97a4b5\" font-size=\"11\">0 pp</text>");
+        sb.Append($"<text x=\"{Inv(width - padR)}\" y=\"{Inv(height - 9)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{maxVal.ToString("0.##", CultureInfo.InvariantCulture)} pp</text>");
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    private static string BuildIllustrativePathsSvg(MultiverseDiagnosticSimulationResult diag)
+    {
+        var paths = diag.IllustrativePaths;
+        if (paths.Count == 0) return string.Empty;
+
+        const double width = 1040;
+        const double height = 240;
+        const double padL = 52;
+        const double padR = 22;
+        const double padT = 16;
+        const double padB = 30;
+        var plotW = width - padL - padR;
+        var plotH = height - padT - padB;
+
+        var minVal = double.PositiveInfinity;
+        var maxVal = double.NegativeInfinity;
+        foreach (var path in paths)
+        {
+            foreach (var v in path.ReturnPercentSeriesA)
+            {
+                if (v < minVal) minVal = v;
+                if (v > maxVal) maxVal = v;
+            }
+            foreach (var v in path.ReturnPercentSeriesB)
+            {
+                if (v < minVal) minVal = v;
+                if (v > maxVal) maxVal = v;
+            }
+        }
+
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
+            return string.Empty;
+
+        minVal = Math.Min(minVal, 0.0);
+        maxVal = Math.Max(maxVal, 0.0);
+        if (maxVal - minVal < 0.25)
+        {
+            minVal -= 0.25;
+            maxVal += 0.25;
+        }
+
+        double MapY(double v) => padT + plotH * (1.0 - (v - minVal) / (maxVal - minVal));
+
+        var sb = new StringBuilder();
+        sb.Append($"<svg viewBox=\"0 0 {Inv(width)} {Inv(height)}\" class=\"fm-dev__svg fm-dev__svg--wide\" role=\"img\" aria-label=\"Trajetórias ilustrativas GBM ao longo do horizonte temporal\">");
+
+        var yZero = MapY(0.0);
+        sb.Append($"<line x1=\"{Inv(padL)}\" y1=\"{Inv(yZero)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(yZero)}\" stroke=\"rgba(243,245,247,0.34)\" stroke-dasharray=\"5 4\" stroke-width=\"1.2\" />");
+
+        var steps = Math.Max(1, diag.IllustrativePathSteps);
+        foreach (var path in paths)
+        {
+            sb.Append(BuildPolyline(path.ReturnPercentSeriesB, steps, padL, plotW, MapY, "#5ae2da", 0.55));
+            sb.Append(BuildPolyline(path.ReturnPercentSeriesA, steps, padL, plotW, MapY, "#c1f20f", 0.72));
+        }
+
+        sb.Append($"<line x1=\"{Inv(width - padR)}\" y1=\"{Inv(padT)}\" x2=\"{Inv(width - padR)}\" y2=\"{Inv(padT + plotH)}\" stroke=\"rgba(243,245,247,0.22)\" />");
+        sb.Append($"<text x=\"{Inv(padL - 8)}\" y=\"{Inv(padT + 10)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{maxVal.ToString("0.0", CultureInfo.InvariantCulture)}%</text>");
+        sb.Append($"<text x=\"{Inv(padL - 8)}\" y=\"{Inv(yZero + 4)}\" text-anchor=\"end\" fill=\"#c2ccd9\" font-size=\"11\">0%</text>");
+        sb.Append($"<text x=\"{Inv(padL - 8)}\" y=\"{Inv(padT + plotH)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">{minVal.ToString("0.0", CultureInfo.InvariantCulture)}%</text>");
+        sb.Append($"<text x=\"{Inv(padL)}\" y=\"{Inv(height - 8)}\" fill=\"#97a4b5\" font-size=\"11\">t = 0 min</text>");
+        sb.Append($"<text x=\"{Inv(width - padR)}\" y=\"{Inv(height - 8)}\" text-anchor=\"end\" fill=\"#97a4b5\" font-size=\"11\">T = {diag.Result.HorizonMinutes} min</text>");
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    private static string BuildPolyline(
+        double[] values,
+        int steps,
+        double padL,
+        double plotW,
+        Func<double, double> mapY,
+        string color,
+        double opacity)
+    {
+        var pts = new StringBuilder();
+        for (var s = 0; s < values.Length; s++)
+        {
+            var x = padL + (s / (double)steps) * plotW;
+            var y = mapY(values[s]);
+            if (s > 0) pts.Append(' ');
+            pts.Append(Inv(x)).Append(',').Append(Inv(y));
+        }
+        return $"<polyline fill=\"none\" stroke=\"{color}\" stroke-opacity=\"{Inv(opacity)}\" stroke-width=\"1.8\" points=\"{pts}\" />";
+    }
+
+    private static string Inv(double value)
+        => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static string FormatInt(int value)
+        => value.ToString("N0", PtBr);
+
+    private static string FormatPct(double value)
+        => $"{value.ToString("+0.00;-0.00;0.00", PtBr)}%";
+
+    private static string FormatPp(double value)
+        => $"{value.ToString("+0.00;-0.00;0.00", PtBr)} pp";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _playing = false;
+        try { _lifetime.Cancel(); } catch { }
+
+        if (_playbackTask is not null)
+        {
+            try { await _playbackTask; } catch { }
+        }
+
+        _lifetime.Dispose();
+    }
+}

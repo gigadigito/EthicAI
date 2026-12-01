@@ -18,6 +18,18 @@
           "ASPNETCORE_ENVIRONMENT": "Development"
         }
       },
+      "futures-multiverse-dev": {
+        "commandName": "Project",
+        "dotnetRunMessages": true,
+        "launchBrowser": true,
+        "launchUrl": "dev/futures-multiverse-preview",
+        "applicationUrl": "http://localhost:5287",
+        "environmentVariables": {
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "FuturesMultiverse__Preview__Enabled": "true",
+          "Api__BaseUrl": "http://127.0.0.1:5999"
+        }
+      },
       "https": {
         "commandName": "Project",
         "dotnetRunMessages": true,

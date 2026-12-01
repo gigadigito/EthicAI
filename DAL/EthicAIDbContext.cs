@@ -46,6 +46,8 @@ namespace EthicAI.EntityModel
         public DbSet<MatchAlertDelivery> MatchAlertDelivery { get; set; }
         public DbSet<AssetAlertSubscription> AssetAlertSubscription { get; set; }
         public DbSet<WhaleOceanActivityBatch> WhaleOceanActivityBatch { get; set; }
+        public DbSet<FuturesMultiverseForecast> FuturesMultiverseForecast { get; set; }
+        public DbSet<FuturesMultiverseOutcome> FuturesMultiverseOutcome { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -114,6 +116,87 @@ namespace EthicAI.EntityModel
                 e.Property(x => x.Status).HasMaxLength(32);
                 e.HasIndex(x => new { x.Complete, x.MatchId });
                 e.HasOne<Match>().WithMany().HasForeignKey(x => x.MatchId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<FuturesMultiverseForecast>(entity =>
+            {
+                entity.ToTable("futures_multiverse_forecast", t =>
+                    t.HasCheckConstraint("CK_futures_multiverse_source_type", "\"tx_source_type\" IN ('live', 'backtest')"));
+                entity.HasKey(e => e.ForecastId);
+                entity.Property(e => e.ForecastId)
+                    .HasColumnName("cd_futures_multiverse_forecast")
+                    .ValueGeneratedOnAdd();
+                entity.Property(e => e.MatchId).HasColumnName("cd_match");
+                entity.Property(e => e.AssetA).HasColumnName("tx_asset_a").HasMaxLength(30).IsRequired();
+                entity.Property(e => e.AssetB).HasColumnName("tx_asset_b").HasMaxLength(30).IsRequired();
+                entity.Property(e => e.Model).HasColumnName("tx_model").HasMaxLength(40).IsRequired();
+                entity.Property(e => e.ModelVersion).HasColumnName("tx_model_version").HasMaxLength(20).IsRequired();
+                entity.Property(e => e.SourceType).HasColumnName("tx_source_type").HasMaxLength(20).IsRequired();
+                entity.Property(e => e.GeneratedAtUtc).HasColumnName("dt_generated_at").HasColumnType("timestamp with time zone");
+                entity.Property(e => e.TargetAtUtc).HasColumnName("dt_target_at").HasColumnType("timestamp with time zone");
+                entity.Property(e => e.HorizonMinutes).HasColumnName("nr_horizon_minutes");
+                entity.Property(e => e.HistoricalWindowMinutes).HasColumnName("nr_historical_window_minutes");
+                entity.Property(e => e.CandleIntervalMinutes).HasColumnName("nr_candle_interval_minutes");
+                entity.Property(e => e.AlignedSampleCount).HasColumnName("nr_aligned_sample_count");
+                entity.Property(e => e.TotalUniverses).HasColumnName("nr_total_universes");
+                entity.Property(e => e.MinimumAdvantagePercentagePoints).HasColumnName("vl_min_advantage_pp").HasPrecision(10, 4);
+                entity.Property(e => e.SimulationSeed).HasColumnName("nr_simulation_seed");
+                entity.Property(e => e.ReferencePriceA).HasColumnName("vl_ref_price_a").HasPrecision(38, 10);
+                entity.Property(e => e.ReferencePriceB).HasColumnName("vl_ref_price_b").HasPrecision(38, 10);
+                entity.Property(e => e.MeanLogReturnA).HasColumnName("vl_mean_log_return_a");
+                entity.Property(e => e.MeanLogReturnB).HasColumnName("vl_mean_log_return_b");
+                entity.Property(e => e.DriftA).HasColumnName("vl_drift_a");
+                entity.Property(e => e.DriftB).HasColumnName("vl_drift_b");
+                entity.Property(e => e.VolatilityA).HasColumnName("vl_volatility_a");
+                entity.Property(e => e.VolatilityB).HasColumnName("vl_volatility_b");
+                entity.Property(e => e.Correlation).HasColumnName("vl_correlation");
+                entity.Property(e => e.WinsA).HasColumnName("nr_wins_a");
+                entity.Property(e => e.WinsB).HasColumnName("nr_wins_b");
+                entity.Property(e => e.Draws).HasColumnName("nr_draws");
+                entity.Property(e => e.ProbabilityA).HasColumnName("vl_probability_a").HasPrecision(10, 6);
+                entity.Property(e => e.ProbabilityB).HasColumnName("vl_probability_b").HasPrecision(10, 6);
+                entity.Property(e => e.ProbabilityDraw).HasColumnName("vl_probability_draw").HasPrecision(10, 6);
+                entity.Property(e => e.ProjectedMeanReturnAPercent).HasColumnName("vl_projected_mean_return_a").HasPrecision(18, 6);
+                entity.Property(e => e.ProjectedMeanReturnBPercent).HasColumnName("vl_projected_mean_return_b").HasPrecision(18, 6);
+                entity.Property(e => e.FavoriteAsset).HasColumnName("tx_favorite_asset").HasMaxLength(30);
+
+                entity.HasIndex(e => new { e.MatchId, e.HorizonMinutes, e.GeneratedAtUtc, e.SourceType })
+                    .IsUnique()
+                    .HasDatabaseName("UX_futures_multiverse_forecast_match_horizon_gen_source");
+                entity.HasIndex(e => new { e.MatchId, e.SourceType, e.GeneratedAtUtc })
+                    .HasDatabaseName("IX_futures_multiverse_forecast_match_source_gen");
+                entity.HasIndex(e => new { e.TargetAtUtc, e.ForecastId })
+                    .HasDatabaseName("IX_futures_multiverse_forecast_target");
+
+                entity.HasOne<Match>().WithMany().HasForeignKey(e => e.MatchId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<FuturesMultiverseOutcome>(entity =>
+            {
+                entity.ToTable("futures_multiverse_outcome", t =>
+                    t.HasCheckConstraint("CK_futures_multiverse_observed_outcome", "\"tx_observed_outcome\" IN ('asset_a', 'asset_b', 'draw')"));
+                entity.HasKey(e => e.ForecastId);
+                entity.Property(e => e.ForecastId)
+                    .HasColumnName("cd_futures_multiverse_forecast")
+                    .ValueGeneratedNever();
+                entity.Property(e => e.EvaluatedAtUtc).HasColumnName("dt_evaluated_at").HasColumnType("timestamp with time zone");
+                entity.Property(e => e.ObservedAtUtc).HasColumnName("dt_observed_at").HasColumnType("timestamp with time zone");
+                entity.Property(e => e.ObservedPriceA).HasColumnName("vl_observed_price_a").HasPrecision(38, 10);
+                entity.Property(e => e.ObservedPriceB).HasColumnName("vl_observed_price_b").HasPrecision(38, 10);
+                entity.Property(e => e.ActualReturnAPercent).HasColumnName("vl_actual_return_a").HasPrecision(18, 6);
+                entity.Property(e => e.ActualReturnBPercent).HasColumnName("vl_actual_return_b").HasPrecision(18, 6);
+                entity.Property(e => e.ActualSpreadPercentagePoints).HasColumnName("vl_actual_spread_pp").HasPrecision(18, 6);
+                entity.Property(e => e.ObservedOutcome).HasColumnName("tx_observed_outcome").HasMaxLength(16).IsRequired();
+                entity.Property(e => e.ObservedWinnerAsset).HasColumnName("tx_observed_winner_asset").HasMaxLength(30);
+                entity.Property(e => e.FavoriteHit).HasColumnName("bl_favorite_hit");
+                entity.Property(e => e.MulticlassBrierScore).HasColumnName("vl_brier_score").HasPrecision(12, 8);
+                entity.Property(e => e.LogLoss).HasColumnName("vl_log_loss").HasPrecision(12, 8);
+                entity.Property(e => e.MarketRegime).HasColumnName("tx_market_regime").HasMaxLength(32);
+
+                entity.HasOne(e => e.Forecast)
+                    .WithOne(f => f.Outcome)
+                    .HasForeignKey<FuturesMultiverseOutcome>(e => e.ForecastId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<WorkerStatus>(entity =>

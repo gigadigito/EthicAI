@@ -1306,6 +1306,44 @@ Whale Ocean activity is persisted by the API in `whale_ocean_activity_batch` as 
 3. Remove obsolete scoring, financial, Candle Battle, and Solana implementations only after behavior parity tests exist.
 4. Clean generated artifacts and expand `.gitignore` without removing required source assets.
 
+## Futures Multiverse Flow
+
+Futures Multiverse is an additive probabilistic visualization mode (`/{culture}/tv/futures-multiverso/{matchId}/{slug}`). It estimates 90-minute relative-return outcomes across 10,000 correlated Monte Carlo Geometric Brownian Motion (GBM) universes without modifying official match scoring, settlement, or other TV modalities.
+
+```text
+Binance 1m Klines (<= AsOfUtc) -> FuturesMultiverseWorker (FuturesMultiverseCycleService)
+        |
+        v
+PostgreSQL (futures_multiverse_forecast / futures_multiverse_outcome)
+        |
+        +--> POST /api/dashboard/notify -> invalidates FuturesMultiverseCache + emits SignalR dashboard_changed
+        v
+CriptoVersus.API (FuturesMultiverseController: GET /api/v1/futures-multiverse/{matchId}) [read-only + IMemoryCache + FuturesMultiverseRateLimiter]
+        |
+        v
+CriptoVersus.Web (FuturesMultiversePage.razor + multiverse-view.ts / multiverse-model.ts)
+```
+
+Key architectural boundaries:
+
+- **Math & simulation (`BLL.FuturesMultiverse`)**:
+  - `FuturesMultiverseSimulator` computes aligned consecutive 1-minute log returns $r_t = \ln(P_t / P_{t-1})$ over the configured historical window (default 1440 minutes / 24 hours) using strictly confirmed historical candles at or before `AsOfUtc` (zero future leakage).
+  - Drift avoids double subtraction of the Ito correction via $\mu = m + \sigma^2 / 2$, simulating terminal correlated returns with Pearson correlation $\rho \in [-1, 1]$ ($Z_A = X$, $Z_B = \rho X + \sqrt{1 - \rho^2} Y$) from a deterministic `Xoshiro256StarStar` seed recorded per forecast.
+  - Universe outcome classification uses the configurable minimum victory spread (default `0.2` percentage points).
+  - `MultiverseDotGridAllocator` and `wwwroot/js/futures-multiverse/multiverse-model.ts` apply Hamilton's Largest Remainder Method over 100 cells and a deterministic 20x5 interleaving bijection.
+  - `FuturesMultiverseEvaluator` computes observed post-horizon spreads, Multiclass Brier Score, LogLoss, volatility regimes, and chronological calibration/Brier Skill Score reports.
+- **Worker (`CriptoVersus.Worker/FuturesMultiverseWorker.cs`)**: Runs on a dedicated cadence (`FuturesMultiverse:RefreshIntervalSeconds`, default 60s), executes `FuturesMultiverseCycleService` sequentially with a bounded cycle timeout, single-flight per-match locking and PostgreSQL transaction advisory lock (`20261201`). A per-cycle symbol cache prevents duplicate Binance kline requests across matches. It persists immutable forecasts, appends outcomes after `TargetAtUtc`, and deletes settled forecast/outcome pairs in bounded batches after `FuturesMultiverse:RetentionDays` (default 30 days).
+- **DAL (`20261201120000_AddFuturesMultiversePersistence`)**: Adds `futures_multiverse_forecast` and `futures_multiverse_outcome` to `EthicAIDbContext`. `SourceType` (`live` | `backtest`) separates real-time forecasts from historical reconstructions. PostgreSQL triggers reject `UPDATE` on both tables; outcome insertion and retention deletion remain the only post-forecast mutations.
+- **API (`CriptoVersus.API/Controllers/FuturesMultiverseController.cs`)**: Exposes Swagger-documented, rate-limited (`futures-multiverse` policy), memory-cached read-only endpoints `GET /api/v1/futures-multiverse/{matchId}` and `GET /api/v1/futures-multiverse/{matchId}/history` returning normalized `[0, 1]` probabilities. They require the dedicated `FuturesMultiverseInternalOnly` policy and `X-Futures-Multiverse-Key`, which is attached only by the server-side Web client. Responses use private/no-store caching. API calls never trigger simulations. `DashboardNotifyController` invalidates `IFuturesMultiverseCacheInvalidator` on Worker notifications.
+- **Configuration section**: `FuturesMultiverse` (bound to `FuturesMultiverseOptions`). `Enabled` is the shared rollout switch for Web, API and Worker. `InternalApiKey` must be supplied independently to Web and API through protected environment configuration.
+- **Web (`FuturesMultiversePage.razor` + `FuturesMultiverseStage.razor`)**: Renders the localized SEO metadata (`MatchExperienceSeo.FuturesMultiverse`), 20x5 dot matrix, horizontal dominance bar, complementary model metrics, and discreet probabilistic disclaimer using the official CriptoVersus palette (`#c1f20f`, `#185957`, `#737a82`, `#171c26`), updating live via `DashboardHubClient` + `multiverse-view.ts` without page reloads.
+
+### Futures Multiverse DEV Sandbox
+
+- **Route & access gate**: `/dev/futures-multiverse-preview` (`CriptoVersus/Components/Pages/Dev/FuturesMultiversePreviewPage.razor`), excluded from sitemaps (`SitemapRouteCatalog.ExcludedRoutes`), carrying `noindex,nofollow,noarchive`, and fail-closed with HTTP `404` outside `Development` or when `FuturesMultiverse:Preview:Enabled` is not `true` (`FuturesMultiversePreviewOptions`).
+- **Complete local isolation**: Runs standalone on `CriptoVersus.Web` via the `futures-multiverse-dev` profile in `CriptoVersus/Properties/launchSettings.json` without API, Worker, PostgreSQL, SignalR, Binance, or Internet access. When `Api:BaseUrl` is unset under `Development` with preview enabled, `CriptoVersus/Program.cs` supplies an in-memory loopback placeholder while preserving all production isolation checks.
+- **Engine & UI reuse**: `FuturesMultiversePreviewService` executes the production C# `FuturesMultiverseSimulator` (`SimulateWithDiagnostics` for local synthetic 1m candle estimation and `SimulateFromParametersWithDiagnostics` for manual `(m, sigma, rho)` controls) across all 13 predefined regimes and renders results directly inside the shared `FuturesMultiverseStage.razor` component alongside local inline SVG distribution/path diagnostics.
+
 ## Change Rules for This Document
 
 Update `ARCHITECTURE.md` when a change modifies any of these:

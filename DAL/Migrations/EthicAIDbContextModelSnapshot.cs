@@ -94,6 +94,261 @@ namespace DAL.Migrations
                 b.ToTable("whale_ocean_activity_batch");
             });
 
+            modelBuilder.Entity("DAL.NftFutebol.FuturesMultiverseForecast", b =>
+            {
+                b.Property<long>("ForecastId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("cd_futures_multiverse_forecast");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ForecastId"));
+
+                b.Property<int>("AlignedSampleCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_aligned_sample_count");
+
+                b.Property<string>("AssetA")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("tx_asset_a");
+
+                b.Property<string>("AssetB")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("tx_asset_b");
+
+                b.Property<int>("CandleIntervalMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_candle_interval_minutes");
+
+                b.Property<double>("Correlation")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_correlation");
+
+                b.Property<int>("Draws")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_draws");
+
+                b.Property<double>("DriftA")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_drift_a");
+
+                b.Property<double>("DriftB")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_drift_b");
+
+                b.Property<string>("FavoriteAsset")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("tx_favorite_asset");
+
+                b.Property<DateTime>("GeneratedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dt_generated_at");
+
+                b.Property<int>("HistoricalWindowMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_historical_window_minutes");
+
+                b.Property<int>("HorizonMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_horizon_minutes");
+
+                b.Property<int>("MatchId")
+                    .HasColumnType("integer")
+                    .HasColumnName("cd_match");
+
+                b.Property<double>("MeanLogReturnA")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_mean_log_return_a");
+
+                b.Property<double>("MeanLogReturnB")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_mean_log_return_b");
+
+                b.Property<decimal>("MinimumAdvantagePercentagePoints")
+                    .HasPrecision(10, 4)
+                    .HasColumnType("numeric(10,4)")
+                    .HasColumnName("vl_min_advantage_pp");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("tx_model");
+
+                b.Property<string>("ModelVersion")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("tx_model_version");
+
+                b.Property<decimal>("ProbabilityA")
+                    .HasPrecision(10, 6)
+                    .HasColumnType("numeric(10,6)")
+                    .HasColumnName("vl_probability_a");
+
+                b.Property<decimal>("ProbabilityB")
+                    .HasPrecision(10, 6)
+                    .HasColumnType("numeric(10,6)")
+                    .HasColumnName("vl_probability_b");
+
+                b.Property<decimal>("ProbabilityDraw")
+                    .HasPrecision(10, 6)
+                    .HasColumnType("numeric(10,6)")
+                    .HasColumnName("vl_probability_draw");
+
+                b.Property<decimal>("ProjectedMeanReturnAPercent")
+                    .HasPrecision(18, 6)
+                    .HasColumnType("numeric(18,6)")
+                    .HasColumnName("vl_projected_mean_return_a");
+
+                b.Property<decimal>("ProjectedMeanReturnBPercent")
+                    .HasPrecision(18, 6)
+                    .HasColumnType("numeric(18,6)")
+                    .HasColumnName("vl_projected_mean_return_b");
+
+                b.Property<decimal>("ReferencePriceA")
+                    .HasPrecision(38, 10)
+                    .HasColumnType("numeric(38,10)")
+                    .HasColumnName("vl_ref_price_a");
+
+                b.Property<decimal>("ReferencePriceB")
+                    .HasPrecision(38, 10)
+                    .HasColumnType("numeric(38,10)")
+                    .HasColumnName("vl_ref_price_b");
+
+                b.Property<long>("SimulationSeed")
+                    .HasColumnType("bigint")
+                    .HasColumnName("nr_simulation_seed");
+
+                b.Property<string>("SourceType")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("tx_source_type");
+
+                b.Property<DateTime>("TargetAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dt_target_at");
+
+                b.Property<int>("TotalUniverses")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_total_universes");
+
+                b.Property<double>("VolatilityA")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_volatility_a");
+
+                b.Property<double>("VolatilityB")
+                    .HasColumnType("double precision")
+                    .HasColumnName("vl_volatility_b");
+
+                b.Property<int>("WinsA")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_wins_a");
+
+                b.Property<int>("WinsB")
+                    .HasColumnType("integer")
+                    .HasColumnName("nr_wins_b");
+
+                b.HasKey("ForecastId");
+
+                b.HasIndex("MatchId", "HorizonMinutes", "GeneratedAtUtc", "SourceType")
+                    .IsUnique()
+                    .HasDatabaseName("UX_futures_multiverse_forecast_match_horizon_gen_source");
+
+                b.HasIndex("MatchId", "SourceType", "GeneratedAtUtc")
+                    .HasDatabaseName("IX_futures_multiverse_forecast_match_source_gen");
+
+                b.HasIndex("TargetAtUtc", "ForecastId")
+                    .HasDatabaseName("IX_futures_multiverse_forecast_target");
+
+                b.ToTable("futures_multiverse_forecast", t =>
+                    {
+                        t.HasCheckConstraint("CK_futures_multiverse_source_type", "\"tx_source_type\" IN ('live', 'backtest')");
+                    });
+            });
+
+            modelBuilder.Entity("DAL.NftFutebol.FuturesMultiverseOutcome", b =>
+            {
+                b.Property<long>("ForecastId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("cd_futures_multiverse_forecast");
+
+                b.Property<decimal>("ActualReturnAPercent")
+                    .HasPrecision(18, 6)
+                    .HasColumnType("numeric(18,6)")
+                    .HasColumnName("vl_actual_return_a");
+
+                b.Property<decimal>("ActualReturnBPercent")
+                    .HasPrecision(18, 6)
+                    .HasColumnType("numeric(18,6)")
+                    .HasColumnName("vl_actual_return_b");
+
+                b.Property<decimal>("ActualSpreadPercentagePoints")
+                    .HasPrecision(18, 6)
+                    .HasColumnType("numeric(18,6)")
+                    .HasColumnName("vl_actual_spread_pp");
+
+                b.Property<DateTime>("EvaluatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dt_evaluated_at");
+
+                b.Property<bool?>("FavoriteHit")
+                    .HasColumnType("boolean")
+                    .HasColumnName("bl_favorite_hit");
+
+                b.Property<decimal?>("LogLoss")
+                    .HasPrecision(12, 8)
+                    .HasColumnType("numeric(12,8)")
+                    .HasColumnName("vl_log_loss");
+
+                b.Property<string>("MarketRegime")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("tx_market_regime");
+
+                b.Property<decimal>("MulticlassBrierScore")
+                    .HasPrecision(12, 8)
+                    .HasColumnType("numeric(12,8)")
+                    .HasColumnName("vl_brier_score");
+
+                b.Property<DateTime>("ObservedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dt_observed_at");
+
+                b.Property<string>("ObservedOutcome")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("character varying(16)")
+                    .HasColumnName("tx_observed_outcome");
+
+                b.Property<decimal>("ObservedPriceA")
+                    .HasPrecision(38, 10)
+                    .HasColumnType("numeric(38,10)")
+                    .HasColumnName("vl_observed_price_a");
+
+                b.Property<decimal>("ObservedPriceB")
+                    .HasPrecision(38, 10)
+                    .HasColumnType("numeric(38,10)")
+                    .HasColumnName("vl_observed_price_b");
+
+                b.Property<string>("ObservedWinnerAsset")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("tx_observed_winner_asset");
+
+                b.HasKey("ForecastId");
+
+                b.ToTable("futures_multiverse_outcome", t =>
+                    {
+                        t.HasCheckConstraint("CK_futures_multiverse_observed_outcome", "\"tx_observed_outcome\" IN ('asset_a', 'asset_b', 'draw')");
+                    });
+            });
+
 
             modelBuilder.Entity("DAL.NftFutebol.ArenaSentimentSnapshot", b =>
                 {
@@ -2672,6 +2927,21 @@ namespace DAL.Migrations
                 b.HasOne("DAL.NftFutebol.Match", null).WithMany().HasForeignKey("MatchId").OnDelete(DeleteBehavior.Restrict).IsRequired());
             modelBuilder.Entity("DAL.NftFutebol.WhaleOceanActivityBatch", b =>
                 b.HasOne("DAL.NftFutebol.Match", null).WithMany().HasForeignKey("MatchId").OnDelete(DeleteBehavior.Cascade).IsRequired());
+            modelBuilder.Entity("DAL.NftFutebol.FuturesMultiverseForecast", b =>
+                b.HasOne("DAL.NftFutebol.Match", null).WithMany().HasForeignKey("MatchId").OnDelete(DeleteBehavior.Cascade).IsRequired());
+            modelBuilder.Entity("DAL.NftFutebol.FuturesMultiverseOutcome", b =>
+            {
+                b.HasOne("DAL.NftFutebol.FuturesMultiverseForecast", "Forecast")
+                    .WithOne("Outcome")
+                    .HasForeignKey("DAL.NftFutebol.FuturesMultiverseOutcome", "ForecastId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+                b.Navigation("Forecast");
+            });
+            modelBuilder.Entity("DAL.NftFutebol.FuturesMultiverseForecast", b =>
+            {
+                b.Navigation("Outcome");
+            });
 #pragma warning restore 612, 618
         }
     }

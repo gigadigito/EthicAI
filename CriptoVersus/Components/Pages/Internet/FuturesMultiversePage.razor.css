@@ -1,0 +1,280 @@
+/* Official CriptoVersus Multiverse palette: dark broadcast surfaces (#171c26 / #1e2430),
+   Asset A lime (#c1f20f), Asset B petrol (#185957), and neutral draws (#737a82). */
+.fm-page {
+    --fm-bg: var(--cv-bg-deep, #171c26);
+    --fm-surface: var(--cv-surface, #1e2430);
+    --fm-surface-elevated: var(--cv-slate-alt, #222938);
+    --fm-side-a: var(--team-a-color, #c1f20f);
+    --fm-side-a-rgb: var(--team-a-rgb, 193, 242, 15);
+    --fm-side-b: var(--team-b-color, #185957);
+    --fm-side-b-rgb: var(--team-b-rgb, 24, 89, 87);
+    --fm-side-b-ink: #5ae2da;
+    --fm-draw: #737a82;
+    --fm-text: var(--cv-text-primary, #f3f5f7);
+    --fm-text-muted: #c2ccd9;
+    --fm-text-soft: #97a4b5;
+    --fm-border: rgba(243, 245, 247, 0.14);
+
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: clamp(0.75rem, 2vw, 1.5rem);
+    color: var(--fm-text);
+    display: grid;
+    gap: clamp(0.9rem, 1.8vw, 1.4rem);
+}
+
+.fm-page ::selection {
+    background: var(--fm-side-a);
+    color: #171c26;
+}
+
+.fm-page :is(a, button):focus-visible {
+    outline: 2px solid var(--fm-side-a);
+    outline-offset: 2px;
+}
+
+/* Header */
+.fm-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.9rem 1.25rem;
+    padding: clamp(0.9rem, 1.8vw, 1.35rem);
+    background: var(--fm-surface);
+    border: 1px solid var(--fm-border);
+    border-radius: 14px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+.fm-header__brand h1 {
+    margin: 0;
+    font-size: clamp(1.25rem, 2.3vw, 1.75rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--fm-text);
+}
+
+.fm-header__subtitle {
+    margin: 0.2rem 0 0;
+    color: var(--fm-text-muted);
+    font-size: 0.9rem;
+}
+
+.fm-header__pair {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(0.75rem, 2.2vw, 1.5rem);
+    padding: 0.65rem 0.9rem;
+    background: var(--fm-bg);
+    border: 1px solid var(--fm-border);
+    border-radius: 12px;
+}
+
+.fm-coin {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+.fm-coin__logo,
+.fm-coin__fallback {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    flex: none;
+}
+
+.fm-coin__logo {
+    object-fit: contain;
+    background: var(--fm-surface-elevated);
+    padding: 3px;
+}
+
+.fm-coin__fallback {
+    display: none;
+    place-items: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    background: var(--fm-surface-elevated);
+    color: var(--fm-text);
+}
+
+.fm-coin--a .fm-coin__logo,
+.fm-coin--a .fm-coin__fallback {
+    border: 1.5px solid var(--fm-side-a);
+}
+
+.fm-coin--b .fm-coin__logo,
+.fm-coin--b .fm-coin__fallback {
+    border: 1.5px solid var(--fm-side-b-ink);
+}
+
+.fm-coin strong {
+    font-size: clamp(1rem, 1.8vw, 1.3rem);
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+
+.fm-coin--a strong {
+    color: var(--fm-side-a);
+}
+
+.fm-coin--b strong {
+    color: var(--fm-side-b-ink);
+}
+
+.fm-header__vs {
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: var(--fm-text-soft);
+}
+
+.fm-header__meta {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.fm-badges,
+.fm-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fm-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.28rem 0.68rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    border: 1px solid var(--fm-border);
+    background: var(--fm-surface-elevated);
+    color: var(--fm-text);
+}
+
+.fm-badge--live {
+    background: var(--fm-side-a);
+    color: #171c26;
+    border-color: var(--fm-side-a);
+}
+
+.fm-badge--finished {
+    background: var(--fm-side-b);
+    color: var(--fm-text);
+    border-color: var(--fm-side-b-ink);
+}
+
+.fm-badge--backtest {
+    background: #2f3848;
+    color: #f3f5f7;
+    border-color: #97a4b5;
+}
+
+.fm-nav a {
+    padding: 0.36rem 0.78rem;
+    border-radius: 8px;
+    border: 1px solid var(--fm-border);
+    background: var(--fm-surface-elevated);
+    color: var(--fm-text);
+    text-decoration: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.fm-nav a:hover {
+    border-color: var(--fm-side-a);
+    background: #283142;
+}
+
+/* Loading / Error / Unavailable states */
+.fm-state {
+    padding: clamp(1.5rem, 4vw, 2.75rem);
+    border-radius: 16px;
+    background: var(--fm-surface);
+    border: 1px solid var(--fm-border);
+    text-align: center;
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+}
+
+.fm-state h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+.fm-state p {
+    margin: 0;
+    max-width: 58ch;
+    color: var(--fm-text-muted);
+    line-height: 1.5;
+}
+
+.fm-state__spinner {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 3px solid rgba(243, 245, 247, 0.2);
+    border-top-color: var(--fm-side-a);
+    animation: fm-spin 0.9s linear infinite;
+}
+
+.fm-state__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.65rem;
+    margin-top: 0.35rem;
+}
+
+.fm-btn {
+    padding: 0.5rem 1.05rem;
+    border-radius: 8px;
+    border: 1px solid var(--fm-border);
+    background: var(--fm-surface-elevated);
+    color: var(--fm-text);
+    text-decoration: none;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.fm-btn--primary {
+    background: var(--fm-side-a);
+    border-color: var(--fm-side-a);
+    color: #171c26;
+}
+
+@keyframes fm-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 680px) {
+    .fm-page {
+        padding: 0.55rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fm-nav a {
+        transition: none !important;
+    }
+
+    .fm-state__spinner {
+        animation: none;
+    }
+}

@@ -5,8 +5,19 @@ using DTOs;
 
 namespace BLL.NFTFutebol;
 
-// Shared public kline transport for arcade candles and Worker volume windows.
-public sealed class BinanceKlineClient(HttpClient client)
+public interface IBinanceKlineClient
+{
+    Task<long> GetServerTimeAsync(CancellationToken ct);
+
+    Task<IReadOnlyList<CandleBattlesCandleDto>> GetAsync(
+        string symbol, int minutes, long startMs, long endMs, int limit, long serverTime, CancellationToken ct);
+
+    Task<IReadOnlyList<CandleBattlesCandleDto>> GetRangeAsync(
+        string symbol, int minutes, long startMs, long endMs, long serverTime, CancellationToken ct);
+}
+
+// Shared public kline transport for arcade candles, Worker volume windows, and Futures Multiverse.
+public sealed class BinanceKlineClient(HttpClient client) : IBinanceKlineClient
 {
     public async Task<long> GetServerTimeAsync(CancellationToken ct)
     {
@@ -21,6 +32,36 @@ public sealed class BinanceKlineClient(HttpClient client)
     {
         var rows = await GetRowsAsync(symbol, minutes, startMs, endMs, limit, ct);
         return Parse(rows, symbol, minutes, serverTime);
+    }
+
+    public async Task<IReadOnlyList<CandleBattlesCandleDto>> GetRangeAsync(
+        string symbol, int minutes, long startMs, long endMs, long serverTime, CancellationToken ct)
+    {
+        if (minutes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(minutes), "Interval must be positive.");
+        if (endMs < startMs)
+            return [];
+
+        var periodMs = minutes * 60_000L;
+        var chunkSpanMs = 1000L * periodMs;
+        var result = new List<CandleBattlesCandleDto>();
+        var cursor = startMs;
+        const int maxPages = 16;
+
+        for (var page = 0; page < maxPages && cursor <= endMs; page++)
+        {
+            var chunkEnd = Math.Min(endMs, cursor + chunkSpanMs - 1);
+            var batch = await GetAsync(symbol, minutes, cursor, chunkEnd, 1000, serverTime, ct);
+            if (batch.Count > 0)
+                result.AddRange(batch);
+
+            if (chunkEnd >= endMs)
+                break;
+
+            cursor = chunkEnd + 1;
+        }
+
+        return result.OrderBy(x => x.OpenTime).DistinctBy(x => x.OpenTime).ToArray();
     }
 
     public async Task<decimal?> GetQuoteVolumeAsync(string symbol, int minutes, long startMs, long endMs, CancellationToken ct)

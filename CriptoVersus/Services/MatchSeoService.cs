@@ -119,8 +119,18 @@ public sealed class MatchSeoService
     {
         var normalizedCulture = _appCultureService.NormalizeRouteCulture(culture);
         var (coinA, coinB) = GetCoinLabels(match);
-        var experienceKey = experience == MatchExperienceSeo.WhaleOcean ? "whaleOcean" : "candleBattles";
-        var experienceName = experience == MatchExperienceSeo.WhaleOcean ? "Whale Ocean 3D" : "Candle Battles";
+        var experienceKey = experience switch
+        {
+            MatchExperienceSeo.WhaleOcean => "whaleOcean",
+            MatchExperienceSeo.FuturesMultiverse => "futuresMultiverse",
+            _ => "candleBattles"
+        };
+        var experienceName = experience switch
+        {
+            MatchExperienceSeo.WhaleOcean => "Whale Ocean 3D",
+            MatchExperienceSeo.FuturesMultiverse => "Futures Multiverse",
+            _ => "Candle Battles"
+        };
         var path = BuildExperiencePath(experience, normalizedCulture, match.MatchId, slug);
         var canonicalUrl = SeoDefaults.BuildPublicAbsoluteUrl(_configuration, path);
         var title = _localizationService.T($"{experienceKey}.seoTitle", normalizedCulture, coinA, coinB);
@@ -158,9 +168,12 @@ public sealed class MatchSeoService
     }
 
     public string BuildExperiencePath(MatchExperienceSeo experience, string? culture, int matchId, string slug)
-        => experience == MatchExperienceSeo.WhaleOcean
-            ? _routeLocalization.BuildWhaleOceanPath(culture, matchId, slug)
-            : _routeLocalization.BuildCandleBattlesPath(culture, matchId, slug);
+        => experience switch
+        {
+            MatchExperienceSeo.WhaleOcean => _routeLocalization.BuildWhaleOceanPath(culture, matchId, slug),
+            MatchExperienceSeo.FuturesMultiverse => _routeLocalization.BuildFuturesMultiversePath(culture, matchId, slug),
+            _ => _routeLocalization.BuildCandleBattlesPath(culture, matchId, slug)
+        };
 
     public IReadOnlyList<AlternateLink> BuildExperienceAlternateLinks(
         MatchExperienceSeo experience,
@@ -519,7 +532,8 @@ public sealed class MatchSeoMetadata
 public enum MatchExperienceSeo
 {
     WhaleOcean,
-    CandleBattles
+    CandleBattles,
+    FuturesMultiverse
 }
 
 public enum MatchSeoStatus

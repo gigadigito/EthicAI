@@ -1,6 +1,7 @@
 ﻿using BLL;
 using BLL.Blockchain;
 using BLL.ArenaSentiment;
+using BLL.FuturesMultiverse;
 using BLL.Positions;
 using DTOs;
 using CriptoVersus.API.Hubs;
@@ -110,6 +111,11 @@ builder.Services.AddHttpClient<ITopGainersProvider, BinanceTopGainersProvider>(c
 builder.Services.AddScoped<IArenaPressureRankingService, ArenaPressureRankingService>();
 builder.Services.AddSingleton<ICandleBattleBroadcastSessionStore, CandleBattleBroadcastSessionStore>();
 builder.Services.AddScoped<ICandleBattleBroadcastSelectionService, CandleBattleBroadcastSelectionService>();
+builder.Services.Configure<FuturesMultiverseOptions>(
+    builder.Configuration.GetSection(FuturesMultiverseOptions.SectionName));
+builder.Services.AddSingleton<FuturesMultiverseCache>();
+builder.Services.AddSingleton<IFuturesMultiverseCacheInvalidator>(sp => sp.GetRequiredService<FuturesMultiverseCache>());
+builder.Services.AddScoped<IFuturesMultiverseQueryService, FuturesMultiverseQueryService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient(nameof(SocialVsRenderService));
 builder.Services.AddHttpClient(nameof(SocialComposeFinalService));
@@ -199,7 +205,8 @@ builder.Services
             ClockSkew = TimeSpan.FromMinutes(1)
         };
     })
-    .AddSocialAutomationKeyAuthentication();
+    .AddSocialAutomationKeyAuthentication()
+    .AddFuturesMultiverseInternalAuthentication();
 
 builder.Services.AddAuthorization(options =>
 {
@@ -208,6 +215,7 @@ builder.Services.AddAuthorization(options =>
         .Build();
 
     options.AddSocialAutomationAccessPolicy();
+    options.AddFuturesMultiverseInternalPolicy();
 });
 
 builder.Services.AddSwaggerGen(c =>
@@ -249,8 +257,15 @@ builder.Services.AddSignalR();
 
 builder.Services.AddMemoryCache();
 
-// Rate limit por IP somente dos endpoints anonimos de transmissao da Candle Battle TV.
-builder.Services.AddRateLimiter(options => options.AddTvBroadcastRateLimiting());
+// Rate limits for broadcast traffic and the defense-in-depth Futures Multiverse internal API.
+var multiverseOptions = builder.Configuration
+    .GetSection(FuturesMultiverseOptions.SectionName)
+    .Get<FuturesMultiverseOptions>() ?? new FuturesMultiverseOptions();
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddTvBroadcastRateLimiting();
+    options.AddFuturesMultiverseRateLimiting(multiverseOptions.ClampedRateLimitPermitLimitPerMinute);
+});
 
 builder.Services.AddHostedService<PostgresChangeListener>();
 builder.Services.AddSingleton<MoneyFlowMetrics>();

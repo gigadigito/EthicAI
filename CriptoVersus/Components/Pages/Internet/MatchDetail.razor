@@ -14,6 +14,8 @@
 @inject CriptoVersus.Web.Services.BrowserTimeZoneService BrowserTimeZone
 @inject AppCultureService AppCulture
 @inject LocalizationService L
+@inject RouteLocalizationService RouteLocalization
+@inject MatchSlugHelper MatchSlugHelper
 @inject Microsoft.Extensions.Logging.ILogger<MatchDetail> Logger
 @rendermode InteractiveServer
 @implements IDisposable
@@ -116,6 +118,17 @@
             <p>@GetSemanticSummaryPools()</p>
             <p>@GetSemanticSummaryRewards()</p>
         </section>
+
+        @if (Config.GetValue<bool>("FuturesMultiverse:Enabled"))
+        {
+            <div class="d-flex justify-content-end mb-3">
+                <a class="btn btn-sm btn-outline-info"
+                   href="@RouteLocalization.BuildFuturesMultiversePath(CurrentCulture, _match.MatchId, MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB))">
+                    <i class="bi bi-grid-3x3-gap-fill" aria-hidden="true"></i>
+                    @L.T("futuresMultiverse.brandTitle", CurrentCulture)
+                </a>
+            </div>
+        }
 
 
 

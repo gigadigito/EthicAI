@@ -156,6 +156,9 @@ public sealed class RouteLocalizationService
     public string BuildWhaleOceanPath(string? culture, int id, string slug)
         => $"{BuildTvPath(culture)}/whale-ocean/{id}/{NormalizeRouteSegment(slug)}";
 
+    public string BuildFuturesMultiversePath(string? culture, int id, string slug)
+        => $"{BuildTvPath(culture)}/futures-multiverso/{id}/{NormalizeRouteSegment(slug)}";
+
     public string BuildCandleBattlesDemoPath(string? culture)
         => $"/{NormalizeCulture(culture)}/games/candle-battles/demo";
 
@@ -330,6 +333,12 @@ public sealed class RouteLocalizationService
                 && segments[2].Equals("whale-ocean", StringComparison.OrdinalIgnoreCase)
                 && int.TryParse(segments[3], out var localizedWhaleId))
                 return BuildWhaleOceanPath(normalizedTarget, localizedWhaleId, segments[4]) + querySuffix;
+
+            if (segments.Length >= 5
+                && segments[1].Equals("tv", StringComparison.OrdinalIgnoreCase)
+                && segments[2].Equals("futures-multiverso", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(segments[3], out var localizedMultiverseId))
+                return BuildFuturesMultiversePath(normalizedTarget, localizedMultiverseId, segments[4]) + querySuffix;
         }
 
         if (cleanPath.Equals("/tv", StringComparison.OrdinalIgnoreCase)
@@ -360,6 +369,13 @@ public sealed class RouteLocalizationService
             && int.TryParse(segments[2], out var legacyWhaleOceanId))
         {
             return BuildWhaleOceanPath(normalizedTarget, legacyWhaleOceanId, segments[3]) + querySuffix;
+        }
+
+        if (segments.Length >= 4
+            && cleanPath.StartsWith("/tv/futures-multiverso/", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[2], out var legacyMultiverseId))
+        {
+            return BuildFuturesMultiversePath(normalizedTarget, legacyMultiverseId, segments[3]) + querySuffix;
         }
 
         if (segments.Length >= 5

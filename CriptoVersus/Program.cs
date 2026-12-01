@@ -14,6 +14,17 @@ var env = builder.Environment.EnvironmentName;
 var apiBaseUrl = builder.Configuration["Api:InternalBaseUrl"]
     ?? builder.Configuration["Api:BaseUrl"];
 
+if (string.IsNullOrWhiteSpace(apiBaseUrl)
+    && FuturesMultiversePreviewOptions.IsAllowed(builder.Configuration, builder.Environment))
+{
+    apiBaseUrl = "http://127.0.0.1:5999";
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["Api:BaseUrl"] = apiBaseUrl
+    });
+    Console.WriteLine("FUTURES MULTIVERSE DEV SANDBOX: Api:BaseUrl ausente; iniciando Web isolado sem API.");
+}
+
 Console.ForegroundColor = ConsoleColor.Cyan;
 Console.WriteLine("=================================");
 Console.WriteLine($"WEB ENV: {env}");
@@ -83,6 +94,8 @@ builder.Services.Configure<CandleBattleMockOptions>(
     builder.Configuration.GetSection(CandleBattleMockOptions.SectionName));
 builder.Services.Configure<MatchPreviewOptions>(
     builder.Configuration.GetSection(MatchPreviewOptions.SectionName));
+builder.Services.Configure<FuturesMultiversePreviewOptions>(
+    builder.Configuration.GetSection(FuturesMultiversePreviewOptions.SectionName));
 
 // Candle Battle data source composition: the mock is opt-in, Development-only
 // and impossible to enable from any request. Production always gets the real
@@ -109,6 +122,14 @@ if (matchPreviewOptions.Enabled && !builder.Environment.IsDevelopment())
 builder.Services.AddSingleton(matchPreviewOptions);
 builder.Services.AddScoped<MatchPreviewDataSource>();
 builder.Services.AddScoped<IMatchPreviewDataSource>(sp => sp.GetRequiredService<MatchPreviewDataSource>());
+
+var futuresMultiversePreviewOptions = builder.Configuration
+    .GetSection(FuturesMultiversePreviewOptions.SectionName).Get<FuturesMultiversePreviewOptions>()
+    ?? new FuturesMultiversePreviewOptions();
+if (futuresMultiversePreviewOptions.Enabled && !builder.Environment.IsDevelopment())
+    Console.WriteLine("FUTURES MULTIVERSE PREVIEW ignorado: disponivel apenas em Development.");
+builder.Services.AddSingleton(futuresMultiversePreviewOptions);
+builder.Services.AddSingleton<FuturesMultiversePreviewService>();
 
 
 builder.Services.AddServerSideBlazor()
@@ -154,11 +175,35 @@ app.Use(async (context, next) =>
     await next();
 });
 
+// Public Futures Multiverse routes fail closed when the production feature flag is off.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.Value?.Contains("/tv/futures-multiverso/", StringComparison.OrdinalIgnoreCase) == true
+        && !app.Configuration.GetValue<bool>("FuturesMultiverse:Enabled"))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
+
 // The Arena Pressure preview is rejected before component rendering unless explicitly enabled.
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/dev/arena-pressure-preview")
         && (!app.Environment.IsDevelopment() || !app.Configuration.GetValue<bool>("ArenaPressure:Preview:Enabled")))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
+
+// The Futures Multiverse DEV sandbox is rejected with 404 outside Development or when disabled.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/dev/futures-multiverse-preview")
+        && !FuturesMultiversePreviewOptions.IsAllowed(app.Configuration, app.Environment))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
         return;

@@ -1,0 +1,482 @@
+@page "/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/en/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/pt/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/zh/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/es/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/fr/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/de/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/it/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/ja/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@page "/hi/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@using CriptoVersus.Components.Shared
+@using CriptoVersus.Web.Services
+@using DTOs
+@inject CriptoVersusApiClient Api
+@inject DashboardHubClient Hub
+@inject AppCultureService AppCulture
+@inject BrowserTimeZoneService TimeZoneService
+@inject IHttpContextAccessor HttpContextAccessor
+@inject NavigationManager Nav
+@inject RouteLocalizationService RouteLocalization
+@inject LocalizationService Localization
+@inject MatchSeoService MatchSeo
+@inject MatchSlugHelper MatchSlugHelper
+@inject IConfiguration Configuration
+@inject ILogger<FuturesMultiversePage> Logger
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+
+<BasicSeoHead Title="@CurrentSeo.Title"
+              Description="@CurrentSeo.Description"
+              CanonicalUrl="@CurrentSeo.CanonicalUrl"
+              AlternateLinks="@CurrentSeo.AlternateLinks"
+              XDefaultUrl="@CurrentSeo.XDefaultUrl"
+              OgLocale="@CurrentSeo.OpenGraphLocale"
+              OgAlternateLocale="@CurrentSeo.OpenGraphAlternateLocale"
+              ImageUrl="@CurrentSeo.OpenGraphImageUrl"
+              ImageAlt="@CurrentSeo.SocialImageAlt"
+              OpenGraphTitle="@CurrentSeo.OpenGraphTitle"
+              OpenGraphDescription="@CurrentSeo.OpenGraphDescription"
+              OpenGraphUrl="@CurrentSeo.OpenGraphUrl"
+              TwitterTitle="@CurrentSeo.TwitterTitle"
+              TwitterDescription="@CurrentSeo.TwitterDescription"
+              TwitterCard="@CurrentSeo.TwitterCard"
+              JsonLd="@CurrentSeo.StructuredDataMarkup"
+              Robots="@SeoRobots"
+              RenderKeywords="false" />
+
+<main class="fm-page" data-fm-state="@_loadState.ToString().ToLowerInvariant()">
+    <header class="fm-header">
+        <div class="fm-header__brand">
+            <h1>@T("brandTitle")</h1>
+            <p class="fm-header__subtitle">@T("modeSubtitle")</p>
+        </div>
+
+        @if (_match is not null)
+        {
+            <div class="fm-header__pair" aria-label="@($"{DisplaySymbolA} vs {DisplaySymbolB}")">
+                <div class="fm-coin fm-coin--a">
+                    @if (!string.IsNullOrEmpty(LogoUrlA))
+                    {
+                        <img class="fm-coin__logo" src="@LogoUrlA" alt="" loading="lazy"
+                             onerror="this.style.display='none';this.nextElementSibling.style.display='grid';" />
+                    }
+                    <span class="fm-coin__fallback" style="@(string.IsNullOrEmpty(LogoUrlA) ? "display:grid" : null)">@CompactSymbol(DisplaySymbolA)</span>
+                    <strong>@DisplaySymbolA</strong>
+                </div>
+
+                <span class="fm-header__vs" aria-hidden="true">VS</span>
+
+                <div class="fm-coin fm-coin--b">
+                    @if (!string.IsNullOrEmpty(LogoUrlB))
+                    {
+                        <img class="fm-coin__logo" src="@LogoUrlB" alt="" loading="lazy"
+                             onerror="this.style.display='none';this.nextElementSibling.style.display='grid';" />
+                    }
+                    <span class="fm-coin__fallback" style="@(string.IsNullOrEmpty(LogoUrlB) ? "display:grid" : null)">@CompactSymbol(DisplaySymbolB)</span>
+                    <strong>@DisplaySymbolB</strong>
+                </div>
+            </div>
+        }
+
+        <div class="fm-header__meta">
+            <div class="fm-badges">
+                <span class="fm-badge fm-badge--horizon">@T("horizonBadge", CurrentHorizonMinutes)</span>
+                <span class="fm-badge fm-badge--prob">@T("probabilisticBadge")</span>
+                @if (_forecast is { Available: true, IsBacktest: true })
+                {
+                    <span class="fm-badge fm-badge--backtest">@T("backtestBadge")</span>
+                }
+                else if (_match is not null)
+                {
+                    <span class="fm-badge @(_match.IsFinished ? "fm-badge--finished" : "fm-badge--live")">
+                        @(_match.IsFinished ? T("finishedBadge") : T("liveBadge"))
+                    </span>
+                }
+            </div>
+
+            <nav class="fm-nav" aria-label="@T("brandTitle")">
+                <a href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
+                @if (_match is not null)
+                {
+                    <a href="@RouteLocalization.BuildLocalizedPath(_culture, MatchId, ResolvedSlug)">@T("openMatch")</a>
+                    <a href="@RouteLocalization.BuildTvMatchPath(_culture, MatchId, ResolvedSlug)">@T("watchOnTv")</a>
+                }
+            </nav>
+        </div>
+    </header>
+
+    @if (_loadState == PageLoadState.Loading)
+    {
+        <section class="fm-state" role="status" aria-live="polite" aria-busy="true">
+            <div class="fm-state__spinner" aria-hidden="true"></div>
+            <h2>@T("loadingTitle")</h2>
+            <p>@T("loadingBody")</p>
+        </section>
+    }
+    else if (_loadState == PageLoadState.NotFound)
+    {
+        <section class="fm-state" role="region" aria-live="polite">
+            <h2>@T("matchNotFoundTitle")</h2>
+            <p>@T("matchNotFoundBody")</p>
+            <div class="fm-state__actions">
+                <a class="fm-btn" href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
+            </div>
+        </section>
+    }
+    else if (_loadState == PageLoadState.Error)
+    {
+        <section class="fm-state" role="alert">
+            <h2>@T("loadErrorTitle")</h2>
+            <p>@T("loadErrorBody")</p>
+            <div class="fm-state__actions">
+                <button type="button" class="fm-btn fm-btn--primary" @onclick="RetryAsync">@T("retry")</button>
+                <a class="fm-btn" href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
+            </div>
+        </section>
+    }
+    else
+    {
+        <FuturesMultiverseStage Forecast="@_forecast"
+                                Culture="@_culture"
+                                IsMatchFinished="@(_match?.IsFinished == true)">
+            <UnavailableActions>
+                @if (_match?.IsFinished != true)
+                {
+                    <button type="button" class="fm-btn fm-btn--primary" @onclick="RetryAsync">@T("retry")</button>
+                }
+                <a class="fm-btn" href="@RouteLocalization.BuildTvMatchPath(_culture, MatchId, ResolvedSlug)">@T("watchOnTv")</a>
+                <a class="fm-btn" href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
+            </UnavailableActions>
+        </FuturesMultiverseStage>
+    }
+</main>
+
+@code {
+    [Parameter] public string? Culture { get; set; }
+    [Parameter] public int MatchId { get; set; }
+    [Parameter] public string? Slug { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+
+    private MatchDto? _match;
+    private FuturesMultiverseDto? _forecast;
+    private string _culture = AppCultureService.DefaultRouteCulture;
+    private string _activeRouteKey = string.Empty;
+    private PageLoadState _loadState = PageLoadState.Loading;
+    private bool _disposed;
+    private bool _dashboardSubscribed;
+    private Task? _pollTask;
+
+    private string T(string key, params object?[] args)
+        => Localization.T($"futuresMultiverse.{key}", _culture, args);
+
+    private string DisplaySymbolA => NormalizeDisplayTicker(_forecast?.AssetA ?? _match?.TeamA);
+    private string DisplaySymbolB => NormalizeDisplayTicker(_forecast?.AssetB ?? _match?.TeamB);
+    private string LogoUrlA => Api.BuildBinanceIconUrl(_forecast?.AssetA ?? _match?.TeamA);
+    private string LogoUrlB => Api.BuildBinanceIconUrl(_forecast?.AssetB ?? _match?.TeamB);
+
+    private int CurrentHorizonMinutes => _forecast?.HorizonMinutes > 0 ? _forecast.HorizonMinutes : 90;
+
+    private string ResolvedSlug => _match is not null
+        ? MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB)
+        : (string.IsNullOrWhiteSpace(MatchSlugHelper.ParseLegacySlug(Slug)) ? "match" : MatchSlugHelper.ParseLegacySlug(Slug));
+
+    private MatchSeoMetadata CurrentSeo => _match is not null
+        ? MatchSeo.BuildExperienceMetadata(_match, ResolvedSlug, _culture, MatchExperienceSeo.FuturesMultiverse)
+        : BuildUnavailableSeo();
+
+    private string? SeoRobots => _match is null ? "noindex, nofollow, noarchive" : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var routeCulture = !string.IsNullOrWhiteSpace(Culture)
+            ? Culture
+            : AppCulture.TryGetExplicitCultureFromPath(Nav.ToBaseRelativePath(Nav.Uri));
+
+        if (!string.IsNullOrWhiteSpace(routeCulture) && !AppCulture.IsSupportedCulture(routeCulture))
+        {
+            _culture = AppCultureService.DefaultRouteCulture;
+            _match = null;
+            _forecast = null;
+            _loadState = PageLoadState.NotFound;
+            MarkNotFound();
+            return;
+        }
+
+        _culture = !string.IsNullOrWhiteSpace(routeCulture)
+            ? AppCulture.NormalizeRouteCulture(routeCulture)
+            : AppCulture.ResolveNavigationCulture(Nav, HttpContextAccessor.HttpContext);
+
+        var nextKey = $"{_culture}|{MatchId}|{Slug?.Trim().ToLowerInvariant()}";
+        if (string.Equals(_activeRouteKey, nextKey, StringComparison.Ordinal))
+            return;
+
+        _activeRouteKey = nextKey;
+        _match = null;
+        _forecast = null;
+        _loadState = PageLoadState.Loading;
+
+        await LoadMatchAndForecastAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await TimeZoneService.EnsureInitializedAsync();
+
+        if (_disposed || _lifetime.IsCancellationRequested)
+            return;
+
+        if (_loadState == PageLoadState.Loading && _match is null)
+        {
+            await LoadMatchAndForecastAsync();
+            return;
+        }
+
+        if (_forecast is { Available: true })
+            EnsureRealtimeSubscriptions();
+    }
+
+    private async Task LoadMatchAndForecastAsync()
+    {
+        if (_disposed || MatchId <= 0)
+        {
+            _loadState = PageLoadState.NotFound;
+            MarkNotFound();
+            return;
+        }
+
+        await _refreshGate.WaitAsync(_lifetime.Token);
+        try
+        {
+            var match = await Api.GetMatchByIdAsync(MatchId, includeParticipants: false, _lifetime.Token);
+            if (_disposed)
+                return;
+
+            if (match is null)
+            {
+                _match = null;
+                _forecast = null;
+                _loadState = PageLoadState.NotFound;
+                MarkNotFound();
+                return;
+            }
+
+            var expectedPath = RouteLocalization.BuildFuturesMultiversePath(
+                _culture,
+                match.MatchId,
+                MatchSlugHelper.BuildSlug(match.TeamA, match.TeamB));
+            var currentPath = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/');
+
+            if (!string.Equals(currentPath, expectedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                Nav.NavigateTo(expectedPath, replace: true);
+                return;
+            }
+
+            _match = match;
+            _forecast = await Api.GetFuturesMultiverseAsync(MatchId, _lifetime.Token);
+            _loadState = PageLoadState.Loaded;
+        }
+        catch (Microsoft.AspNetCore.Components.NavigationException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Futures Multiverse failed to load match {MatchId}.", MatchId);
+            _loadState = PageLoadState.Error;
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    private void EnsureRealtimeSubscriptions()
+    {
+        if (_disposed || _match is null)
+            return;
+
+        var needsUpdates = !_match.IsFinished || (_forecast is { Available: true, Outcome: null });
+        if (!needsUpdates)
+            return;
+
+        if (!_dashboardSubscribed)
+        {
+            Hub.DashboardChanged -= OnDashboardChanged;
+            Hub.DashboardChanged += OnDashboardChanged;
+            _dashboardSubscribed = true;
+            _ = StartHubSafeAsync();
+        }
+
+        if (_pollTask is null || _pollTask.IsCompleted)
+            _pollTask = RunRecoveryPollingAsync(_lifetime.Token);
+    }
+
+    private async Task StartHubSafeAsync()
+    {
+        try { await Hub.EnsureStartedAsync(_lifetime.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Logger.LogDebug(ex, "SignalR hub start skipped on FuturesMultiversePage; polling active."); }
+    }
+
+    private void OnDashboardChanged(string? payload)
+    {
+        if (_disposed || _lifetime.IsCancellationRequested)
+            return;
+
+        _ = RefreshProjectionAsync();
+    }
+
+    private async Task RunRecoveryPollingAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_match is { IsFinished: true } && _forecast is { Outcome: not null })
+                    break;
+
+                await RefreshProjectionAsync();
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task RefreshProjectionAsync()
+    {
+        if (_disposed || _lifetime.IsCancellationRequested || MatchId <= 0)
+            return;
+
+        if (!await _refreshGate.WaitAsync(0, _lifetime.Token))
+            return;
+
+        try
+        {
+            var latestMatch = await Api.GetMatchByIdAsync(MatchId, includeParticipants: false, _lifetime.Token);
+            var latestForecast = await Api.GetFuturesMultiverseAsync(MatchId, _lifetime.Token);
+            if (_disposed || latestForecast is null)
+                return;
+
+            var changed = _forecast is null
+                || _forecast.ForecastId != latestForecast.ForecastId
+                || _forecast.Available != latestForecast.Available
+                || (_forecast.Outcome is null && latestForecast.Outcome is not null)
+                || (_match?.IsFinished != latestMatch?.IsFinished);
+
+            if (latestMatch is not null)
+                _match = latestMatch;
+
+            _forecast = latestForecast;
+
+            if (changed && !_disposed)
+                await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Futures Multiverse background refresh skipped for match {MatchId}.", MatchId);
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    private async Task RetryAsync()
+    {
+        _loadState = PageLoadState.Loading;
+        await LoadMatchAndForecastAsync();
+    }
+
+    private void MarkNotFound()
+    {
+        var context = HttpContextAccessor.HttpContext;
+        if (context is not null && !context.Response.HasStarted)
+            context.Response.StatusCode = 404;
+    }
+
+    private MatchSeoMetadata BuildUnavailableSeo()
+    {
+        var title = T("brandTitle");
+        var description = T("modeSubtitle");
+        var canonicalPath = RouteLocalization.BuildFuturesMultiversePath(_culture, MatchId, ResolvedSlug);
+        var canonicalUrl = SeoDefaults.BuildPublicAbsoluteUrl(Configuration, canonicalPath);
+
+        return new MatchSeoMetadata
+        {
+            Title = title,
+            Description = description,
+            CanonicalUrl = canonicalUrl,
+            AlternateLinks = MatchSeo.BuildExperienceAlternateLinks(MatchExperienceSeo.FuturesMultiverse, MatchId, ResolvedSlug),
+            OpenGraphTitle = title,
+            OpenGraphDescription = description,
+            OpenGraphUrl = canonicalUrl,
+            OpenGraphLocale = AppCulture.ToOgLocale(_culture),
+            OpenGraphAlternateLocale = AppCulture.GetAlternateOgLocale(_culture),
+            OpenGraphImageUrl = SeoDefaults.BuildPublicAbsoluteUrl(Configuration, SeoDefaults.DefaultSocialImagePath),
+            TwitterImageUrl = SeoDefaults.BuildPublicAbsoluteUrl(Configuration, SeoDefaults.DefaultSocialImagePath),
+            SocialImageAlt = title,
+            XDefaultUrl = SeoDefaults.BuildPublicAbsoluteUrl(
+                Configuration,
+                RouteLocalization.BuildFuturesMultiversePath(AppCultureService.DefaultRouteCulture, MatchId, ResolvedSlug)),
+            TwitterTitle = title,
+            TwitterDescription = description,
+            TwitterCard = "summary_large_image"
+        };
+    }
+
+    private string NormalizeDisplayTicker(string? raw)
+    {
+        var normalized = MatchSlugHelper.NormalizeTicker(raw);
+        return string.IsNullOrWhiteSpace(normalized)
+            ? (raw?.Trim().ToUpperInvariant() ?? "--")
+            : normalized.ToUpperInvariant();
+    }
+
+    private static string CompactSymbol(string symbol)
+        => symbol.Length <= 4 ? symbol : symbol[..4];
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+
+        if (_dashboardSubscribed)
+        {
+            Hub.DashboardChanged -= OnDashboardChanged;
+            _dashboardSubscribed = false;
+        }
+
+        try { _lifetime.Cancel(); } catch { }
+
+        if (_pollTask is not null)
+        {
+            try { await _pollTask; } catch { }
+        }
+
+        _refreshGate.Dispose();
+        _lifetime.Dispose();
+    }
+
+    private enum PageLoadState
+    {
+        Loading,
+        Loaded,
+        NotFound,
+        Error
+    }
+}

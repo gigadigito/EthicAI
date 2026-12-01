@@ -1,4 +1,5 @@
 ﻿using CriptoVersus.API.Hubs;
+using CriptoVersus.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -10,15 +11,21 @@ using System.Text.Json;
 public class DashboardNotifyController : ControllerBase
 {
     private readonly IHubContext<DashboardHub> _hub;
+    private readonly IFuturesMultiverseCacheInvalidator? _multiverseCache;
 
-    public DashboardNotifyController(IHubContext<DashboardHub> hub)
+    public DashboardNotifyController(
+        IHubContext<DashboardHub> hub,
+        IFuturesMultiverseCacheInvalidator? multiverseCache = null)
     {
         _hub = hub;
+        _multiverseCache = multiverseCache;
     }
 
     [HttpPost("notify")]
     public async Task<IActionResult> Notify()
     {
+        _multiverseCache?.InvalidateAll();
+
         var instance = new
         {
             reason = "pg_notify",
@@ -32,5 +39,4 @@ public class DashboardNotifyController : ControllerBase
 
         return Ok(new { ok = true, instance });
     }
-
 }

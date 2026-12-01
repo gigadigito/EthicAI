@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using BLL.NFTFutebol;
+using BLL.FuturesMultiverse;
 using BLL.GameRules;
 using BLL.Positions;
 using BLL.ArenaSentiment;
@@ -83,8 +84,10 @@ builder.Services.AddHttpClient("MoneyFlowTransport", client =>
     client.Timeout = Timeout.InfiniteTimeSpan;
     client.DefaultRequestHeaders.UserAgent.ParseAdd("CriptoVersus-Worker-MoneyFlow/1.0");
 });
-builder.Services.AddHttpClient<BinanceKlineClient>(client => client.Timeout = TimeSpan.FromSeconds(8));
+builder.Services.AddHttpClient<BinanceKlineClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddTransient<IBinanceKlineClient>(sp => sp.GetRequiredService<BinanceKlineClient>());
 builder.Services.AddScoped<CandleBattlesRoundService>();
+builder.Services.AddScoped<FuturesMultiverseCycleService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpClient<IArenaSentimentService, ArenaSentimentService>()
@@ -94,6 +97,8 @@ builder.Services.AddHttpClient<IArenaSentimentService, ArenaSentimentService>()
     });
 builder.Services.Configure<CriptoVersusWorkerOptions>(
     builder.Configuration.GetSection("CriptoVersusWorker"));
+builder.Services.Configure<FuturesMultiverseOptions>(
+    builder.Configuration.GetSection(FuturesMultiverseOptions.SectionName));
 builder.Services.Configure<ProceduralAudioFeatureOptions>(
     builder.Configuration.GetSection(ProceduralAudioFeatureOptions.SectionName));
 builder.Services.Configure<DataRetentionOptions>(
@@ -231,6 +236,7 @@ builder.Services.AddSingleton<IMatchScoringEngine, MatchScoringEngine>();
 // Worker
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddHostedService<CandleBattlesWorker>();
+builder.Services.AddHostedService<FuturesMultiverseWorker>();
 builder.Services.AddHostedService<DataRetentionWorker>();
 builder.Services.AddHostedService<MarketFlowStreamService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MarketFlowHttpSnapshotSink>());

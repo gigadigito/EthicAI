@@ -19,6 +19,7 @@ public sealed class CriptoVersusApiClient
     private readonly ISessionStorageService _sessionStorage;
     private readonly Uri? _publicApiBaseAddress;
     private readonly ILogger<CriptoVersusApiClient> _logger;
+    private readonly IConfiguration _configuration;
 
     public CriptoVersusApiClient(
         IHttpClientFactory factory,
@@ -28,6 +29,7 @@ public sealed class CriptoVersusApiClient
     {
         _http = factory.CreateClient("CriptoVersusApi");
         _sessionStorage = sessionStorage;
+        _configuration = configuration;
         _publicApiBaseAddress = TryBuildBaseAddress(configuration["Api:BaseUrl"]);
         _logger = logger;
     }
@@ -110,6 +112,32 @@ public sealed class CriptoVersusApiClient
         CancellationToken ct = default)
         => GetFromJsonWithBearerAsync<WhaleOceanScoreboardDto>(
             $"api/matches/{matchId}/whale-ocean/scoreboard", ct);
+
+    public async Task<FuturesMultiverseDto?> GetFuturesMultiverseAsync(
+        int matchId,
+        CancellationToken ct = default)
+    {
+        if (matchId <= 0)
+            return null;
+
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"api/v1/futures-multiverse/{matchId}");
+            var internalKey = _configuration["FuturesMultiverse:InternalApiKey"]?.Trim();
+            if (!string.IsNullOrWhiteSpace(internalKey))
+                request.Headers.TryAddWithoutValidation("X-Futures-Multiverse-Key", internalKey);
+
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<FuturesMultiverseDto>(cancellationToken: ct);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
 
     public Task<CandleBattlesFeedDto?> GetCandleBattlesAsync(int matchId, long? after = null, CancellationToken ct = default)
         => GetFromJsonWithBearerAsync<CandleBattlesFeedDto>($"api/matches/{matchId}/candle-battles?take=200" +

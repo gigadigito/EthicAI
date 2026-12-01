@@ -213,6 +213,40 @@ public sealed class MatchRouteRedirectResolver
                 cancellationToken);
         }
 
+        if (segments.Length == 4
+            && segments[0].Equals("tv", StringComparison.OrdinalIgnoreCase)
+            && segments[1].Equals("futures-multiverso", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[2], out var legacyMultiverseId))
+        {
+            return await BuildRedirectIfMismatchAsync(
+                requestedPath: $"/tv/futures-multiverso/{segments[2]}/{segments[3]}",
+                expectedPathFactory: slug => routeLocalization.BuildFuturesMultiversePath(preferredCulture, legacyMultiverseId, slug),
+                requestedSlug: segments[3],
+                matchId: legacyMultiverseId,
+                queryString,
+                matchRouteLookup,
+                cancellationToken);
+        }
+
+        if (segments.Length == 5
+            && segments[1].Equals("tv", StringComparison.OrdinalIgnoreCase)
+            && segments[2].Equals("futures-multiverso", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[3], out var localizedMultiverseId))
+        {
+            var normalizedCulture = appCultureService.TryNormalizeRouteCulture(segments[0], out var multiverseCulture)
+                ? multiverseCulture
+                : preferredCulture;
+
+            return await BuildRedirectIfMismatchAsync(
+                requestedPath: $"/{segments[0]}/tv/futures-multiverso/{segments[3]}/{segments[4]}",
+                expectedPathFactory: slug => routeLocalization.BuildFuturesMultiversePath(normalizedCulture, localizedMultiverseId, slug),
+                requestedSlug: segments[4],
+                matchId: localizedMultiverseId,
+                queryString,
+                matchRouteLookup,
+                cancellationToken);
+        }
+
         if (segments.Length == 5
             && segments[1].Equals("tv", StringComparison.OrdinalIgnoreCase)
             && segments[2].Equals("candle", StringComparison.OrdinalIgnoreCase)
