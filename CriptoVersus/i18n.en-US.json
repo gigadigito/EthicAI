@@ -1389,6 +1389,7 @@
       "volatility": "Volatility",
       "scoreLine": "Scoreline",
       "arenaMatchId": "Arena match #{0}",
+      "multiverse": "Multiverse",
       "candleAria": "Open Candle TV for {0} versus {1}, match {2}",
       "momentumBar": "Momentum balance",
       "finalResultShort": "Final result",

@@ -228,7 +228,7 @@
                                       MatchText="@ArenaText("match")"
                                       WhaleText="@ArenaText("whale")"
                                       PressureText="@GetPressureText()"
-                                      MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
+                                      MultiverseText="@ArenaText("multiverse")"
                                       CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
@@ -322,7 +322,7 @@
                                       MatchText="@ArenaText("match")"
                                       WhaleText="@ArenaText("whale")"
                                       PressureText="@GetPressureText()"
-                                      MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
+                                      MultiverseText="@ArenaText("multiverse")"
                                       CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
@@ -454,7 +454,7 @@
                                               MatchText="@ArenaText("match")"
                                               WhaleText="@ArenaText("whale")"
                                               PressureText="@GetPressureText()"
-                                              MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
+                                              MultiverseText="@ArenaText("multiverse")"
                                               CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                               MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                               WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
@@ -541,7 +541,7 @@
                                           MatchText="@ArenaText("match")"
                                           WhaleText="@ArenaText("whale")"
                                           PressureText="@GetPressureText()"
-                                          MultiverseText="@L.T("futuresMultiverse.brandTitle", CurrentCulture)"
+                                          MultiverseText="@ArenaText("multiverse")"
                                           CandleAriaLabel="@ArenaText("candleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                           MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                           WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
@@ -2271,64 +2271,9 @@
             font-size: 1rem;
         }
 
-    .home-hot-hero__cta {
-        width: auto;
-    }
-
-    .home-hot-hero__cta-group,
-    .arena-featured-battle__actions,
-    .arena-match-card__actions {
-        display: flex;
-        gap: .75rem;
-        flex-wrap: wrap;
-        align-items: center;
-    }
-
     .home-hot-hero__cta-group {
         margin-top: .2rem;
     }
-
-    .home-hot-hero__cta-link {
-        min-height: 3.2rem;
-        display: inline-flex;
-        align-items: center;
-    }
-
-    .home-hot-hero__cta--primary,
-    .home-hot-hero__cta--primary:visited {
-        color: var(--cv-action-text);
-        background: var(--cv-action);
-        border-color: var(--cv-action);
-        box-shadow: var(--cv-glow-sm);
-    }
-
-        .home-hot-hero__cta--primary:hover,
-        .home-hot-hero__cta--primary:focus-visible,
-        .home-hot-hero__cta--primary:active {
-            color: var(--cv-action-text);
-            background: var(--cv-action-hover);
-            border-color: var(--cv-action-hover);
-            box-shadow: var(--cv-glow-md);
-            filter: none;
-        }
-
-    .home-hot-hero__cta--secondary,
-    .home-hot-hero__cta--secondary:visited {
-        color: var(--cv-text);
-        background: rgba(var(--team-b-rgb), .045);
-        border-color: rgba(var(--team-b-rgb), .46);
-        box-shadow: none;
-    }
-
-        .home-hot-hero__cta--secondary:hover,
-        .home-hot-hero__cta--secondary:focus-visible,
-        .home-hot-hero__cta--secondary:active {
-            color: var(--cv-text);
-            background: rgba(var(--team-b-rgb), .1);
-            border-color: rgba(var(--team-b-rgb), .72);
-            box-shadow: 0 0 0 1px rgba(var(--team-b-rgb), .12);
-            filter: none;
-        }
 
     .home-hot-hero--skeleton,
     .arena-match-card--skeleton {
@@ -2610,10 +2555,6 @@
         border-radius: 14px;
         font-size: .92rem;
         letter-spacing: .04em;
-    }
-
-    .arena-match-grid .arena-match-card__actions {
-        gap: .4rem;
     }
 
     .arena-featured-battle,
@@ -3034,12 +2975,6 @@
             box-shadow: 0 20px 42px rgba(var(--team-b-rgb), .32), 0 0 0 1px rgba(var(--team-b-rgb), .28), inset 0 1px 0 rgba(255,255,255,.28);
         }
 
-    .home-hot-hero__cta-group > a,
-    .arena-featured-battle__actions > a,
-    .arena-match-card__actions > a {
-        flex: 1 1 160px;
-    }
-
     .arena-match-card {
         padding: 1rem;
         display: grid;
@@ -3224,27 +3159,6 @@
             padding: .85rem .7rem;
         }
 
-        .home-hot-hero__cta-group,
-        .arena-featured-battle__actions,
-        .arena-match-card__actions {
-            flex-wrap: nowrap;
-            gap: .45rem;
-            width: 100%;
-        }
-
-            .home-hot-hero__cta-group > a,
-            .arena-featured-battle__actions > a,
-            .arena-match-card__actions > a {
-                flex: 1 1 0;
-                min-width: 0;
-                min-height: 2.5rem;
-                padding: 0 .6rem;
-                border-radius: 15px;
-                font-size: .88rem;
-                letter-spacing: .03em;
-                line-height: 1.15;
-            }
-
         .home-hot-hero__scoreboard,
         .home-hot-hero__metrics {
             grid-template-columns: 1fr;
@@ -3357,21 +3271,6 @@
                 font-size: 1.2rem;
             }
 
-        .home-hot-hero__cta-group,
-        .arena-featured-battle__actions,
-        .arena-match-card__actions {
-            gap: .35rem;
-        }
-
-            .home-hot-hero__cta-group > a,
-            .arena-featured-battle__actions > a,
-            .arena-match-card__actions > a {
-                min-height: 2.35rem;
-                padding: 0 .45rem;
-                border-radius: 13px;
-                font-size: .82rem;
-                letter-spacing: .02em;
-            }
     }
 
     @@media (prefers-reduced-motion: reduce) {
@@ -3923,7 +3822,6 @@
                 white-space: nowrap;
             }
 
-        .public-home-arena .home-hot-hero__cta--primary,
         .public-home-arena .arena-cta-button,
         .public-home-arena .arena-cta-link--primary {
             border-color: var(--cv-accent);
@@ -3932,7 +3830,6 @@
             box-shadow: none;
         }
 
-        .public-home-arena .home-hot-hero__cta--secondary,
         .public-home-arena .arena-cta-link,
         .public-home-arena .arena-cta-button--secondary {
             border-color: rgba(224, 224, 224, .18);
@@ -3940,21 +3837,6 @@
             color: var(--cv-text-primary);
             box-shadow: none;
         }
-
-        .public-home-arena .home-hot-hero__cta-group > a,
-        .public-home-arena .arena-featured-battle__actions > a,
-        .public-home-arena .arena-match-card__actions > a {
-            border-radius: 8px;
-            font-weight: 700;
-            gap: .5rem;
-            transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
-        }
-
-            .public-home-arena .home-hot-hero__cta-group > a:hover,
-            .public-home-arena .arena-featured-battle__actions > a:hover,
-            .public-home-arena .arena-match-card__actions > a:hover {
-                transform: translateY(-1px);
-            }
 
         .public-home-arena .home-hero__stats {
             border: 1px solid rgba(224, 224, 224, .1);
@@ -4103,16 +3985,12 @@
             font-size: clamp(2rem, 12vw, 2.8rem);
         }
 
-        .public-home-arena .home-hero__actions,
-        .public-home-arena .home-hot-hero__cta-group,
-        .public-home-arena .arena-match-card__actions {
+        .public-home-arena .home-hero__actions {
             align-items: stretch;
             flex-direction: column;
         }
 
-            .public-home-arena .home-hero__actions .home-cta,
-            .public-home-arena .home-hot-hero__cta-group > a,
-            .public-home-arena .arena-match-card__actions > a {
+            .public-home-arena .home-hero__actions .home-cta {
                 width: 100%;
             }
 
@@ -4237,170 +4115,5 @@
         .public-home-arena :focus-visible {
             outline-color: #c1f20f;
         }
-
-        /* ==================================================
-       HomeMatchActions - Grid unificado
-       ================================================== */
-
-        .public-home-arena .home-match-actions {
-            --home-match-action-height: 40px;
-            --home-match-action-petroleo: #185957;
-            --home-match-action-limao: #c1f20f;
-            display: grid !important;
-            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-            grid-template-rows: none !important;
-            grid-auto-rows: var(--home-match-action-height);
-            grid-auto-flow: row;
-            align-items: stretch;
-            justify-items: stretch;
-            width: 100%;
-            min-width: 0;
-            max-width: none;
-            gap: 6px;
-        }
-
-            /* Todos os botões com as mesmas dimensões */
-
-            .public-home-arena .home-match-actions > .home-match-actions__link {
-                box-sizing: border-box;
-                display: flex !important;
-                align-items: center;
-                justify-content: center;
-                grid-column: auto !important;
-                grid-row: auto !important;
-                align-self: stretch;
-                justify-self: stretch;
-                width: 100% !important;
-                min-width: 0;
-                max-width: none !important;
-                height: var(--home-match-action-height) !important;
-                min-height: var(--home-match-action-height) !important;
-                max-height: var(--home-match-action-height) !important;
-                margin: 0 !important;
-                padding: 4px 6px !important;
-                gap: 5px;
-                border: 1px solid transparent;
-                border-radius: 8px;
-                font-size: 12px;
-                font-weight: 700;
-                letter-spacing: 0;
-                line-height: 1.15;
-                text-align: center;
-                text-decoration: none;
-                white-space: nowrap;
-                box-shadow: none;
-                transform: none;
-                transition: background-color .16s ease, border-color .16s ease;
-            }
-
-            /* Baleia, Pressure e Candle */
-
-            .public-home-arena .home-match-actions >
-            .home-match-actions__link--petroleo {
-                background: var(--home-match-action-petroleo) !important;
-                border-color: var(--home-match-action-petroleo) !important;
-                color: #f3f5f7 !important;
-            }
-
-                .public-home-arena .home-match-actions >
-                .home-match-actions__link--petroleo:hover {
-                    background: #216f6c !important;
-                    border-color: #63aaa6 !important;
-                    color: #ffffff !important;
-                }
-
-            /* Multiverse e Match */
-
-            .public-home-arena .home-match-actions >
-            .home-match-actions__link--limao {
-                background: var(--home-match-action-limao) !important;
-                border-color: var(--home-match-action-limao) !important;
-                color: #171c26 !important;
-            }
-
-                .public-home-arena .home-match-actions >
-                .home-match-actions__link--limao:hover {
-                    background: #d4ff52 !important;
-                    border-color: #d4ff52 !important;
-                    color: #171c26 !important;
-                }
-
-        /* Textos */
-
-        .public-home-arena .home-match-actions__link > span {
-            display: block;
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            color: inherit;
-        }
-
-        /* Ícones */
-
-        .public-home-arena .home-match-actions__link > .bi {
-            flex: 0 0 auto;
-            font-size: 15px;
-            line-height: 1;
-            color: inherit;
-        }
-
-        .public-home-arena .home-match-actions__whale-icon {
-            width: 18px;
-            height: 14px;
-            flex: 0 0 auto;
-            fill: currentColor;
-        }
-
-        /* Acessibilidade */
-
-        .public-home-arena .home-match-actions__link:focus-visible {
-            outline: 2px solid #ffffff;
-            outline-offset: 2px;
-        }
-
-        /* Cards compactos */
-
-        .public-home-arena .arena-match-card__actions.home-match-actions {
-            --home-match-action-height: 36px;
-            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            width: 100%;
-            gap: 5px;
-        }
-
-            .public-home-arena .arena-match-card__actions.home-match-actions >
-            .home-match-actions__link {
-                font-size: 11px;
-            }
-
-    /* Mobile */
-
-    @@media (max-width: 576px) {
-
-        .public-home-arena .home-match-actions {
-            --home-match-action-height: 44px;
-            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-            gap: 6px;
-        }
-
-        .public-home-arena .arena-match-card__actions.home-match-actions {
-            --home-match-action-height: 44px;
-        }
-
-        .public-home-arena .home-match-actions >
-        .home-match-actions__link {
-            font-size: 11px;
-            padding: 4px 6px !important;
-        }
-    }
-
-    /* Redução de movimento */
-
-    @@media (prefers-reduced-motion: reduce) {
-
-        .public-home-arena .home-match-actions__link {
-            transition: none;
-        }
-    }
 
 </style>

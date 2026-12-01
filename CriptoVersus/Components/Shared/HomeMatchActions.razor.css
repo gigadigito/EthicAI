@@ -1,0 +1,160 @@
+/* HomeMatchActions - unified experience buttons.
+   Single owner of the layout and appearance of the five buttons
+   (Whale Ocean, Arena Pressure, Candle Battle, Futures Multiverse, Match).
+   The root is one CSS Grid; every button occupies exactly one cell. */
+
+.home-match-actions {
+    --home-match-action-height: 40px;
+    --home-match-action-petroleo: #185957;
+    --home-match-action-limao: #c1f20f;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: var(--home-match-action-height);
+    grid-auto-flow: row;
+    align-items: stretch;
+    justify-items: stretch;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+}
+
+/* Every button shares the same width, height, radius, font and spacing. */
+
+.home-match-actions > .home-match-actions__link {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    grid-column: auto;
+    grid-row: auto;
+    align-self: stretch;
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: var(--home-match-action-height);
+    min-height: var(--home-match-action-height);
+    max-height: var(--home-match-action-height);
+    margin: 0;
+    padding: 4px 6px;
+    gap: 5px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0;
+    line-height: 1.15;
+    text-align: center;
+    text-decoration: none;
+    white-space: nowrap;
+    box-shadow: none;
+    transform: none;
+    transition: background-color .16s ease, border-color .16s ease;
+}
+
+/* Baleia, Pressure e Candle - verde-petroleo, texto branco */
+
+.home-match-actions > .home-match-actions__link--petroleo {
+    background: var(--home-match-action-petroleo);
+    border-color: var(--home-match-action-petroleo);
+    color: #ffffff;
+}
+
+    .home-match-actions > .home-match-actions__link--petroleo:hover {
+        background: #216f6c;
+        border-color: #63aaa6;
+        color: #ffffff;
+    }
+
+/* Multiverse e Match - verde-limao, texto escuro */
+
+.home-match-actions > .home-match-actions__link--limao {
+    background: var(--home-match-action-limao);
+    border-color: var(--home-match-action-limao);
+    color: #171c26;
+}
+
+    .home-match-actions > .home-match-actions__link--limao:hover {
+        background: #d4ff52;
+        border-color: #d4ff52;
+        color: #171c26;
+    }
+
+/* Textos */
+
+.home-match-actions__link > span {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: inherit;
+}
+
+/* Icones - proporcao equivalente entre SVG e Bootstrap Icons */
+
+.home-match-actions__link > .bi {
+    flex: 0 0 auto;
+    font-size: 15px;
+    line-height: 1;
+    color: inherit;
+}
+
+.home-match-actions__whale-icon {
+    width: 18px;
+    height: 14px;
+    flex: 0 0 auto;
+    fill: currentColor;
+}
+
+/* Acessibilidade - foco por teclado visivel em ambos os fundos */
+
+.home-match-actions__link:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+
+.home-match-actions > .home-match-actions__link--limao:focus-visible {
+    outline-color: #171c26;
+}
+
+/* Cards compactos - duas colunas */
+
+.home-match-actions.arena-match-card__actions {
+    --home-match-action-height: 36px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+}
+
+    .home-match-actions.arena-match-card__actions > .home-match-actions__link {
+        font-size: 11px;
+    }
+
+/* Mobile - duas colunas */
+
+@media (max-width: 576px) {
+    .home-match-actions {
+        --home-match-action-height: 44px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    .home-match-actions.arena-match-card__actions {
+        --home-match-action-height: 44px;
+    }
+
+    .home-match-actions > .home-match-actions__link {
+        font-size: 11px;
+        padding: 4px 6px;
+    }
+}
+
+/* Reducao de movimento */
+
+@media (prefers-reduced-motion: reduce) {
+    .home-match-actions__link {
+        transition: none;
+    }
+}
