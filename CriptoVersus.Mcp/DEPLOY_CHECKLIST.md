@@ -1,0 +1,243 @@
+# CriptoVersus MCP — Procedimento de Publicação (Fase 0)
+
+Procedimento manual e seguro para publicar **somente** o MCP na VPS.
+Revisão de `DEPLOY_VPS.md` e `CMD_SUBIR.txt`. **Não executar sem autorização explícita.**
+
+Premissas de segurança:
+
+- Publicar exclusivamente o serviço `criptoversus-mcp`. Não tocar em API, Worker, Web ou PostgreSQL.
+- Não alterar configuração do Nginx Proxy Manager, Cloudflare ou firewall.
+- Não imprimir nem copiar segredos. O `.env` da VPS não deve ser lido ou alterado, exceto
+  para adicionar variáveis novas com valores aprovados (todas têm defaults seguros — esta
+  publicação funciona sem alterar o `.env`).
+- Fazer rollback ao primeiro sinal de falha em qualquer verificação.
+
+---
+
+## 1. Pré-verificação (fora da VPS)
+
+```bash
+# Árvore limpa e commit identificado
+git status --short
+git log -1 --oneline        # registrar o hash do commit a publicar
+git rev-parse HEAD          # registrar o SHA completo
+```
+
+- Confirmar que `CriptoVersus.Mcp/dist/` e `dist-test/` **não** estão versionados.
+- Confirmar localmente antes do deploy:
+
+```bash
+cd CriptoVersus.Mcp
+npm ci
+npm run build
+npm run lint
+npm test
+```
+
+Todos devem passar (49 testes). Registrar os resultados.
+
+---
+
+## 2. Backup consistente do SQLite (WAL)
+
+O SQLite pode ter WAL ativo (`-wal`, `-shm`). Nunca copiar apenas o arquivo `.sqlite`
+com o container rodando.
+
+### Opção A — backup online consistente (preferível, sem downtime)
+
+```bash
+cd /home/admin/stacks/criptoversus-mcp
+sqlite3 data/criptoversus-mcp.sqlite ".backup 'data/backup/criptoversus-mcp-$(date +%Y%m%d-%H%M%S).sqlite'"
+```
+
+O comando `.backup` do `sqlite3` inclui o estado transacionado do WAL.
+
+### Opção B — backup frio (com parada curta)
+
+```bash
+cd /home/admin/stacks/criptoversus-mcp
+docker compose stop criptoversus-mcp
+mkdir -p data/backup
+cp data/criptoversus-mcp.sqlite data/criptoversus-mcp.sqlite-wal data/criptoversus-mcp.sqlite-shm data/backup/ 2>/dev/null || true
+docker compose start criptoversus-mcp
+```
+
+Copiar o backup para fora da VPS antes de prosseguir.
+
+---
+
+## 3. Atualização do código e build
+
+```bash
+cd /home/admin/stacks/criptoversus-mcp
+git fetch origin
+git status --short          # registrar qualquer alteração local pré-existente
+git merge --ff-only <SHA-APROVADO>   # preferir fast-forward; se não for possível,
+                                     # usar: git switch --detach <SHA-APROVADO>
+git log -1 --oneline        # confirmar o commit aplicado
+docker compose build criptoversus-mcp
+```
+
+Não usar `git reset --hard`. Alterações locais não relacionadas fora de
+`CriptoVersus.Mcp/` devem ser preservadas em qualquer cenário.
+
+---
+
+## 4. Publicação exclusiva do MCP
+
+```bash
+docker compose up -d criptoversus-mcp
+docker compose ps           # status: Up
+```
+
+Nenhum outro serviço deve ser reiniciado.
+
+---
+
+## 5. Verificações pós-publicação
+
+### 5.1 Health check
+
+```bash
+curl -sS https://mcp.criptoversus.com/health
+# esperado: {"status":"ok","name":"criptoversus-mcp","version":"0.1.0"}
+```
+
+### 5.2 Autenticação (401 esperado sem token)
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" -X POST https://mcp.criptoversus.com/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+# esperado: 401
+```
+
+### 5.3 Autenticação com token de teste
+
+Usar um token de teste gerado no portal (nunca o token admin em comandos visíveis):
+
+```bash
+curl -sS -X POST https://mcp.criptoversus.com/mcp \
+  -H "Authorization: Bearer $TOKEN_TESTE" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+# esperado: 4 tools (get_live_matches, get_hot_matches, get_match_stats, get_rankings)
+```
+
+### 5.4 Teste das quatro ferramentas
+
+```bash
+# get_live_matches
+curl -sS -X POST https://mcp.criptoversus.com/mcp \
+  -H "Authorization: Bearer $TOKEN_TESTE" -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_live_matches","arguments":{"limit":5}}}'
+
+# get_hot_matches
+curl -sS -X POST https://mcp.criptoversus.com/mcp \
+  -H "Authorization: Bearer $TOKEN_TESTE" -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_hot_matches","arguments":{"minHotScore":0,"limit":5}}}'
+
+# get_match_stats (usar matchId existente; 404 claro para inexistente)
+curl -sS -X POST https://mcp.criptoversus.com/mcp \
+  -H "Authorization: Bearer $TOKEN_TESTE" -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_match_stats","arguments":{"matchId":1}}}'
+
+# get_rankings
+curl -sS -X POST https://mcp.criptoversus.com/mcp \
+  -H "Authorization: Bearer $TOKEN_TESTE" -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_rankings","arguments":{"type":"teams","limit":5}}}'
+```
+
+Esperado: respostas JSON-RPC com `result` (ou `isError` com mensagem clara quando a API
+não tiver dados); nunca stack traces.
+
+### 5.5 Verificação das migrations (SQLite local)
+
+```bash
+docker compose exec criptoversus-mcp node -e "
+const db = require('better-sqlite3')('/data/criptoversus-mcp.sqlite');
+console.log(db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' ORDER BY name\").all());
+"
+# esperado: inclui auth_challenges, audit_events, mcp_tokens, tool_usage_daily, wallet_sessions
+```
+
+### 5.6 Verificação dos logs
+
+```bash
+docker logs --since 10m criptoversus-mcp | grep '"event":"server_started"'
+docker logs --since 10m criptoversus-mcp | grep '"event":"mcp_request_completed"'
+docker logs --since 10m criptoversus-mcp | grep '"event":"tool_execution_succeeded"'
+# eventos de credenciais (identificadores internos apenas):
+docker logs --since 1h criptoversus-mcp | grep -E '"event":"(wallet_auth_succeeded|wallet_auth_failed|token_created|token_revoked)"'
+# conferir que NENHUMA linha contém tokens, assinaturas ou endereços de carteira:
+docker logs --since 10m criptoversus-mcp | grep -iE 'cv_mcp_|cv_session_|Bearer ' && echo "VAZAMENTO" || echo "ok"
+```
+
+Cada evento de requisição traz `ipHash` (hash truncado do IP resolvido — nunca o endereço
+em claro), útil para verificar a cadeia de proxies e analisar abuso.
+
+### 5.7 Cadeia de proxies (Cloudflare → Nginx Proxy Manager → MCP)
+
+Executar os comandos de verificação documentados no `README.md` (seção
+"Verifying the chain"): confirmar que o container não publica porta no host, testar se o
+origem NPM é alcançável diretamente pela Internet e validar com `X-Forwarded-For` forjado
+que o `ipHash` nunca acompanha o valor falsificado enquanto `MCP_TRUST_PROXY_HOPS=0`.
+
+### 5.8 Rate limiting e quota (sanidade)
+
+Repetir `tools/list` acima do limite em sequência e confirmar `HTTP 429` com `Retry-After`
+e evento `rate_limited` nos logs.
+
+---
+
+## 6. Rollback (sem descartar alterações locais não relacionadas)
+
+Ao primeiro sinal de falha em qualquer verificação acima, restaurar **apenas** o conteúdo
+do MCP a partir do SHA anterior registrado na etapa 1, preservando o restante da árvore:
+
+```bash
+cd /home/admin/stacks/criptoversus-mcp
+git restore --source=<SHA-ANTERIOR> --worktree -- CriptoVersus.Mcp/
+git log -1 --oneline        # o histórico permanece intacto (sem reset)
+docker compose build criptoversus-mcp
+docker compose up -d criptoversus-mcp
+# repetir health check + teste de autenticação
+```
+
+Alternativa equivalente: `git switch --detach <SHA-ANTERIOR>` quando não houver alterações
+locais não commitadas em `CriptoVersus.Mcp/`. Evitar `git reset --hard` — ele descarta
+alterações locais não relacionadas.
+
+Se necessário, restaurar o SQLite (parar o container antes):
+
+```bash
+docker compose stop criptoversus-mcp
+cp data/backup/criptoversus-mcp-<DATA>.sqlite data/criptoversus-mcp.sqlite
+rm -f data/criptoversus-mcp.sqlite-wal data/criptoversus-mcp.sqlite-shm
+docker compose start criptoversus-mcp
+```
+
+Compatibilidade de rollback: as migrations desta fase são aditivas e idempotentes
+(`CREATE TABLE IF NOT EXISTS`). O código anterior opera normalmente sobre o banco novo
+(tabelas `tool_usage_daily`/`audit_events` ficam sem uso, sem dano). Nenhum dado de token
+é afetado.
+
+---
+
+## 7. Observações
+
+- A rotação de logs (`json-file`, 10 MB × 3) passa a valer a partir do próximo
+  `docker compose up` com o compose atualizado.
+- `MCP_TRUST_PROXY_HOPS` permanece `0` nesta publicação. Não habilitar confiança em
+  cabeçalhos encaminhados antes de validar a cadeia na infraestrutura (ver README).
+  A ausência de porta Docker publicada não garante, isoladamente, que o Nginx Proxy
+  Manager de origem não seja alcançável diretamente pela Internet.
+- Nenhuma variável nova é obrigatória: todos os valores têm defaults seguros.
+- Artefatos gerados (`CriptoVersus.Mcp/dist/`, `dist-test/`) não são mais versionados;
+  a imagem Docker compila o TypeScript no estágio `build` a partir de um checkout limpo.

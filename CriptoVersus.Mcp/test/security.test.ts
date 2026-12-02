@@ -38,18 +38,15 @@ describe("rate limiting, quota and audit security", () => {
   });
 
   it("returns HTTP 429 with Retry-After when the per-origin limit is hit", async () => {
-    const token = app.createWalletToken();
-
+    // Credential-less traffic is bounded per origin (3/min in this suite).
     for (let i = 0; i < 3; i += 1) {
       const response = await app.request("/mcp", {
-        token,
         body: mcpRequest("tools/list")
       });
-      assert.equal(response.status, 200);
+      assert.equal(response.status, 401);
     }
 
     const rejected = await app.request("/mcp", {
-      token,
       body: mcpRequest("tools/list")
     });
 

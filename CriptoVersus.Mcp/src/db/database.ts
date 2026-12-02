@@ -50,6 +50,15 @@ export class DatabaseStore {
     for (const statement of migrationStatements) {
       this.db.exec(statement);
     }
+
+    // Incremental schema guard: databases created by an earlier revision of
+    // audit_events (pre ip_hash) keep working without manual intervention.
+    // Idempotent: the duplicate-column error is expected and ignored.
+    try {
+      this.db.exec("ALTER TABLE audit_events ADD COLUMN ip_hash TEXT NULL");
+    } catch {
+      // Column already exists (created by the base migration).
+    }
   }
 
   createChallenge(input: {
@@ -326,8 +335,8 @@ export class DatabaseStore {
           INSERT INTO audit_events (
             ts, request_id, event, http_method, endpoint, jsonrpc_method, tool_name,
             auth_kind, credential_id, client_name, client_version, ua_category,
-            ua_declared, http_status, mcp_result, error_code, duration_ms
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ua_declared, ip_hash, http_status, mcp_result, error_code, duration_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `
       )
       .run(
@@ -344,6 +353,7 @@ export class DatabaseStore {
         input.clientVersion ?? null,
         input.uaCategory ?? null,
         input.uaDeclared ?? null,
+        input.ipHash ?? null,
         input.httpStatus ?? null,
         input.mcpResult ?? null,
         input.errorCode ?? null,
@@ -353,6 +363,32 @@ export class DatabaseStore {
 
   purgeAuditEvents(beforeIso: string): number {
     const result = this.db.prepare("DELETE FROM audit_events WHERE ts < ?").run(beforeIso);
+    return result.changes;
+  }
+
+  /**
+   * Hard cap on the audit table so SQLite growth stays bounded regardless of
+   * traffic spikes: keeps the newest `maxRows` events and deletes the rest.
+   */
+  enforceAuditRowCap(maxRows: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS total FROM audit_events").get() as { total: number };
+    const excess = row.total - maxRows;
+    if (excess <= 0) {
+      return 0;
+    }
+
+    const result = this.db
+      .prepare(
+        `
+          DELETE FROM audit_events
+          WHERE id IN (
+            SELECT id FROM audit_events
+            ORDER BY id ASC
+            LIMIT ?
+          )
+        `
+      )
+      .run(excess);
     return result.changes;
   }
 
@@ -387,6 +423,8 @@ export type AuditEventInput = {
   clientVersion?: string | undefined;
   uaCategory?: string | undefined;
   uaDeclared?: string | undefined;
+  /** Truncated SHA-256 of the resolved client IP; never the raw address. */
+  ipHash?: string | undefined;
   httpStatus?: number | undefined;
   mcpResult?: string | undefined;
   errorCode?: string | undefined;

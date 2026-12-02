@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 
+import { walletRef, type Auditor } from "../audit/audit.js";
 import { generateSessionToken, hashToken } from "../auth/tokenAuth.js";
 import {
   SESSION_TTL_MS,
@@ -10,7 +11,7 @@ import {
 } from "../auth/walletAuth.js";
 import type { AppConfig } from "../config.js";
 import type { DatabaseStore } from "../db/database.js";
-import { UnauthorizedError } from "../utils/errors.js";
+import { getStatusCode, UnauthorizedError } from "../utils/errors.js";
 
 const challengeSchema = z.object({
   walletAddress: z.string().min(32).max(64)
@@ -27,9 +28,27 @@ export function registerAuthRoutes(
   dependencies: {
     config: AppConfig;
     store: DatabaseStore;
+    auditor?: Auditor;
+    now?: () => Date;
   }
 ): void {
-  const { config, store } = dependencies;
+  const { config, store, auditor } = dependencies;
+  const now = dependencies.now ?? (() => new Date());
+
+  const recordWalletFailure = (res: Response, error: unknown): void => {
+    auditor?.record({
+      ts: now().toISOString(),
+      requestId: String(res.locals.requestId ?? "unknown"),
+      event: "wallet_auth_failed",
+      httpMethod: "POST",
+      endpoint: "/auth",
+      authKind: "none",
+      credentialId: "anonymous",
+      httpStatus: getStatusCode(error),
+      mcpResult: "error",
+      errorCode: error instanceof Error ? error.name : "unknown"
+    });
+  };
 
   app.post("/auth/challenge", (req: Request, res: Response, next) => {
     try {
@@ -52,6 +71,7 @@ export function registerAuthRoutes(
         expiresAt: challenge.expiresAt
       });
     } catch (error) {
+      recordWalletFailure(res, error);
       next(error);
     }
   });
@@ -85,10 +105,23 @@ export function registerAuthRoutes(
         expiresAt
       });
 
+      auditor?.record({
+        ts: now().toISOString(),
+        requestId: String(res.locals.requestId ?? "unknown"),
+        event: "wallet_auth_succeeded",
+        httpMethod: "POST",
+        endpoint: "/auth/verify",
+        authKind: "session",
+        credentialId: walletRef(walletAddress),
+        httpStatus: 200,
+        mcpResult: "ok"
+      });
+
       res.json({
         sessionToken
       });
     } catch (error) {
+      recordWalletFailure(res, error);
       next(error);
     }
   });

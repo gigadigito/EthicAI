@@ -87,6 +87,7 @@ export const migrationStatements = [
       client_version TEXT NULL,
       ua_category TEXT NULL,
       ua_declared TEXT NULL,
+      ip_hash TEXT NULL,
       http_status INTEGER NULL,
       mcp_result TEXT NULL,
       error_code TEXT NULL,

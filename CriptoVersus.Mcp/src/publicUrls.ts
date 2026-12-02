@@ -31,11 +31,11 @@ export function stripQuoteSuffix(symbol: string): string {
 }
 
 export function buildMatchSlug(homeSymbol: string, awaySymbol: string): string {
+  // Mirrors MatchSlugHelper.NormalizeTickerValue: keep letters/digits only,
+  // strip one quote suffix, lowercase.
   const normalize = (raw: string): string =>
-    stripQuoteSuffix(raw)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
+    stripQuoteSuffix(raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())
+      .toLowerCase();
 
   return `${normalize(homeSymbol)}-vs-${normalize(awaySymbol)}`;
 }

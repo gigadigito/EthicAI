@@ -3,6 +3,7 @@ import { z } from "zod";
 import { normalizeCacheKey } from "../http/ttlCache.js";
 import { registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
 import { formatToolErrorResult, toToolJsonResult, ValidationError } from "../utils/errors.js";
+import { sanitizeText } from "../utils/logger.js";
 
 type StatsArenaTeamApiItem = {
   TeamId?: number;
@@ -73,7 +74,7 @@ export function registerGetRankingsTool(
       }
     },
     async ({ type = "teams", limit = 20 }) => {
-      const requestedType = String(type ?? "teams").trim().toLowerCase();
+      const requestedType = sanitizeText(String(type ?? "teams")).trim().toLowerCase();
 
       if (requestedType !== "teams") {
         return formatToolErrorResult(

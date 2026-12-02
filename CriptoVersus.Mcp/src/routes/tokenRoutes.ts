@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 
+import type { Auditor } from "../audit/audit.js";
 import {
   assertTokenRevoked,
   createSessionAuthMiddleware,
@@ -22,9 +23,12 @@ export function registerTokenRoutes(
   dependencies: {
     config: AppConfig;
     store: DatabaseStore;
+    auditor?: Auditor;
+    now?: () => Date;
   }
 ): void {
-  const { config, store } = dependencies;
+  const { config, store, auditor } = dependencies;
+  const now = dependencies.now ?? (() => new Date());
   const requireSession = createSessionAuthMiddleware(store);
 
   app.get("/tokens", requireSession, (_req: Request, res: Response, next) => {
@@ -56,13 +60,25 @@ export function registerTokenRoutes(
       const createdAt = new Date().toISOString();
       const token = generateMcpToken(config.tokenPrefix);
 
-      store.createMcpToken({
+      const tokenId = store.createMcpToken({
         walletAddress,
         name,
         tokenHash: hashToken(token),
         tokenPrefix: config.tokenPrefix,
         createdAt,
         dailyLimit: config.tokenDefaultDailyLimit
+      });
+
+      auditor?.record({
+        ts: now().toISOString(),
+        requestId: String(res.locals.requestId ?? "unknown"),
+        event: "token_created",
+        httpMethod: "POST",
+        endpoint: "/tokens",
+        authKind: "session",
+        credentialId: `token:${tokenId}`,
+        httpStatus: 201,
+        mcpResult: "ok"
       });
 
       res.status(201).json({
@@ -83,6 +99,19 @@ export function registerTokenRoutes(
       const revoked = store.revokeToken(tokenId, walletAddress, new Date().toISOString());
 
       assertTokenRevoked(revoked);
+
+      auditor?.record({
+        ts: now().toISOString(),
+        requestId: String(res.locals.requestId ?? "unknown"),
+        event: "token_revoked",
+        httpMethod: "DELETE",
+        endpoint: `/tokens/${tokenId}`,
+        authKind: "session",
+        credentialId: `token:${tokenId}`,
+        httpStatus: 204,
+        mcpResult: "ok"
+      });
+
       res.status(204).send();
     } catch (error) {
       next(error);

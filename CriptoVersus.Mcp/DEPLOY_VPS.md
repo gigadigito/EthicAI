@@ -4,6 +4,12 @@ Este projeto foi preparado para deploy manual posterior.
 
 Nenhum comando desta entrega acessa ou altera a sua VPS automaticamente.
 
+> **Publicacao a partir da Fase 0:** seguir o procedimento completo em
+> [`DEPLOY_CHECKLIST.md`](DEPLOY_CHECKLIST.md) — verificacao do Git, backup
+> consistente do SQLite (WAL), build, validacao das quatro ferramentas,
+> verificacao de auditoria e rollback. Os passos abaixo continuam validos como
+> referencia rapida da estrutura do stack.
+
 ## 1. Copiar ou atualizar o codigo
 
 Opcao A, copiar apenas a pasta do MCP:

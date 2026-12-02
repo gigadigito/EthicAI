@@ -20,8 +20,14 @@ export function startAuditMaintenance(dependencies: {
     try {
       const cutoff = new Date(now().getTime() - config.audit.retentionDays * 24 * 60 * 60 * 1000);
       const removed = store.purgeAuditEvents(cutoff.toISOString());
-      if (removed > 0) {
-        logger.log("audit_purged", { removed, cutoffIso: cutoff.toISOString() });
+      const capped = store.enforceAuditRowCap(config.audit.maxRows);
+      if (removed > 0 || capped > 0) {
+        logger.log("audit_purged", {
+          removed,
+          capped,
+          cutoffIso: cutoff.toISOString(),
+          maxRows: config.audit.maxRows
+        });
       }
     } catch (error) {
       logger.log("audit_purge_failed", {

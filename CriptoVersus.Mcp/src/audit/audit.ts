@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 import type { AuditEventInput, DatabaseStore } from "../db/database.js";
 import type { Logger } from "../utils/logger.js";
 
@@ -6,6 +8,14 @@ export type AuditRecord = AuditEventInput;
 export type Auditor = {
   record: (event: AuditRecord) => void;
 };
+
+/**
+ * Internal, non-reversible wallet reference for audit records. The full
+ * wallet address is never logged; only this truncated hash is stored.
+ */
+export function walletRef(walletAddress: string): string {
+  return `wallet:${crypto.createHash("sha256").update(walletAddress).digest("hex").slice(0, 12)}`;
+}
 
 /**
  * Writes audit events both to the structured log stream (stdout) and to the
@@ -45,6 +55,7 @@ export function createAuditor(dependencies: {
         clientVersion: entry.clientVersion,
         uaCategory: entry.uaCategory,
         uaDeclared: entry.uaDeclared,
+        ipHash: entry.ipHash,
         httpStatus: entry.httpStatus,
         mcpResult: entry.mcpResult,
         errorCode: entry.errorCode,

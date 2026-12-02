@@ -31,6 +31,7 @@ const envSchema = z.object({
   MCP_CACHE_TTL_RANKINGS_MS: z.coerce.number().int().nonnegative().default(60_000),
   MCP_AUDIT_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   MCP_AUDIT_CLEANUP_INTERVAL_MS: z.coerce.number().int().positive().default(3_600_000),
+  MCP_AUDIT_MAX_ROWS: z.coerce.number().int().positive().default(200_000),
   PORT: z.coerce.number().int().positive().default(8787),
   NODE_ENV: z.enum(["development", "test", "production"]).default("production")
 });
@@ -69,6 +70,7 @@ export type AppConfig = {
   audit: {
     retentionDays: number;
     cleanupIntervalMs: number;
+    maxRows: number;
   };
   port: number;
   nodeEnv: "development" | "test" | "production";
@@ -121,7 +123,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     audit: {
       retentionDays: values.MCP_AUDIT_RETENTION_DAYS,
-      cleanupIntervalMs: values.MCP_AUDIT_CLEANUP_INTERVAL_MS
+      cleanupIntervalMs: values.MCP_AUDIT_CLEANUP_INTERVAL_MS,
+      maxRows: values.MCP_AUDIT_MAX_ROWS
     },
     port: values.PORT,
     nodeEnv: values.NODE_ENV,

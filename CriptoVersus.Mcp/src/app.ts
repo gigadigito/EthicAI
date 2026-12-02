@@ -58,8 +58,12 @@ function resolveRequestId(req: Request): string {
  * Resolves the caller IP without trusting forwarding headers by default.
  * Only when MCP_TRUST_PROXY_HOPS > 0 the Nth-from-the-right X-Forwarded-For
  * entry is used, which requires the proxy chain (Cloudflare -> Nginx Proxy
- * Manager) to be verified in production. Rate limiting is always temporary
- * (429 with Retry-After); shared Cloudflare addresses are never blocked.
+ * Manager) to be verified in production. The container publishes no host
+ * port (docker-compose `expose` only), so external clients cannot reach the
+ * process directly and cannot spoof the chain. Anything that does not look
+ * like an IP address falls back to the socket address (fail closed).
+ * Rate limiting is always temporary (429 with Retry-After); shared Cloudflare
+ * addresses are never blocked.
  */
 export function resolveClientIp(req: Request, trustProxyHops: number): string {
   if (trustProxyHops > 0) {
@@ -70,13 +74,24 @@ export function resolveClientIp(req: Request, trustProxyHops: number): string {
         .map((part) => part.trim())
         .filter(Boolean);
       const index = parts.length - trustProxyHops;
-      if (index >= 0 && parts[index]) {
-        return parts[index];
+      const candidate = index >= 0 ? parts[index] : undefined;
+      if (candidate && IP_ADDRESS_PATTERN.test(candidate)) {
+        return candidate;
       }
     }
   }
 
   return req.socket.remoteAddress ?? "unknown";
+}
+
+const IP_ADDRESS_PATTERN = /^[0-9a-fA-F:.]{3,45}$/;
+
+/**
+ * Truncated SHA-256 of the resolved client IP for audit correlation (proxy
+ * chain verification and abuse analysis). The raw address is never stored.
+ */
+export function ipHashOf(ip: string): string {
+  return crypto.createHash("sha256").update(ip).digest("hex").slice(0, 12);
 }
 
 function secondsUntilNextUtcMidnight(now: Date): number {
@@ -159,16 +174,83 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/auth", ipRateLimited(authIpLimiter, "rate_limited", "/auth"));
   app.use("/tokens", ipRateLimited(tokensIpLimiter, "rate_limited", "/tokens"));
 
-  registerAuthRoutes(app, { config, store });
-  registerTokenRoutes(app, { config, store });
+  registerAuthRoutes(app, { config, store, auditor, now });
+  registerTokenRoutes(app, { config, store, auditor, now });
+
+  // Pre-authentication flood wall for POST /mcp: global volume first, then
+  // JSON-RPC batch rejection, then a per-origin budget for credential-less
+  // traffic. Requests carrying a credential are limited per credential after
+  // authentication (and failed credentials are counted in the error handler),
+  // so legitimate users behind a shared proxy never consume the anonymous
+  // origin budget of their neighbours.
+  const mcpPreAuthLimiter = (req: Request, res: Response, next: NextFunction): void => {
+    const requestId = (res.locals as McpRequestLocals).requestId ?? "unknown";
+    const ip = resolveClientIp(req, config.trustProxyHops);
+    const ipHash = ipHashOf(ip);
+    const uaCategory = classifyClient({ userAgent: req.header("user-agent") }).category;
+
+    const globalDecision = mcpGlobalLimiter.consume("global");
+    if (!globalDecision.allowed) {
+      auditor.record({
+        ts: now().toISOString(),
+        requestId,
+        event: "rate_limited",
+        httpMethod: req.method,
+        endpoint: "/mcp",
+        uaCategory,
+        ipHash,
+        httpStatus: 429
+      });
+      sendRateLimited(res, globalDecision, "Global request limit reached. Retry later.");
+      return;
+    }
+
+    // JSON-RPC batching is not part of the current MCP specification and
+    // would bypass per-call quota accounting; reject it explicitly.
+    if (Array.isArray(req.body)) {
+      auditor.record({
+        ts: now().toISOString(),
+        requestId,
+        event: "request_rejected",
+        httpMethod: req.method,
+        endpoint: "/mcp",
+        uaCategory,
+        ipHash,
+        httpStatus: 400,
+        errorCode: "batch_not_supported"
+      });
+      res.status(400).json({ error: "JSON-RPC batch requests are not supported." });
+      return;
+    }
+
+    if (!req.header("authorization")) {
+      const ipDecision = mcpIpLimiter.consume(`ip:${ip}`);
+      if (!ipDecision.allowed) {
+        auditor.record({
+          ts: now().toISOString(),
+          requestId,
+          event: "rate_limited",
+          httpMethod: req.method,
+          endpoint: "/mcp",
+          uaCategory,
+          ipHash,
+          httpStatus: 429
+        });
+        sendRateLimited(res, ipDecision, "Per-origin request limit reached. Retry later.");
+        return;
+      }
+    }
+
+    next();
+  };
 
   app.post(
     "/mcp",
+    mcpPreAuthLimiter,
     createMcpAuthMiddleware(config, store),
     async (req: Request, res: Response, next: NextFunction) => {
       const requestId = (res.locals as McpRequestLocals).requestId ?? "unknown";
       const startedAtMs = Date.now();
-      const ip = resolveClientIp(req, config.trustProxyHops);
       const usageDate = now().toISOString().slice(0, 10);
 
       const authKind = res.locals.authKind ?? "unknown";
@@ -229,7 +311,8 @@ export function createApp(deps: AppDependencies): Express {
         clientName,
         clientVersion,
         uaCategory: classification.category,
-        uaDeclared: classification.declaredIdentity
+        uaDeclared: classification.declaredIdentity,
+        ipHash: ipHashOf(resolveClientIp(req, config.trustProxyHops))
       });
 
       auditor.record({
@@ -276,41 +359,9 @@ export function createApp(deps: AppDependencies): Express {
         store.recordProtocolRequest({ credentialId, usageDate, rejected: true });
       };
 
-      // Rate limiting: global volume, then per origin, then per credential.
-      const globalDecision = mcpGlobalLimiter.consume("global");
-      if (!globalDecision.allowed) {
-        recordRejected();
-        auditor.record({
-          ts: now().toISOString(),
-          requestId,
-          event: "rate_limited",
-          endpoint: "/mcp",
-          authKind,
-          credentialId,
-          uaCategory: classification.category,
-          httpStatus: 429
-        });
-        sendRateLimited(res, globalDecision, "Global request limit reached. Retry later.");
-        return;
-      }
-
-      const ipDecision = mcpIpLimiter.consume(`ip:${ip}`);
-      if (!ipDecision.allowed) {
-        recordRejected();
-        auditor.record({
-          ts: now().toISOString(),
-          requestId,
-          event: "rate_limited",
-          endpoint: "/mcp",
-          authKind,
-          credentialId,
-          uaCategory: classification.category,
-          httpStatus: 429
-        });
-        sendRateLimited(res, ipDecision, "Per-origin request limit reached. Retry later.");
-        return;
-      }
-
+      // Rate limiting for authenticated requests: per credential. Anonymous
+      // and invalid-credential traffic is bounded by the pre-auth origin
+      // budget (and, for failed credentials, by the error handler).
       if (credentialId !== "anonymous") {
         const tokenDecision = mcpTokenLimiter.consume(`cred:${credentialId}`);
         if (!tokenDecision.allowed) {
@@ -463,6 +514,39 @@ export function createApp(deps: AppDependencies): Express {
     const message = getPublicErrorMessage(error);
     const retryAfterSeconds = getRetryAfterSeconds(error);
     const isQuota = error instanceof QuotaExceededError;
+    const ipHash = ipHashOf(resolveClientIp(req, config.trustProxyHops));
+
+    // Failed credential attempts on /mcp count against the per-origin budget
+    // so invalid-token floods cannot bypass rate limiting. Credential-less
+    // requests were already counted by the pre-auth limiter; valid
+    // credentials are bounded per credential.
+    if (
+      statusCode === 401 &&
+      req.path === "/mcp" &&
+      req.header("authorization") !== undefined
+    ) {
+      const ip = resolveClientIp(req, config.trustProxyHops);
+      const decision = mcpIpLimiter.consume(`ip:${ip}`);
+      if (!decision.allowed) {
+        auditor.record({
+          ts: now().toISOString(),
+          requestId,
+          event: "rate_limited",
+          httpMethod: req.method,
+          endpoint: "/mcp",
+          uaCategory: classifyClient({ userAgent: req.header("user-agent") }).category,
+          ipHash,
+          httpStatus: 429,
+          errorCode: "invalid_credential_flood"
+        });
+        sendRateLimited(
+          res,
+          decision,
+          "Too many failed authentication attempts. Retry later."
+        );
+        return;
+      }
+    }
 
     const event =
       statusCode === 401
@@ -485,6 +569,7 @@ export function createApp(deps: AppDependencies): Express {
       credentialId: res.locals.credentialId,
       uaCategory: classifyClient({ userAgent: req.header("user-agent") }).category,
       uaDeclared: sanitizeUserAgent(req.header("user-agent")),
+      ipHash,
       httpStatus: statusCode,
       mcpResult: "error",
       errorCode: error instanceof Error ? error.name : "unknown"

@@ -142,15 +142,17 @@ Two independent controls apply to `POST /mcp`:
 
 1. **Rate limiting** (request frequency, fixed window in memory):
 
-| Scope | Env var | Default |
-|---|---|---|
-| Global volume | `MCP_RATE_LIMIT_GLOBAL` | 600 / min |
-| Per client origin | `MCP_RATE_LIMIT_MCP_PER_IP` | 60 / min |
-| Per credential | `MCP_RATE_LIMIT_MCP_PER_TOKEN` | 120 / min |
-| `/auth/*` per origin | `MCP_RATE_LIMIT_AUTH_PER_IP` | 20 / min |
-| `/tokens*` per origin | `MCP_RATE_LIMIT_TOKENS_PER_IP` | 30 / min |
+| Scope | Applies to | Env var | Default |
+|---|---|---|---|
+| Global volume | all `POST /mcp` | `MCP_RATE_LIMIT_GLOBAL` | 600 / min |
+| Per client origin | credential-less requests and failed credential attempts on `/mcp` | `MCP_RATE_LIMIT_MCP_PER_IP` | 60 / min |
+| Per credential | authenticated `POST /mcp` | `MCP_RATE_LIMIT_MCP_PER_TOKEN` | 120 / min |
+| `/auth/*` per origin | pre-credential wallet auth | `MCP_RATE_LIMIT_AUTH_PER_IP` | 20 / min |
+| `/tokens*` per origin | session management | `MCP_RATE_LIMIT_TOKENS_PER_IP` | 30 / min |
 
 Exceeded limits answer `HTTP 429` with `Retry-After` and `X-RateLimit-*` headers. Rate limiting is always temporary; shared addresses are never permanently blocked.
+
+**Coherent simultaneous behavior:** the origin budget exists to contain anonymous floods (scanners, crawlers, invalid-token spam — the latter counted when authentication fails, so it cannot bypass limiting). Authenticated callers consume only their own per-credential budget, so users behind a shared proxy are never throttled by their neighbours' anonymous traffic. JSON-RPC batch arrays are rejected with `HTTP 400` (batching is not part of the current MCP specification and would bypass per-call accounting).
 
 2. **Daily tool quota** (consumption, UTC calendar day, renewed at 00:00 UTC):
 
@@ -193,8 +195,11 @@ Every request produces structured single-line JSON logs on stdout (visible in `d
 | `tool_execution_requested` | `tools/call` dispatched to a known tool |
 | `tool_execution_succeeded` / `tool_execution_failed` | Tool outcome (`isError` counts as failure even with HTTP 200) |
 | `auth_accepted` / `auth_failure` | Credential accepted / rejected |
+| `wallet_auth_succeeded` / `wallet_auth_failed` | Solana wallet challenge/verify flow (internal `wallet:<hash12>` reference only) |
+| `token_created` / `token_revoked` | MCP token lifecycle (`credentialId: token:<id>`) |
 | `rate_limited` | A rate limit answered 429 |
 | `quota_exceeded` | Daily tool quota answered 429 |
+| `request_rejected` | Malformed or unsupported requests (e.g. JSON-RPC batches) |
 | `api_timeout` / `api_error` | Upstream CriptoVersus API timeout / failure |
 | `cache_hit` / `cache_miss` | Upstream cache outcome (log stream) |
 | `audit_purged` / `audit_purge_failed` | Audit retention maintenance |
@@ -237,7 +242,39 @@ docker logs --since 10m criptoversus-mcp | grep '"event"' | tail -1 | jq .
 
 ## Client IP Resolution
 
-Rate limiting keys use the socket address by default and ignore `X-Forwarded-For`/`CF-Connecting-IP`. After verifying the Cloudflare → Nginx Proxy Manager → container chain in production, set `MCP_TRUST_PROXY_HOPS` to the number of trusted proxy hops so the Nth-from-the-right `X-Forwarded-For` entry is used. Documented for production rollout; not enabled by default.
+Rate limiting keys use the socket address by default and ignore `X-Forwarded-For`/`CF-Connecting-IP` (`MCP_TRUST_PROXY_HOPS=0`). Spoofed forwarding headers are therefore inert. Audit records carry an `ipHash` (truncated SHA-256 of the resolved IP — never the raw address) so proxy-chain behavior can be verified from `docker logs`.
+
+**Caveat:** the absence of a published Docker port does not by itself guarantee that the origin Nginx Proxy Manager cannot be reached directly from the Internet — NPM listens on the VPS's public ports 80/443. Trust in forwarded headers must only be enabled after the chain is verified, and direct origin exposure should be restricted at the firewall (infrastructure change; requires approval).
+
+### Verifying the chain Cloudflare → Nginx Proxy Manager → CriptoVersus.Mcp
+
+Run only after deployment authorization. Goal: count exactly how many proxies append to `X-Forwarded-For` and confirm spoofed entries are ignored.
+
+```bash
+# 1. The container must publish no host port (expected output: "8787/tcp", no 0.0.0.0 mapping)
+docker ps --filter name=criptoversus-mcp --format '{{.Names}} {{.Ports}}'
+
+# 2. Is the origin reachable directly (bypassing Cloudflare)? Run from an external machine:
+curl -sS -o /dev/null -w "%{http_code}\n" --resolve mcp.criptoversus.com:443:<VPS_PUBLIC_IP> https://mcp.criptoversus.com/health
+# If this succeeds, the origin is directly reachable: keep MCP_TRUST_PROXY_HOPS=0 and
+# plan a firewall restriction to Cloudflare IP ranges (infrastructure change).
+
+# 3. Send a request from a known network with a forged header and inspect what was resolved:
+curl -sS -X POST https://mcp.criptoversus.com/mcp \
+  -H "X-Forwarded-For: 203.0.113.7" \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+docker logs --since 5m criptoversus-mcp | grep '"event":"mcp_request_received"' | tail -1 | grep -o '"ipHash":"[^"]*"'
+# With hops=0 the ipHash is the proxy socket; the forged 203.0.113.7 must never appear.
+
+# 4. Only when preparing to enable trust: compare ipHash for two requests sent from the same
+#    machine with different forged X-Forwarded-For values. With MCP_TRUST_PROXY_HOPS set to the
+#    verified hop count, both must resolve to the SAME ipHash (your real client IP position in
+#    the chain); any forged entry left of the trusted hops is ignored. If the ipHash changes with
+#    the forged value, the hop count is wrong: return to 0 immediately.
+```
+
+Expected chain when Cloudflare and NPM both append: `X-Forwarded-For: <client>, <cloudflare-edge>` seen by the container → `MCP_TRUST_PROXY_HOPS=2`. Verify the exact count on the infrastructure before setting it; the value must match the number of proxies that append entries, counting from the right.
 
 ---
 
@@ -306,6 +343,7 @@ MCP_CACHE_TTL_MATCH_STATS_FINAL_MS=300000
 MCP_CACHE_TTL_RANKINGS_MS=60000
 MCP_AUDIT_RETENTION_DAYS=30
 MCP_AUDIT_CLEANUP_INTERVAL_MS=3600000
+MCP_AUDIT_MAX_ROWS=200000
 PORT=8787
 NODE_ENV=production
 ```
@@ -473,7 +511,11 @@ docker compose logs -f --tail 100 criptoversus-mcp
 
 - SQLite database in `/data/criptoversus-mcp.sqlite`
 - Local volume mounted as `./data:/data`
-- The same database stores token hashes, daily usage counters and audit events; audit rows are pruned after `MCP_AUDIT_RETENTION_DAYS`
+- The same database stores token hashes, daily usage counters and audit events; audit rows are pruned after `MCP_AUDIT_RETENTION_DAYS` **and** hard-capped at `MCP_AUDIT_MAX_ROWS` (newest kept), so disk growth stays bounded regardless of traffic spikes
+
+### Log rotation
+
+`docker-compose.yml` configures the `json-file` driver with `max-size: 10m` and `max-file: 3`, bounding container log growth to ~30 MB.
 
 ---
 
