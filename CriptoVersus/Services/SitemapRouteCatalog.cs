@@ -171,7 +171,7 @@ public static class SitemapRouteCatalog
     [
         new("cultureless-redirect-aliases", SitemapExclusionKind.AliasRedirect,
             "Culture-less alias; MatchRouteRedirectMiddleware redirects to the visitor's localized canonical URL.",
-            "/", "/roadmap", "/faq", "/tokenomics", "/token", "/tv", "/tv/broadcast",
+            "/", "/landing", "/roadmap", "/faq", "/tokenomics", "/token", "/tv", "/tv/broadcast",
             "/social/hot-matches", "/social/win-rate-24h", "/social/price-crossover/{matchId}"),
         new("cultureless-canonical-aliases", SitemapExclusionKind.AliasRedirect,
             "Culture-less alias; the page canonicalizes to the localized URL already listed in the sitemap.",
@@ -224,6 +224,9 @@ public static class SitemapRouteCatalog
         new("diagnostic-harness", SitemapExclusionKind.Diagnostic,
             "Internal diagnostic harness for Candle Battles and Whale Ocean rendering.",
             "/_diag/candle-battle", "/dev/whale-ocean-diagnostics"),
+        new("candle-battle-video-capture", SitemapExclusionKind.Diagnostic,
+            "Internal Candle Battle video capture route; never indexed as public content.",
+            "/{culture}/tv/candle-battle/{matchId}/match"),
         new("template-and-error-pages", SitemapExclusionKind.Template,
             "Scaffolding and technical error routes without public SEO value.",
             "/counter", "/weather", "/error")

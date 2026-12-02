@@ -8,33 +8,38 @@
 @inject HotMatchService HotMatches
 @inject AppCultureService AppCulture
 @inject RouteLocalizationService RouteLocalization
+@inject MatchSeoService MatchSeo
 @inject MatchSlugHelper MatchSlugHelper
+@inject IHttpContextAccessor HttpContextAccessor
 @inject NavigationManager Nav
 @inject IConfiguration Config
 @inject LocalizationService L
 @inject ILogger<ArenaPressureGamePage> Logger
 @implements IDisposable
 
-<PageTitle>@PageTitle</PageTitle>
-<HeadContent>
-    <meta name="description" content="@MetaDescription" />
-    <meta name="keywords" content="@MetaKeywords" />
-    <link rel="canonical" href="@CanonicalUrl" />
-    <meta property="og:title" content="@PageTitle" />
-    <meta property="og:description" content="@MetaDescription" />
-    <meta property="og:url" content="@CanonicalUrl" />
-    <meta property="og:type" content="website" />
-    <meta property="og:image" content="@SocialImageUrl" />
-    <meta property="og:image:alt" content="@PageTitle" />
-    <meta property="og:locale" content="@AppCulture.ToOgLocale(_culture)" />
-    <meta property="og:locale:alternate" content="@AppCulture.GetAlternateOgLocale(_culture)" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="@PageTitle" />
-    <meta name="twitter:description" content="@MetaDescription" />
-    <meta name="twitter:image" content="@SocialImageUrl" />
-    <meta name="twitter:image:alt" content="@PageTitle" />
-</HeadContent>
-<LocalizedSeoAlternates />
+<BasicSeoHead Title="@CurrentSeo.Title"
+              Description="@CurrentSeo.Description"
+              Keywords="@CurrentSeo.Keywords"
+              CanonicalUrl="@CurrentSeo.CanonicalUrl"
+              AlternateLinks="@(!IsVideoCapture && _match is not null ? CurrentSeo.AlternateLinks : null)"
+              XDefaultUrl="@(!IsVideoCapture && _match is not null ? CurrentSeo.XDefaultUrl : null)"
+              OgLocale="@CurrentSeo.OpenGraphLocale"
+              OgAlternateLocale="@CurrentSeo.OpenGraphAlternateLocale"
+              ImageUrl="@CurrentSeo.OpenGraphImageUrl"
+              ImageAlt="@CurrentSeo.SocialImageAlt"
+              IncludeSecureImageUrl="true"
+              ImageType="@(_match is not null ? "image/svg+xml" : null)"
+              ImageWidth="@(_match is not null ? 1200 : null)"
+              ImageHeight="@(_match is not null ? 630 : null)"
+              OpenGraphTitle="@CurrentSeo.OpenGraphTitle"
+              OpenGraphDescription="@CurrentSeo.OpenGraphDescription"
+              OpenGraphUrl="@CurrentSeo.OpenGraphUrl"
+              TwitterTitle="@CurrentSeo.TwitterTitle"
+              TwitterDescription="@CurrentSeo.TwitterDescription"
+              TwitterCard="@CurrentSeo.TwitterCard"
+              JsonLd="@CurrentSeo.StructuredDataMarkup"
+              Robots="@SeoRobots"
+              RenderKeywords="true" />
 
 <main class="arena-pressure-page @(IsVideoCapture ? "arena-pressure-page--video-capture" : null)"
       data-arena-pressure-page-state="@_loadState.ToString().ToLowerInvariant()">
@@ -46,6 +51,29 @@
                                Match="@_match"
                                HotMatch="@_hotMatch"
                                VideoCapture="@IsVideoCapture" />
+
+        @if (!IsVideoCapture)
+        {
+            <section class="arena-pressure-semantic-summary"
+                     aria-label="@L.T("arenaPressure.semanticTitle", _culture, DisplaySymbolA, DisplaySymbolB)">
+                <h2>@L.T("arenaPressure.semanticTitle", _culture, DisplaySymbolA, DisplaySymbolB)</h2>
+                <p>@L.T("arenaPressure.semanticIntro", _culture, DisplaySymbolA, DisplaySymbolB)</p>
+                <h3>@T("title")</h3>
+                <p>@T("semanticDynamics")</p>
+                <ul class="arena-pressure-semantic-summary__states">
+                    <li>@T("buySide")</li>
+                    <li>@T("sellSide")</li>
+                    <li>@T("stateBalanced")</li>
+                    <li>@T("stateAdvantage")</li>
+                    <li>@T("stateDominant")</li>
+                    <li>@T("stateExtreme")</li>
+                    <li>@T("statePressed")</li>
+                    <li>@T("stateStruggling")</li>
+                    <li>@T("stateCollapsed")</li>
+                </ul>
+                <p class="arena-pressure-semantic-summary__disclaimer">@T("semanticDisclaimer")</p>
+            </section>
+        }
     }
     else
     {
@@ -83,11 +111,14 @@
     private MatchDto? _match;
     private TvHotMatchDto? _hotMatch;
     private string _activeRouteKey = string.Empty;
+    private bool _invalidCulture;
     private bool _isDisposed;
     private ArenaPressurePageLoadState _loadState = ArenaPressurePageLoadState.Loading;
     private bool IsVideoCapture => AuthorizedVideoCapture;
 
     private string T(string key) => L.T($"arenaPressure.{key}", _culture);
+    private string DisplaySymbolA => ArenaPressureLifecycle.FormatDisplaySymbol(_match?.TeamA);
+    private string DisplaySymbolB => ArenaPressureLifecycle.FormatDisplaySymbol(_match?.TeamB);
 
     private string StateTitle => _loadState switch
     {
@@ -105,31 +136,37 @@
 
     private string ResolvedSlug => !string.IsNullOrWhiteSpace(_match?.TeamA) && !string.IsNullOrWhiteSpace(_match?.TeamB)
         ? MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB)
-        : Slug?.Trim().ToLowerInvariant() ?? "match";
+        : (string.IsNullOrWhiteSpace(MatchSlugHelper.ParseLegacySlug(Slug)) ? "match" : MatchSlugHelper.ParseLegacySlug(Slug));
 
-    private string PageTitle => _match is null
-        ? T("title")
-        : L.T("arenaPressure.metaTitle", _culture, _match.TeamA, _match.TeamB);
+    private MatchSeoMetadata CurrentSeo => _match is not null
+        ? MatchSeo.BuildExperienceMetadata(_match, ResolvedSlug, _culture, MatchExperienceSeo.ArenaPressure)
+        : BuildUnavailableSeo();
 
-    private string MetaDescription => _match is null
-        ? T("metaDescription")
-        : L.T("arenaPressure.metaDescriptionForPair", _culture, _match.TeamA, _match.TeamB);
-
-    private string MetaKeywords => _match is null
-        ? $"{SeoDefaults.GlobalKeywords}, arena pressure"
-        : $"{SeoDefaults.GlobalKeywords}, arena pressure, {_match.TeamA} vs {_match.TeamB}";
-
-    private string CanonicalUrl => SeoDefaults.BuildPublicAbsoluteUrl(
-        Config,
-        RouteLocalization.BuildArenaPressurePath(_culture, MatchId, ResolvedSlug));
-
-    private string SocialImageUrl => SeoDefaults.BuildPublicAbsoluteUrl(Config, SeoDefaults.DefaultSocialImagePath);
+    private string? SeoRobots => IsVideoCapture || _invalidCulture || _match is null
+        ? "noindex, nofollow, noarchive"
+        : null;
 
     protected override async Task OnParametersSetAsync()
     {
-        _culture = !string.IsNullOrWhiteSpace(Culture)
-            ? AppCulture.NormalizeRouteCulture(Culture)
-            : AppCulture.ResolveNavigationCulture(Nav, null);
+        var routeCulture = !string.IsNullOrWhiteSpace(Culture)
+            ? Culture
+            : AppCulture.TryGetExplicitCultureFromPath(Nav.ToBaseRelativePath(Nav.Uri));
+
+        if (!string.IsNullOrWhiteSpace(routeCulture) && !AppCulture.IsSupportedCulture(routeCulture))
+        {
+            _invalidCulture = true;
+            _culture = AppCultureService.DefaultRouteCulture;
+            _match = null;
+            _hotMatch = null;
+            _loadState = ArenaPressurePageLoadState.NotFound;
+            MarkNotFound();
+            return;
+        }
+
+        _invalidCulture = false;
+        _culture = !string.IsNullOrWhiteSpace(routeCulture)
+            ? AppCulture.NormalizeRouteCulture(routeCulture)
+            : AppCulture.ResolveNavigationCulture(Nav, HttpContextAccessor.HttpContext);
 
         var nextRouteKey = $"{_culture}|{MatchId}|{Slug?.Trim().ToLowerInvariant()}";
         if (string.Equals(_activeRouteKey, nextRouteKey, StringComparison.Ordinal))
@@ -148,15 +185,16 @@
         // Blazor reuses this component when navigating between pressure routes:
         // loading must not live only in OnInitializedAsync or the page would stay
         // on the loading state until a manual reload.
-        if (_loadState == ArenaPressurePageLoadState.Loading && _match is null)
+        if (!_invalidCulture && _loadState == ArenaPressurePageLoadState.Loading && _match is null)
             await LoadMatchAsync();
     }
 
     private async Task LoadMatchAsync()
     {
-        if (_isDisposed || MatchId <= 0)
+        if (_isDisposed || _invalidCulture || MatchId <= 0)
         {
             _loadState = ArenaPressurePageLoadState.NotFound;
+            MarkNotFound();
             return;
         }
 
@@ -169,6 +207,7 @@
             if (match is null)
             {
                 _loadState = ArenaPressurePageLoadState.NotFound;
+                MarkNotFound();
                 await InvokeAsync(StateHasChanged);
                 return;
             }
@@ -196,6 +235,13 @@
             // It is control flow, not a failed match/API load.
             throw;
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            _match = null;
+            _hotMatch = null;
+            _loadState = ArenaPressurePageLoadState.NotFound;
+            MarkNotFound();
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogWarning(ex, "Arena Pressure page failed to load match {MatchId}", MatchId);
@@ -204,6 +250,45 @@
 
         if (!_isDisposed)
             await InvokeAsync(StateHasChanged);
+    }
+
+    private void MarkNotFound()
+    {
+        var context = HttpContextAccessor.HttpContext;
+        if (context is not null && !context.Response.HasStarted)
+            context.Response.StatusCode = 404;
+    }
+
+    private MatchSeoMetadata BuildUnavailableSeo()
+    {
+        var title = T("title");
+        var description = T("metaDescription");
+        var canonicalPath = RouteLocalization.BuildArenaPressurePath(_culture, MatchId, ResolvedSlug);
+        var canonicalUrl = SeoDefaults.BuildPublicAbsoluteUrl(Config, canonicalPath);
+        var socialImageUrl = SeoDefaults.BuildPublicAbsoluteUrl(Config, SeoDefaults.DefaultSocialImagePath);
+
+        return new MatchSeoMetadata
+        {
+            Title = title,
+            Description = description,
+            Keywords = $"{T("seoKeywords")}, CriptoVersus",
+            CanonicalUrl = canonicalUrl,
+            AlternateLinks = MatchSeo.BuildExperienceAlternateLinks(MatchExperienceSeo.ArenaPressure, MatchId, ResolvedSlug),
+            OpenGraphTitle = title,
+            OpenGraphDescription = description,
+            OpenGraphUrl = canonicalUrl,
+            OpenGraphLocale = AppCulture.ToOgLocale(_culture),
+            OpenGraphAlternateLocale = AppCulture.GetAlternateOgLocale(_culture),
+            OpenGraphImageUrl = socialImageUrl,
+            TwitterImageUrl = socialImageUrl,
+            SocialImageAlt = title,
+            XDefaultUrl = SeoDefaults.BuildPublicAbsoluteUrl(
+                Config,
+                RouteLocalization.BuildArenaPressurePath(AppCultureService.DefaultRouteCulture, MatchId, ResolvedSlug)),
+            TwitterTitle = title,
+            TwitterDescription = description,
+            TwitterCard = "summary_large_image"
+        };
     }
 
     private async Task<TvHotMatchDto?> ResolveHotMatchAsync(MatchDto match)
@@ -315,6 +400,63 @@
         color: #e6edf7;
         text-decoration: none;
         cursor: pointer;
+        font-size: 0.82rem;
+    }
+
+    .arena-pressure-semantic-summary {
+        margin-top: 1.1rem;
+        padding: 1rem 1.25rem;
+        border: 1px solid rgba(48, 66, 92, 0.72);
+        border-radius: 12px;
+        background: rgba(9, 17, 31, 0.78);
+        color: #cbd5e1;
+        display: grid;
+        gap: 0.5rem;
+        font-size: 0.9rem;
+        line-height: 1.55;
+    }
+
+    .arena-pressure-semantic-summary h2,
+    .arena-pressure-semantic-summary h3 {
+        margin: 0;
+        color: #f8fafc;
+        font-weight: 800;
+    }
+
+    .arena-pressure-semantic-summary h2 {
+        font-size: 1.05rem;
+    }
+
+    .arena-pressure-semantic-summary h3 {
+        font-size: 0.88rem;
+        letter-spacing: 0.08em;
+        color: #ff9100;
+    }
+
+    .arena-pressure-semantic-summary p {
+        margin: 0;
+    }
+
+    .arena-pressure-semantic-summary__states {
+        margin: 0.15rem 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+    }
+
+    .arena-pressure-semantic-summary__states li {
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        background: rgba(15, 23, 42, 0.85);
+        font-size: 0.78rem;
+        color: #e2e8f0;
+    }
+
+    .arena-pressure-semantic-summary__disclaimer {
+        color: #94a3b8;
         font-size: 0.82rem;
     }
 </style>

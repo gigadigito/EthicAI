@@ -665,7 +665,7 @@ else
         if (segments.Length >= 3 && second is "match" or "partida" && int.TryParse(segments[2], out _))
             return true;
 
-        if (segments.Length >= 4 && second == "tv" && (segments[2] is "match" or "candle" or "pressure" or "whale-ocean")
+        if (segments.Length >= 4 && second == "tv" && (segments[2] is "match" or "candle" or "pressure" or "whale-ocean" or "futures-multiverso")
             && int.TryParse(segments[3], out _))
             return true;
 

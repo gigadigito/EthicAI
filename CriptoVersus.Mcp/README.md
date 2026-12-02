@@ -19,7 +19,7 @@ https://mcp.criptoversus.com/mcp
 ## Transport
 
 ```text
-Streamable HTTP
+Streamable HTTP (stateless, JSON responses)
 ```
 
 ---
@@ -49,6 +49,10 @@ https://mcp.criptoversus.com
 - Solana wallet login
 - MCP token revocation
 - Persistent token storage via SQLite
+- Per-credential daily tool quotas (enforced)
+- Rate limiting with `429` + `Retry-After`
+- In-memory response cache with single-flight protection
+- Structured JSON audit logging (`docker logs`)
 
 ---
 
@@ -73,6 +77,167 @@ No blockchain transactions are executed by the MCP server.
 - MCP token generation per wallet
 - Token listing and revocation
 - Compatibility with legacy `MCP_AUTH_TOKEN`
+- Structured audit logging and usage accounting
+- Rate limiting and daily quotas
+
+---
+
+## Available Tools
+
+All tools are strictly read-only.
+
+### `get_live_matches`
+
+Matches currently in progress.
+
+| Parameter | Type | Default | Range |
+|---|---|---|---|
+| `limit` | integer | 10 | 1–50 |
+
+Upstream: `GET /api/matches?status=Ongoing&take={limit}` (only `Ongoing` matches are returned).
+
+Result payload: `matches[]` with `matchId`, `homeSymbol`, `awaySymbol`, `score`, `status`, `minute` (elapsed), `elapsedMinutes`, `remainingMinutes`, `startTimeUtc`, `scheduledEndTimeUtc`, `scoreUpdatedAtUtc`, `pctA`, `pctB`, `publicUrl` and `publicUrls` (`en`/`pt`/`zh`), plus `cachedAt` and `cacheHit`.
+
+### `get_hot_matches`
+
+Hot matches for narrative analysis.
+
+| Parameter | Type | Default | Range |
+|---|---|---|---|
+| `limit` | integer | 5 | 1–50 |
+| `minHotScore` | number | 50 | 0–100 |
+
+Upstream: `GET /api/social/hot-matches`. Result payload: `matches[]` with `matchId`, `homeSymbol`, `awaySymbol`, `score`, `status`, `minute`, `hotScore`, `reason`, `publicUrl`, plus `cachedAt` and `cacheHit`. Unchanged contract.
+
+### `get_match_stats`
+
+Consolidated statistics for a match.
+
+| Parameter | Type | Default | Range |
+|---|---|---|---|
+| `matchId` | integer | — | ≥ 1 |
+
+Upstream: `GET /api/matches/{id}` and `GET /api/matches/{id}/score-events` (fetched in parallel and cached as one unit; the events list is summarized to keep the payload bounded — totals, counts per rule type and per team, and the 20 most recent events).
+
+Result payload: `match` (identification, assets, score, status, timing, percentage performance, quote volumes, scoring rule, Candle Battle wins, winner, end reason, `publicUrl`/`publicUrls`), `pool` (aggregate pool figures), `scoreEvents` (summary), `cachedAt`, `cacheHit`. A missing match returns `Match {id} was not found.`
+
+### `get_rankings`
+
+Arena ranking by asset.
+
+| Parameter | Type | Default | Range |
+|---|---|---|---|
+| `type` | string | `teams` | only `teams` |
+| `limit` | integer | 20 | 1–100 |
+
+Upstream: `GET /api/stats/teams?page=1&pageSize={max(10, limit)}` (default ranking order). Result payload: `type`, `rankings[]` (`rank`, `teamId`, `symbol`, `displaySymbol`, `displayName`, `matches`, `wins`, `losses`, `draws`, `winRate`, `averageScore`, `totalScore`, `currentStreak`, `momentum`, `lastMatchUtc`), `totalItems`, `cachedAt`, `cacheHit`.
+
+**Contract change (Phase 0):** the `type` parameter previously accepted `teams`, `assets` and `agents` and defaulted to `assets`, but only the arena ranking (`teams`) has a real backing implementation. The other categories now return an explicit error instead of a generic "endpoint not available" failure, and the default is `teams`.
+
+---
+
+## Limits and Quotas
+
+Two independent controls apply to `POST /mcp`:
+
+1. **Rate limiting** (request frequency, fixed window in memory):
+
+| Scope | Env var | Default |
+|---|---|---|
+| Global volume | `MCP_RATE_LIMIT_GLOBAL` | 600 / min |
+| Per client origin | `MCP_RATE_LIMIT_MCP_PER_IP` | 60 / min |
+| Per credential | `MCP_RATE_LIMIT_MCP_PER_TOKEN` | 120 / min |
+| `/auth/*` per origin | `MCP_RATE_LIMIT_AUTH_PER_IP` | 20 / min |
+| `/tokens*` per origin | `MCP_RATE_LIMIT_TOKENS_PER_IP` | 30 / min |
+
+Exceeded limits answer `HTTP 429` with `Retry-After` and `X-RateLimit-*` headers. Rate limiting is always temporary; shared addresses are never permanently blocked.
+
+2. **Daily tool quota** (consumption, UTC calendar day, renewed at 00:00 UTC):
+
+- Each token carries its own `dailyLimit` (default `MCP_TOKEN_DEFAULT_DAILY_LIMIT=1000`, shown in the portal).
+- Only authorized `tools/call` requests for known tools consume quota. `initialize`, `tools/list`, unknown tools and rejected requests never consume tool quota (they remain rate limited and audited).
+- Consumption is atomic per credential/day (`tool_usage_daily`); success and failure are counted separately, so `tool_calls == tool_success + tool_fail`.
+- When the quota is exhausted the server answers `HTTP 429` with `Retry-After` (seconds until the next UTC midnight) and a clear `Daily tool quota exceeded (...)` message.
+- **Admin policy (explicit):** the legacy `MCP_AUTH_TOKEN` credential is not unlimited — it follows `MCP_ADMIN_DAILY_LIMIT` (default 10000/day), is rate limited like any other credential and is fully audited.
+
+---
+
+## Cache
+
+Upstream API responses are cached in memory (bounded, per-category TTLs, single-flight against cache stampedes). Authorization and quota checks always run before the cache; a cache hit still consumes tool quota. Errors are never cached. Freshness is reported via `cachedAt`/`cacheHit` in each tool payload.
+
+| Data | Env var | Default TTL |
+|---|---|---|
+| Live matches | `MCP_CACHE_TTL_LIVE_MATCHES_MS` | 15 s |
+| Hot matches | `MCP_CACHE_TTL_HOT_MATCHES_MS` | 30 s |
+| Match stats (active) | `MCP_CACHE_TTL_MATCH_STATS_MS` | 15 s |
+| Match stats (finished) | `MCP_CACHE_TTL_MATCH_STATS_FINAL_MS` | 300 s |
+| Rankings | `MCP_CACHE_TTL_RANKINGS_MS` | 60 s |
+| Max entries | `MCP_CACHE_MAX_ENTRIES` | 200 |
+
+---
+
+## Observability and Audit
+
+Every request produces structured single-line JSON logs on stdout (visible in `docker logs criptoversus-mcp`) and, for auditable events, a row in the local SQLite `audit_events` table.
+
+### Audit events
+
+| Event | Meaning |
+|---|---|
+| `server_started` | Process startup |
+| `mcp_request_received` | `POST /mcp` accepted by auth, before dispatch |
+| `mcp_request_completed` | `POST /mcp` finished (status + duration) |
+| `mcp_initialize` | JSON-RPC `initialize` (declared client name/version captured) |
+| `mcp_tools_list` | JSON-RPC `tools/list` |
+| `tool_execution_requested` | `tools/call` dispatched to a known tool |
+| `tool_execution_succeeded` / `tool_execution_failed` | Tool outcome (`isError` counts as failure even with HTTP 200) |
+| `auth_accepted` / `auth_failure` | Credential accepted / rejected |
+| `rate_limited` | A rate limit answered 429 |
+| `quota_exceeded` | Daily tool quota answered 429 |
+| `api_timeout` / `api_error` | Upstream CriptoVersus API timeout / failure |
+| `cache_hit` / `cache_miss` | Upstream cache outcome (log stream) |
+| `audit_purged` / `audit_purge_failed` | Audit retention maintenance |
+
+### Fields
+
+Timestamp (UTC ISO), request id (also returned as `X-Request-Id`), HTTP method, endpoint, JSON-RPC method, tool name, sanitized User-Agent, declared client name/version (when the request carries it — the transport is stateless, so `initialize` data is not assumed to persist), auth kind, internal credential identifier (`admin`, `token:<id>`, `session`, `anonymous`), HTTP status, MCP result, error code, duration (ms), traffic classification.
+
+### Traffic classification (indicative only)
+
+`moonglade`, `agent_evidence_scanner`, `mcp_ad_measurement`, `mcp_discovery_measurement`, `oai_searchbot`, `googlebot`, `vulnerability_scanner`, `generic_mcp_client`, `known_mcp_client`, `authenticated_client`, `unknown`. The User-Agent is never used for authorization, and an authenticated client is never automatically classified as an AI agent. Each record distinguishes the declared identity (User-Agent/clientInfo), the verified identity (valid credential) and the observed operation.
+
+### What is never logged
+
+Bearer tokens, API keys, passwords, session cookies, wallet signatures, full wallet addresses, request/response bodies, internal API keys, or unnecessary personal data. External strings are sanitized against log injection (control characters stripped, JSON-escaped).
+
+### Log queries on the VPS (after an authorized deployment)
+
+```bash
+# All recent audit events
+docker logs --since 1h criptoversus-mcp | grep '"event"'
+
+# Failed authentications
+docker logs --since 24h criptoversus-mcp | grep '"event":"auth_failure"'
+
+# Tool executions per tool
+docker logs --since 24h criptoversus-mcp | grep '"event":"tool_execution_succeeded"' | grep '"toolName":"get_live_matches"'
+
+# Discovery crawler activity
+docker logs --since 24h criptoversus-mcp | grep '"uaCategory":"moonglade"'
+
+# Rate limit / quota rejections
+docker logs --since 24h criptoversus-mcp | grep -E '"event":"(rate_limited|quota_exceeded)"'
+
+# Pretty-print one event (requires jq)
+docker logs --since 10m criptoversus-mcp | grep '"event"' | tail -1 | jq .
+```
+
+---
+
+## Client IP Resolution
+
+Rate limiting keys use the socket address by default and ignore `X-Forwarded-For`/`CF-Connecting-IP`. After verifying the Cloudflare → Nginx Proxy Manager → container chain in production, set `MCP_TRUST_PROXY_HOPS` to the number of trusted proxy hops so the Nth-from-the-right `X-Forwarded-For` entry is used. Documented for production rollout; not enabled by default.
 
 ---
 
@@ -86,6 +251,8 @@ No blockchain transactions are executed by the MCP server.
 - No `create_position`
 - No `close_position`
 - No financial functions
+- No anonymous access to `/mcp` in production
+- No OAuth metadata announcing a non-existent authorization server
 
 ---
 
@@ -94,13 +261,16 @@ No blockchain transactions are executed by the MCP server.
 ```text
 CriptoVersus.Mcp/
   src/
-    auth/
-    db/
-    http/
-    public/
-    routes/
-    tools/
-    utils/
+    audit/        # structured audit log, bot classification, retention
+    auth/         # wallet challenge/verify, token middleware
+    db/           # SQLite store + incremental migrations
+    http/         # API client + TTL cache
+    mcp/          # per-request server factory, instrumented tools
+    public/       # developer portal
+    routes/       # auth/token/web routes
+    tools/        # MCP tools
+    utils/        # logger, rate limiter, errors
+  test/           # Node built-in test runner suites
 ```
 
 ---
@@ -109,6 +279,7 @@ CriptoVersus.Mcp/
 
 ```env
 CRIPTO_VERSUS_API_BASE_URL=http://criptoversus-api:8080
+CRIPTO_VERSUS_WEB_BASE_URL=https://www.criptoversus.com
 MCP_SERVER_NAME=criptoversus-mcp
 MCP_SERVER_VERSION=0.1.0
 MCP_AUTH_TOKEN=
@@ -116,13 +287,34 @@ MCP_TOKEN_DB_PATH=/data/criptoversus-mcp.sqlite
 MCP_PUBLIC_BASE_URL=https://mcp.criptoversus.com
 MCP_TOKEN_PREFIX=cv_mcp_
 MCP_TOKEN_DEFAULT_DAILY_LIMIT=1000
+MCP_ADMIN_DAILY_LIMIT=10000
+MCP_API_TIMEOUT_MS=10000
+MCP_API_ACQUIRE_TIMEOUT_MS=5000
+MCP_MAX_CONCURRENT_API_CALLS=8
+MCP_TRUST_PROXY_HOPS=0
+MCP_RATE_LIMIT_WINDOW_MS=60000
+MCP_RATE_LIMIT_MCP_PER_IP=60
+MCP_RATE_LIMIT_MCP_PER_TOKEN=120
+MCP_RATE_LIMIT_AUTH_PER_IP=20
+MCP_RATE_LIMIT_TOKENS_PER_IP=30
+MCP_RATE_LIMIT_GLOBAL=600
+MCP_CACHE_MAX_ENTRIES=200
+MCP_CACHE_TTL_LIVE_MATCHES_MS=15000
+MCP_CACHE_TTL_HOT_MATCHES_MS=30000
+MCP_CACHE_TTL_MATCH_STATS_MS=15000
+MCP_CACHE_TTL_MATCH_STATS_FINAL_MS=300000
+MCP_CACHE_TTL_RANKINGS_MS=60000
+MCP_AUDIT_RETENTION_DAYS=30
+MCP_AUDIT_CLEANUP_INTERVAL_MS=3600000
 PORT=8787
 NODE_ENV=production
 ```
 
+See `.env.example` for a commented template. All new variables have safe defaults; existing deployments keep working without changes.
+
 ### Notes
 
-- `MCP_AUTH_TOKEN` continues to work as an admin/fallback token
+- `MCP_AUTH_TOKEN` continues to work as an admin/fallback token (finite quota, see above)
 - Wallet-generated MCP tokens work in parallel on `/mcp`
 - If `MCP_AUTH_TOKEN` is empty, open mode remains allowed only in development mode
 
@@ -133,7 +325,7 @@ NODE_ENV=production
 ```bash
 cd CriptoVersus.Mcp
 cp .env.example .env
-npm install
+npm ci
 ```
 
 ---
@@ -155,6 +347,18 @@ npm run start
 
 ---
 
+## Tests
+
+Automated tests use the Node built-in test runner (`node --test`) with an in-process mock of the CriptoVersus API — no external services, no real credentials:
+
+```bash
+npm test
+```
+
+Covered: all four tool contracts (including invalid parameters, limits, empty responses, timeout, upstream failure and missing match), authentication (anonymous/invalid/revoked/admin/wallet flow), MCP protocol (`initialize`, `tools/list`, `tools/call`, JSON-RPC errors, stateless transport, concurrency), rate limiting (429 + Retry-After), daily quota (enforcement, protocol exemption, UTC renewal, concurrent accounting, admin policy), cache (hit/miss/expiry/stampede, quota preserved on hits) and audit hygiene (no credentials in logs, User-Agent sanitization, bot classification).
+
+---
+
 ## Suggested Local Test
 
 ### 1. Configure `.env`
@@ -162,6 +366,7 @@ npm run start
 ```env
 NODE_ENV=development
 CRIPTO_VERSUS_API_BASE_URL=http://127.0.0.1:8080
+CRIPTO_VERSUS_WEB_BASE_URL=http://localhost:5287
 MCP_PUBLIC_BASE_URL=http://127.0.0.1:8787
 MCP_AUTH_TOKEN=admin-test-token
 MCP_TOKEN_DB_PATH=./data/criptoversus-mcp.sqlite
@@ -171,8 +376,10 @@ MCP_TOKEN_DB_PATH=./data/criptoversus-mcp.sqlite
 
 Required endpoints:
 
+- `GET /api/matches?status=Ongoing&take=`
 - `GET /api/social/hot-matches`
-- Other public endpoints used by MCP tools
+- `GET /api/matches/{id}` and `GET /api/matches/{id}/score-events`
+- `GET /api/stats/teams`
 
 ### 3. Run development server
 
@@ -193,17 +400,6 @@ curl http://127.0.0.1:8787/health
 ```
 
 ### 6. Open browser, connect Phantom and generate a token
-
----
-
-## Available Tools
-
-- `get_live_matches`
-- `get_hot_matches`
-- `get_match_stats`
-- `get_rankings`
-
-All tools remain strictly read-only.
 
 ---
 
@@ -253,6 +449,12 @@ curl -X POST "https://mcp.criptoversus.com/mcp" \
 
 ---
 
+## Public URL Construction
+
+Match public URLs follow the CriptoVersus Web route rules (`/{culture}/{match|partida}/{id}/{slug}`, quote suffixes stripped from symbols), mirrored in `src/publicUrls.ts` from `CriptoVersus/Services/RouteLocalizationService.cs` and `CriptoVersus/Services/MatchSlugHelper.cs`. Keep both in sync when route rules change. Relative upstream URLs are resolved against `CRIPTO_VERSUS_WEB_BASE_URL` (the public site), never against the internal API origin.
+
+---
+
 ## Docker
 
 ### Build
@@ -271,6 +473,7 @@ docker compose logs -f --tail 100 criptoversus-mcp
 
 - SQLite database in `/data/criptoversus-mcp.sqlite`
 - Local volume mounted as `./data:/data`
+- The same database stores token hashes, daily usage counters and audit events; audit rows are pruned after `MCP_AUDIT_RETENTION_DAYS`
 
 ---
 
@@ -286,5 +489,7 @@ docker compose logs -f --tail 100 criptoversus-mcp
 - Sessions expire after 24 hours
 - Tokens can be revoked by the owning wallet
 - Revoked tokens stop working immediately on `/mcp`
-- Legacy `MCP_AUTH_TOKEN` remains supported
+- Legacy `MCP_AUTH_TOKEN` remains supported (constant-time comparison, finite quota)
+- Daily tool quotas and rate limits are enforced
 - Errors return clean messages without stack traces to clients
+- Logs never contain tokens, signatures, wallet addresses or request bodies

@@ -1,5 +1,7 @@
 @using System.Text.Json
 @using CriptoVersus.Web.Services
+@inject SeoAlternatesState AlternatesState
+@implements IDisposable
 
 <PageTitle>@Title</PageTitle>
 <HeadContent>
@@ -47,6 +49,22 @@
     @if (!string.IsNullOrWhiteSpace(ImageUrl))
     {
         <meta property="og:image" content="@ImageUrl" />
+        @if (IncludeSecureImageUrl)
+        {
+            <meta property="og:image:secure_url" content="@ImageUrl" />
+        }
+        @if (!string.IsNullOrWhiteSpace(ImageType))
+        {
+            <meta property="og:image:type" content="@ImageType" />
+        }
+        @if (ImageWidth is > 0)
+        {
+            <meta property="og:image:width" content="@ImageWidth.Value" />
+        }
+        @if (ImageHeight is > 0)
+        {
+            <meta property="og:image:height" content="@ImageHeight.Value" />
+        }
         <meta name="twitter:image" content="@TwitterImageUrl" />
     }
     @if (!string.IsNullOrWhiteSpace(ImageAlt))
@@ -74,6 +92,10 @@
     [Parameter] public string? OgAlternateLocale { get; set; }
     [Parameter] public string? ImageUrl { get; set; }
     [Parameter] public string? ImageAlt { get; set; }
+    [Parameter] public bool IncludeSecureImageUrl { get; set; }
+    [Parameter] public string? ImageType { get; set; }
+    [Parameter] public int? ImageWidth { get; set; }
+    [Parameter] public int? ImageHeight { get; set; }
     [Parameter] public string? OpenGraphTitle { get; set; }
     [Parameter] public string? OpenGraphDescription { get; set; }
     [Parameter] public string? OpenGraphUrl { get; set; }
@@ -92,6 +114,25 @@
     private string ResolvedTwitterDescription => string.IsNullOrWhiteSpace(TwitterDescription) ? Description : TwitterDescription!;
     private string TwitterImageUrl => string.IsNullOrWhiteSpace(ImageUrl) ? string.Empty : ImageUrl!;
     private string StructuredDataJson => string.IsNullOrWhiteSpace(JsonLd) ? BuildDefaultStructuredData() : JsonLd!;
+
+    private bool _suppressingLayoutAlternates;
+
+    protected override void OnParametersSet()
+    {
+        var shouldSuppress = (AlternateLinks is { Count: > 0 })
+            || (!string.IsNullOrWhiteSpace(Robots) && Robots.Contains("noindex", StringComparison.OrdinalIgnoreCase));
+        _suppressingLayoutAlternates = shouldSuppress;
+        AlternatesState.SetSuppressLayoutAlternates(shouldSuppress);
+    }
+
+    public void Dispose()
+    {
+        if (_suppressingLayoutAlternates)
+        {
+            _suppressingLayoutAlternates = false;
+            AlternatesState.SetSuppressLayoutAlternates(false);
+        }
+    }
 
     private string BuildDefaultStructuredData()
     {

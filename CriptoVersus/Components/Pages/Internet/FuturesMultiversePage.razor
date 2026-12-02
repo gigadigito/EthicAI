@@ -28,13 +28,18 @@
 
 <BasicSeoHead Title="@CurrentSeo.Title"
               Description="@CurrentSeo.Description"
+              Keywords="@CurrentSeo.Keywords"
               CanonicalUrl="@CurrentSeo.CanonicalUrl"
-              AlternateLinks="@CurrentSeo.AlternateLinks"
-              XDefaultUrl="@CurrentSeo.XDefaultUrl"
+              AlternateLinks="@(_match is not null ? CurrentSeo.AlternateLinks : null)"
+              XDefaultUrl="@(_match is not null ? CurrentSeo.XDefaultUrl : null)"
               OgLocale="@CurrentSeo.OpenGraphLocale"
               OgAlternateLocale="@CurrentSeo.OpenGraphAlternateLocale"
               ImageUrl="@CurrentSeo.OpenGraphImageUrl"
               ImageAlt="@CurrentSeo.SocialImageAlt"
+              IncludeSecureImageUrl="true"
+              ImageType="@(_match is not null ? "image/svg+xml" : null)"
+              ImageWidth="@(_match is not null ? 1200 : null)"
+              ImageHeight="@(_match is not null ? 630 : null)"
               OpenGraphTitle="@CurrentSeo.OpenGraphTitle"
               OpenGraphDescription="@CurrentSeo.OpenGraphDescription"
               OpenGraphUrl="@CurrentSeo.OpenGraphUrl"
@@ -43,18 +48,18 @@
               TwitterCard="@CurrentSeo.TwitterCard"
               JsonLd="@CurrentSeo.StructuredDataMarkup"
               Robots="@SeoRobots"
-              RenderKeywords="false" />
+              RenderKeywords="true" />
 
 <main class="fm-page" data-fm-state="@_loadState.ToString().ToLowerInvariant()">
     <header class="fm-header">
         <div class="fm-header__brand">
-            <h1>@T("brandTitle")</h1>
+            <h1>@(_match is not null ? T("matchHeading", DisplaySymbolA, DisplaySymbolB) : T("brandTitle"))</h1>
             <p class="fm-header__subtitle">@T("modeSubtitle")</p>
         </div>
 
         @if (_match is not null)
         {
-            <div class="fm-header__pair" aria-label="@($"{DisplaySymbolA} vs {DisplaySymbolB}")">
+            <div class="fm-header__pair" aria-label="@T("pairAria", DisplaySymbolA, DisplaySymbolB)">
                 <div class="fm-coin fm-coin--a">
                     @if (!string.IsNullOrEmpty(LogoUrlA))
                     {
@@ -95,12 +100,15 @@
                 }
             </div>
 
-            <nav class="fm-nav" aria-label="@T("brandTitle")">
-                <a href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
+            <nav class="fm-nav" aria-label="@T("navAria")">
+                <a href="@RouteLocalization.BuildHomePath(_culture)" title="@T("backToHome")">@T("backToHome")</a>
                 @if (_match is not null)
                 {
-                    <a href="@RouteLocalization.BuildLocalizedPath(_culture, MatchId, ResolvedSlug)">@T("openMatch")</a>
-                    <a href="@RouteLocalization.BuildTvMatchPath(_culture, MatchId, ResolvedSlug)">@T("watchOnTv")</a>
+                    <a href="@RouteLocalization.BuildLocalizedPath(_culture, MatchId, ResolvedSlug)" title="@T("openMatch")">@T("openMatch")</a>
+                    <a href="@RouteLocalization.BuildTvMatchPath(_culture, MatchId, ResolvedSlug)" title="@T("watchOnTv")">@T("watchOnTv")</a>
+                    <a href="@RouteLocalization.BuildArenaPressurePath(_culture, MatchId, ResolvedSlug)" title="@T("openArenaPressure")">@T("openArenaPressure")</a>
+                    <a href="@RouteLocalization.BuildCandleBattlesPath(_culture, MatchId, ResolvedSlug)" title="@T("openCandleBattles")">@T("openCandleBattles")</a>
+                    <a href="@RouteLocalization.BuildWhaleOceanPath(_culture, MatchId, ResolvedSlug)" title="@T("openWhaleOcean")">@T("openWhaleOcean")</a>
                 }
             </nav>
         </div>
@@ -152,6 +160,16 @@
                 <a class="fm-btn" href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
             </UnavailableActions>
         </FuturesMultiverseStage>
+
+        @if (_match is not null)
+        {
+            <section class="fm-semantic-summary" aria-label="@T("semanticTitle", DisplaySymbolA, DisplaySymbolB)">
+                <h2>@T("semanticTitle", DisplaySymbolA, DisplaySymbolB)</h2>
+                <p>@T("semanticIntro", DisplaySymbolA, DisplaySymbolB)</p>
+                <p>@T("semanticMethodology")</p>
+                <p class="fm-semantic-summary__disclaimer">@T("semanticDisclaimer")</p>
+            </section>
+        }
     }
 </main>
 
@@ -187,7 +205,12 @@
         : (string.IsNullOrWhiteSpace(MatchSlugHelper.ParseLegacySlug(Slug)) ? "match" : MatchSlugHelper.ParseLegacySlug(Slug));
 
     private MatchSeoMetadata CurrentSeo => _match is not null
-        ? MatchSeo.BuildExperienceMetadata(_match, ResolvedSlug, _culture, MatchExperienceSeo.FuturesMultiverse)
+        ? MatchSeo.BuildExperienceMetadata(
+            _match,
+            ResolvedSlug,
+            _culture,
+            MatchExperienceSeo.FuturesMultiverse,
+            isBacktest: _forecast is { Available: true, IsBacktest: true })
         : BuildUnavailableSeo();
 
     private string? SeoRobots => _match is null ? "noindex, nofollow, noarchive" : null;
@@ -289,6 +312,13 @@
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            _match = null;
+            _forecast = null;
+            _loadState = PageLoadState.NotFound;
+            MarkNotFound();
         }
         catch (Exception ex)
         {

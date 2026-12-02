@@ -247,6 +247,48 @@ public sealed class MatchRouteRedirectResolver
                 cancellationToken);
         }
 
+        var normalizedQuery = string.IsNullOrWhiteSpace(queryString)
+            ? string.Empty
+            : (queryString.StartsWith('?') ? queryString : $"?{queryString}");
+        var isPressureVideoCapture = Uri.TryCreate($"https://local{cleanPath}{normalizedQuery}", UriKind.Absolute, out var pressureUri)
+            && ArenaPressurePageRouting.IsVideoCaptureRequest(pressureUri);
+
+        if (!isPressureVideoCapture
+            && segments.Length == 4
+            && segments[0].Equals("tv", StringComparison.OrdinalIgnoreCase)
+            && segments[1].Equals("pressure", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[2], out var legacyPressureId))
+        {
+            return await BuildRedirectIfMismatchAsync(
+                requestedPath: $"/tv/pressure/{segments[2]}/{segments[3]}",
+                expectedPathFactory: slug => routeLocalization.BuildArenaPressurePath(preferredCulture, legacyPressureId, slug),
+                requestedSlug: segments[3],
+                matchId: legacyPressureId,
+                queryString,
+                matchRouteLookup,
+                cancellationToken);
+        }
+
+        if (!isPressureVideoCapture
+            && segments.Length == 5
+            && segments[1].Equals("tv", StringComparison.OrdinalIgnoreCase)
+            && segments[2].Equals("pressure", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[3], out var localizedPressureId))
+        {
+            var normalizedCulture = appCultureService.TryNormalizeRouteCulture(segments[0], out var pressureCulture)
+                ? pressureCulture
+                : preferredCulture;
+
+            return await BuildRedirectIfMismatchAsync(
+                requestedPath: $"/{segments[0]}/tv/pressure/{segments[3]}/{segments[4]}",
+                expectedPathFactory: slug => routeLocalization.BuildArenaPressurePath(normalizedCulture, localizedPressureId, slug),
+                requestedSlug: segments[4],
+                matchId: localizedPressureId,
+                queryString,
+                matchRouteLookup,
+                cancellationToken);
+        }
+
         if (segments.Length == 5
             && segments[1].Equals("tv", StringComparison.OrdinalIgnoreCase)
             && segments[2].Equals("candle", StringComparison.OrdinalIgnoreCase)

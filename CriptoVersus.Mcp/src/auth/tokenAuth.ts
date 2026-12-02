@@ -14,10 +14,24 @@ type AuthenticatedLocals = {
   walletAddress?: string;
   sessionTokenHash?: string;
   authKind?: "session" | "mcp-admin" | "mcp-wallet" | "mcp-open";
+  /** Internal, non-sensitive credential identifier ("admin", "token:<id>", "session", "anonymous"). */
+  credentialId?: string;
+  /** Daily tool quota applicable to this credential. */
+  dailyLimit?: number;
 };
 
 export function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+/**
+ * Constant-time string comparison via digest comparison, resistant to timing
+ * attacks even when the inputs have different lengths.
+ */
+export function timingSafeStringEquals(a: string, b: string): boolean {
+  const digestA = crypto.createHash("sha256").update(a).digest();
+  const digestB = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 export function generateSessionToken(): string {
@@ -65,6 +79,7 @@ export function createSessionAuthMiddleware(store: DatabaseStore) {
       res.locals.walletAddress = session.wallet_address;
       res.locals.sessionTokenHash = session.session_token_hash;
       res.locals.authKind = "session";
+      res.locals.credentialId = "session";
       next();
     } catch (error) {
       next(error);
@@ -79,14 +94,18 @@ export function createMcpAuthMiddleware(config: AppConfig, store: DatabaseStore)
 
       if (config.isOpenMode && !authHeader) {
         res.locals.authKind = "mcp-open";
+        res.locals.credentialId = "anonymous";
+        res.locals.dailyLimit = config.tokenDefaultDailyLimit;
         next();
         return;
       }
 
       const token = extractBearerToken(authHeader);
 
-      if (config.authToken && token === config.authToken) {
+      if (config.authToken && timingSafeStringEquals(token, config.authToken)) {
         res.locals.authKind = "mcp-admin";
+        res.locals.credentialId = "admin";
+        res.locals.dailyLimit = config.adminDailyLimit;
         next();
         return;
       }
@@ -99,6 +118,8 @@ export function createMcpAuthMiddleware(config: AppConfig, store: DatabaseStore)
       store.touchMcpToken(record.id, new Date().toISOString());
       res.locals.walletAddress = record.wallet_address;
       res.locals.authKind = "mcp-wallet";
+      res.locals.credentialId = `token:${record.id}`;
+      res.locals.dailyLimit = record.daily_limit;
       next();
     } catch (error) {
       next(error);

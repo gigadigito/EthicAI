@@ -269,6 +269,34 @@
     }
 }
 
+.fm-semantic-summary {
+    display: grid;
+    gap: 0.55rem;
+    padding: clamp(0.9rem, 1.8vw, 1.35rem);
+    background: var(--fm-surface);
+    border: 1px solid var(--fm-border);
+    border-radius: 14px;
+    color: var(--fm-text-muted);
+    font-size: 0.9rem;
+    line-height: 1.55;
+}
+
+.fm-semantic-summary h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--fm-text);
+}
+
+.fm-semantic-summary p {
+    margin: 0;
+}
+
+.fm-semantic-summary__disclaimer {
+    color: var(--fm-text-soft);
+    font-size: 0.82rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .fm-nav a {
         transition: none !important;

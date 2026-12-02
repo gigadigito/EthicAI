@@ -160,6 +160,8 @@ public sealed class SitemapXmlTests
         Assert.Contains($"{PublicBaseUrl}{routes.BuildTvMatchPath(culture, matchId, slug)}", locations);
         Assert.Contains($"{PublicBaseUrl}{routes.BuildCandleBattlesPath(culture, matchId, slug)}", locations);
         Assert.Contains($"{PublicBaseUrl}{routes.BuildCandleBattleV2Path(culture, matchId, slug)}", locations);
+        Assert.Contains($"{PublicBaseUrl}{routes.BuildArenaPressurePath(culture, matchId, slug)}", locations);
+        Assert.Contains($"{PublicBaseUrl}{routes.BuildFuturesMultiversePath(culture, matchId, slug)}", locations);
     }
 
     [Fact]
@@ -168,7 +170,7 @@ public sealed class SitemapXmlTests
         var service = CreateService(new SitemapOptions
         {
             ApiTake = 2,
-            MaxUrlsPerMatchSitemap = 8
+            MaxUrlsPerMatchSitemap = SitemapRouteCatalog.MatchFamilies.Count * 2
         });
         var xml = await service.GetMatchSitemapXmlAsync("en", page: 2);
         var locations = GetLocations(xml);
@@ -325,6 +327,41 @@ public sealed class SitemapXmlTests
         Assert.Contains($"{PublicBaseUrl}/sitemap.xml", robots);
         Assert.Contains("User-agent: *", robots);
         Assert.Contains("Allow: /", robots);
+        Assert.Contains("Disallow: /dev/", robots);
+        Assert.Contains("Disallow: /admin", robots);
+        Assert.Contains("Disallow: /*mode=videoCapture*", robots);
+    }
+
+    [Fact]
+    public async Task MatchSitemaps_ExcludeCancelledMatchesAndRespectDisabledMultiverseFlag()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["CriptoVersus:PublicBaseUrl"] = PublicBaseUrl,
+                ["FuturesMultiverse:Enabled"] = "false"
+            })
+            .Build();
+
+        var languages = new SupportedLanguageCatalog();
+        var appCulture = new AppCultureService(languages);
+        var routes = new RouteLocalizationService(appCulture);
+
+        var service = new SitemapService(
+            new FakeHttpClientFactory(new CancelledAndValidApiHandler()),
+            configuration,
+            new MemoryCache(new MemoryCacheOptions()),
+            new MatchSlugHelper(),
+            routes,
+            languages,
+            Options.Create(new SitemapOptions { ApiTake = 10 }));
+
+        var xml = await service.GetMatchSitemapXmlAsync("pt");
+        var locations = GetLocations(xml);
+
+        Assert.Contains($"{PublicBaseUrl}/pt/tv/pressure/42/btc-vs-eth", locations);
+        Assert.DoesNotContain(locations, l => l.Contains("/44/", StringComparison.Ordinal));
+        Assert.DoesNotContain(locations, l => l.Contains("/tv/futures-multiverso/", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -507,6 +544,42 @@ public sealed class SitemapXmlTests
                     Status = "Ongoing",
                     IsFinished = false,
                     StartTime = DateTime.UtcNow.AddMinutes(-10)
+                }
+            };
+
+            var json = JsonSerializer.Serialize(payload, payload.GetType(), JsonOptions);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    private sealed class CancelledAndValidApiHandler : HttpMessageHandler
+    {
+        private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            object payload = new List<MatchDto>
+            {
+                new()
+                {
+                    MatchId = 42,
+                    TeamA = "BTC",
+                    TeamB = "ETH",
+                    Status = "Ongoing",
+                    IsFinished = false,
+                    StartTime = DateTime.UtcNow.AddMinutes(-5)
+                },
+                new()
+                {
+                    MatchId = 44,
+                    TeamA = "DOGE",
+                    TeamB = "SHIB",
+                    Status = "Cancelled",
+                    IsFinished = false,
+                    StartTime = DateTime.UtcNow.AddMinutes(-15)
                 }
             };
 

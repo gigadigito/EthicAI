@@ -3,19 +3,45 @@
 @inject IConfiguration Config
 @inject SupportedLanguageCatalog Languages
 @inject RouteLocalizationService RouteLocalization
+@inject SeoAlternatesState AlternatesState
+@implements IDisposable
 
-<HeadContent>
-@foreach (var language in Languages.EnabledLanguages)
+<SectionContent SectionName="seo-alternates">
+@if (!AlternatesState.SuppressLayoutAlternates)
 {
-    <link rel="alternate" hreflang="@language.Culture" href="@GetAlternateUrl(language)" />
+    @foreach (var language in Languages.EnabledLanguages)
+    {
+        <link rel="alternate" hreflang="@language.Culture" href="@GetAlternateUrl(language)" />
+    }
 }
-</HeadContent>
+</SectionContent>
 
 @code {
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        AlternatesState.Changed += HandleStateChanged;
+    }
+
+    private void HandleStateChanged()
+    {
+        if (_disposed)
+            return;
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     private string GetAlternateUrl(SupportedLanguage language)
     {
         var currentPath = Nav.ToBaseRelativePath(Nav.Uri);
         var targetPath = RouteLocalization.BuildLocalizedPathForCurrentPage(language.RouteCulture, currentPath);
         return SeoDefaults.BuildPublicAbsoluteUrl(Config, targetPath);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        AlternatesState.Changed -= HandleStateChanged;
     }
 }

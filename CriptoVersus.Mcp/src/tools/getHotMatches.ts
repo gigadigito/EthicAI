@@ -1,7 +1,7 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import type { CriptoVersusClient } from "../http/criptoversusClient.js";
+import { normalizeCacheKey } from "../http/ttlCache.js";
+import { registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
 import { formatToolErrorResult, toToolJsonResult } from "../utils/errors.js";
 
 type SocialHotMatchApiItem = {
@@ -27,8 +27,13 @@ type SocialHotMatchApiItem = {
   publicUrl?: string;
 };
 
-export function registerGetHotMatchesTool(server: McpServer, client: CriptoVersusClient): void {
-  server.registerTool(
+export function registerGetHotMatchesTool(
+  server: Parameters<typeof registerInstrumentedTool>[0],
+  ctx: ToolContext
+): void {
+  registerInstrumentedTool(
+    server,
+    ctx,
     "get_hot_matches",
     {
       title: "Get Hot Matches",
@@ -45,15 +50,21 @@ export function registerGetHotMatchesTool(server: McpServer, client: CriptoVersu
     },
     async ({ limit = 5, minHotScore = 50 }) => {
       try {
-        const raw = await client.getJson<SocialHotMatchApiItem[] | { matches?: SocialHotMatchApiItem[] }>(
-          "/api/social/hot-matches"
-        );
+        const cappedLimit = Math.min(50, Math.max(1, Number(limit) || 5));
+        const cappedMinHotScore = Math.min(100, Math.max(0, Number(minHotScore) ?? 50));
 
-        const items = Array.isArray(raw) ? raw : Array.isArray(raw?.matches) ? raw.matches : [];
+        const { value, cachedAt, cacheHit } = await ctx.client.getJsonCached<
+          SocialHotMatchApiItem[] | { matches?: SocialHotMatchApiItem[] }
+        >("/api/social/hot-matches", {
+          key: normalizeCacheKey("hot_matches", { limit: cappedLimit, minHotScore: cappedMinHotScore }),
+          ttlMs: ctx.config.cache.hotMatchesTtlMs
+        });
+
+        const items = Array.isArray(value) ? value : Array.isArray(value?.matches) ? value.matches : [];
 
         const matches = items
-          .filter((item) => (item.hotScore ?? item.HotScore ?? 0) >= minHotScore)
-          .slice(0, limit)
+          .filter((item) => (item.hotScore ?? item.HotScore ?? 0) >= cappedMinHotScore)
+          .slice(0, cappedLimit)
           .map((item) => ({
             matchId: item.matchId ?? item.MatchId ?? 0,
             homeSymbol: item.homeSymbol ?? item.HomeSymbol ?? "",
@@ -63,10 +74,10 @@ export function registerGetHotMatchesTool(server: McpServer, client: CriptoVersu
             minute: item.minute ?? item.Minute ?? 0,
             hotScore: item.hotScore ?? item.HotScore ?? 0,
             reason: item.reason ?? item.Reason ?? "",
-            publicUrl: client.toPublicUrl(item.publicUrl ?? item.PublicUrl)
+            publicUrl: ctx.client.toPublicUrl(item.publicUrl ?? item.PublicUrl)
           }));
 
-        return toToolJsonResult({ matches });
+        return toToolJsonResult({ matches, cachedAt, cacheHit });
       } catch (error) {
         return formatToolErrorResult(error);
       }

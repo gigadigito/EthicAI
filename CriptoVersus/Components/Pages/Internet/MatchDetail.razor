@@ -119,15 +119,41 @@
             <p>@GetSemanticSummaryRewards()</p>
         </section>
 
-        @if (Config.GetValue<bool>("FuturesMultiverse:Enabled"))
         {
-            <div class="d-flex justify-content-end mb-3">
+            var canonicalMatchSlug = MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB);
+            <nav class="d-flex flex-wrap justify-content-end gap-2 mb-3" aria-label="@L.T("arenaPressure.navAria", CurrentCulture)">
                 <a class="btn btn-sm btn-outline-info"
-                   href="@RouteLocalization.BuildFuturesMultiversePath(CurrentCulture, _match.MatchId, MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB))">
-                    <i class="bi bi-grid-3x3-gap-fill" aria-hidden="true"></i>
-                    @L.T("futuresMultiverse.brandTitle", CurrentCulture)
+                   href="@RouteLocalization.BuildArenaPressurePath(CurrentCulture, _match.MatchId, canonicalMatchSlug)"
+                   title="@L.T("futuresMultiverse.openArenaPressure", CurrentCulture)">
+                    <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                    @L.T("futuresMultiverse.openArenaPressure", CurrentCulture)
                 </a>
-            </div>
+                @if (Config.GetValue<bool>("FuturesMultiverse:Enabled"))
+                {
+                    <a class="btn btn-sm btn-outline-info"
+                       href="@RouteLocalization.BuildFuturesMultiversePath(CurrentCulture, _match.MatchId, canonicalMatchSlug)"
+                       title="@L.T("arenaPressure.openMultiverse", CurrentCulture)">
+                        <i class="bi bi-grid-3x3-gap-fill" aria-hidden="true"></i>
+                        @L.T("arenaPressure.openMultiverse", CurrentCulture)
+                    </a>
+                }
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="@RouteLocalization.BuildCandleBattlesPath(CurrentCulture, _match.MatchId, canonicalMatchSlug)"
+                   title="@L.T("futuresMultiverse.openCandleBattles", CurrentCulture)">
+                    <i class="bi bi-tv" aria-hidden="true"></i>
+                    @L.T("futuresMultiverse.openCandleBattles", CurrentCulture)
+                </a>
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="@RouteLocalization.BuildWhaleOceanPath(CurrentCulture, _match.MatchId, canonicalMatchSlug)"
+                   title="@L.T("futuresMultiverse.openWhaleOcean", CurrentCulture)">
+                    @L.T("futuresMultiverse.openWhaleOcean", CurrentCulture)
+                </a>
+                <a class="btn btn-sm btn-outline-secondary"
+                   href="@RouteLocalization.BuildTvMatchPath(CurrentCulture, _match.MatchId, canonicalMatchSlug)"
+                   title="@L.T("candleBattleV2.watchOnTv", CurrentCulture)">
+                    @L.T("candleBattleV2.watchOnTv", CurrentCulture)
+                </a>
+            </nav>
         }
 
 

@@ -21,6 +21,7 @@ export interface MultiverseViewPayload {
     assetA: string;
     assetB: string;
     universesTemplate: string;
+    pendingDotTitle?: string;
 }
 
 interface ControllerState {
@@ -102,7 +103,7 @@ function applyDotOutcome(dot: HTMLElement, outcome: DotOutcome, payload: Multive
             ? payload.assetB || payload.sideBLabel
             : outcome === "draw"
                 ? payload.drawsLabel
-                : "...";
+                : (payload.pendingDotTitle || "...");
     dot.setAttribute("title", label);
 }
 
@@ -266,10 +267,25 @@ export function update(containerId: string, payload: MultiverseViewPayload, root
     const changed = diffGrid(state.grid, nextGrid);
     const reduced = prefersReducedMotion();
 
-    for (const idx of changed) {
-        const dot = state.dots[idx];
-        applyDotOutcome(dot, nextGrid[idx], payload);
-        if (!reduced) {
+    const prev = state.payload;
+    const labelsChanged =
+        prev.locale !== payload.locale ||
+        prev.assetA !== payload.assetA ||
+        prev.assetB !== payload.assetB ||
+        prev.sideALabel !== payload.sideALabel ||
+        prev.sideBLabel !== payload.sideBLabel ||
+        prev.drawsLabel !== payload.drawsLabel ||
+        prev.pendingDotTitle !== payload.pendingDotTitle ||
+        prev.universesTemplate !== payload.universesTemplate;
+
+    const changedSet = new Set(changed);
+    for (let i = 0; i < TOTAL_DOTS; i++) {
+        if (!changedSet.has(i) && !labelsChanged) {
+            continue;
+        }
+        const dot = state.dots[i];
+        applyDotOutcome(dot, nextGrid[i], payload);
+        if (changedSet.has(i) && !reduced) {
             dot.classList.add("is-flipping");
             const handle = setTimeout(() => {
                 dot.classList.remove("is-flipping");

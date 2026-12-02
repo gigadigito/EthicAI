@@ -10,7 +10,8 @@
     "dev": "cross-env NODE_ENV=development node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "lint": "tsc --noEmit -p tsconfig.json"
+    "lint": "tsc --noEmit -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/tools.test.js dist-test/test/auth.test.js dist-test/test/protocol.test.js dist-test/test/security.test.js dist-test/test/cache.test.js"
   },
   "engines": {
     "node": ">=20.0.0"

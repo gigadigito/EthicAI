@@ -2,11 +2,11 @@
   "layout": {
     "topbar": {
       "eyebrow": "CriptoVersus Arena",
-      "title": "Match market",
-      "login": "Connect",
+      "title": "Mercado de Partidas",
+      "login": "Conectar",
       "connectWallet": "Conectar carteira",
       "language": "Idioma",
-      "english": "English",
+      "english": "Inglês",
       "portuguese": "Português"
     },
     "postLogin": {
@@ -285,17 +285,18 @@
     }
   },
   "nav": {
-    "brandSubtitle": "Trading Arena",
-    "home": "Home",
+    "brandSubtitle": "Arena Trading",
+    "home": "Início",
     "howItWorks": "Como funciona",
     "token": "Token",
     "stats": "Estatísticas",
     "roadmap": "Roteiro",
     "faq": "FAQ",
     "tvBroadcast": "Transmissão TV",
-    "wallet": "My Wallet",
+    "wallet": "Minha Carteira",
     "admin": "Admin",
-    "connected": "Ambiente conectado"
+    "connected": "Ambiente conectado",
+    "toggleMenu": "Abrir menu de navegação"
   },
   "community": {
     "title": "Comunidade",
@@ -780,61 +781,61 @@
   },
   "social": {
     "candleBattle": {
-    "title": "Candle Battle",
-    "descriptionGeneric": "Candles reais do mercado e o resultado histórico do Candle Battle.",
-    "description": "{0} e {1} se enfrentaram com candles reais do mercado. Veja o resultado e o replay no CriptoVersus.",
-    "loading": "Carregando batalha…",
-    "notFound": "Batalha não encontrada.",
-    "error": "Não foi possível carregar a batalha.",
-    "completed": "Finalizada",
-    "ongoing": "Em andamento",
-    "result": "Resultado da batalha",
-    "currentScore": "Placar atual",
-    "currentLeader": "Líder no momento",
-    "currentDraw": "Empate no momento",
-    "finalDraw": "Empate final",
-    "winner": "Vencedor",
-    "loser": "Perdedor",
-    "draw": "Empate",
-    "replay": "Replay da batalha",
-    "noReplay": "O replay histórico está indisponível. O resumo persistido aparece acima.",
-    "replayError": "Não foi possível iniciar a arena. O resumo persistido permanece disponível.",
-    "duration": "Duração",
-    "elapsed": "Tempo transcorrido",
-    "minutes": "minutos",
-    "rounds": "Confrontos",
-    "roundsCompleted": "{0} de {1} confrontos realizados",
-    "green": "Candles verdes",
-    "red": "Candles vermelhos",
-    "chart": "Evolução normalizada dos preços",
-    "opening": "Abertura",
-    "closing": "Fechamento",
-    "disclaimer": "Dados históricos de mercado. Isto não é recomendação financeira.",
-    "capture": {
-      "roundOf": "Rodada {0} de {1}",
-      "finalScore": "Placar final",
-      "scoreFinalLabel": "Resultado final",
-      "winnerTag": "Venceu",
-      "winnerLine": "{0} venceu!",
-      "bubble1": "Essa batalha é minha!",
-      "bubble2": "Ainda não acabou!",
-      "bubble3": "Hoje eu levo essa.",
-      "bubble4": "Seu candle tá fraco demais pra mim.",
-      "bubble5": "Ainda dá virada, calma.",
-      "bubble6": "Segura essa!",
-      "bubble7": "Eu fecho na alta, sempre.",
-      "bubble8": "Tá sentindo a pressão já?",
-      "bubble9": "Meu gráfico acordou brabo hoje.",
-      "bubble10": "Pode correr, que eu alcanço.",
-      "bubble11": "Esse pavio não me engana, hein!",
-      "bubble12": "Amanhã você conta essa história diferente.",
-      "bubble13": "Tô só aquecendo a carteira.",
-      "bubble14": "Quem mexeu no meu trade agora?",
-      "finalWinner": "Eu avisei!",
-      "finalLoser": "Quero revanche!",
-      "finalDraw": "Empatamos!",
-      "finalDrawReply": "No próximo round!"
-    }
+      "title": "Candle Battle",
+      "descriptionGeneric": "Candles reais do mercado e o resultado histórico do Candle Battle.",
+      "description": "{0} e {1} se enfrentaram com candles reais do mercado. Veja o resultado e o replay no CriptoVersus.",
+      "loading": "Carregando batalha…",
+      "notFound": "Batalha não encontrada.",
+      "error": "Não foi possível carregar a batalha.",
+      "completed": "Finalizada",
+      "ongoing": "Em andamento",
+      "result": "Resultado da batalha",
+      "currentScore": "Placar atual",
+      "currentLeader": "Líder no momento",
+      "currentDraw": "Empate no momento",
+      "finalDraw": "Empate final",
+      "winner": "Vencedor",
+      "loser": "Perdedor",
+      "draw": "Empate",
+      "replay": "Replay da batalha",
+      "noReplay": "O replay histórico está indisponível. O resumo persistido aparece acima.",
+      "replayError": "Não foi possível iniciar a arena. O resumo persistido permanece disponível.",
+      "duration": "Duração",
+      "elapsed": "Tempo transcorrido",
+      "minutes": "minutos",
+      "rounds": "Confrontos",
+      "roundsCompleted": "{0} de {1} confrontos realizados",
+      "green": "Candles verdes",
+      "red": "Candles vermelhos",
+      "chart": "Evolução normalizada dos preços",
+      "opening": "Abertura",
+      "closing": "Fechamento",
+      "disclaimer": "Dados históricos de mercado. Isto não é recomendação financeira.",
+      "capture": {
+        "roundOf": "Rodada {0} de {1}",
+        "finalScore": "Placar final",
+        "scoreFinalLabel": "Resultado final",
+        "winnerTag": "Venceu",
+        "winnerLine": "{0} venceu!",
+        "bubble1": "Essa batalha é minha!",
+        "bubble2": "Ainda não acabou!",
+        "bubble3": "Hoje eu levo essa.",
+        "bubble4": "Seu candle tá fraco demais pra mim.",
+        "bubble5": "Ainda dá virada, calma.",
+        "bubble6": "Segura essa!",
+        "bubble7": "Eu fecho na alta, sempre.",
+        "bubble8": "Tá sentindo a pressão já?",
+        "bubble9": "Meu gráfico acordou brabo hoje.",
+        "bubble10": "Pode correr, que eu alcanço.",
+        "bubble11": "Esse pavio não me engana, hein!",
+        "bubble12": "Amanhã você conta essa história diferente.",
+        "bubble13": "Tô só aquecendo a carteira.",
+        "bubble14": "Quem mexeu no meu trade agora?",
+        "finalWinner": "Eu avisei!",
+        "finalLoser": "Quero revanche!",
+        "finalDraw": "Empatamos!",
+        "finalDrawReply": "No próximo round!"
+      }
     },
     "priceCrossover": {
       "seo": {
@@ -894,6 +895,74 @@
     "match": {
       "live": {
         "text": "{0} and {1} are trading blows on CriptoVersus. Current score: {2}. Follow live: {3}"
+      }
+    },
+    "hotMatches": {
+      "title": "🔥 Hot Matches do Dia",
+      "subtitle": "As 5 batalhas mais quentes das últimas 24 horas",
+      "last24Hours": "Últimas 24h",
+      "updatedAt": "Atualizado às {0} UTC",
+      "listAriaLabel": "Top 5 batalhas mais quentes das últimas 24 horas",
+      "openMatchAria": "Abrir confronto entre {0} e {1}, partida {2}",
+      "scoreAria": "{0} a {1}",
+      "hotScore": "HotScore {0}",
+      "waiting": "Aguardando a próxima batalha quente",
+      "disclaimer": "Entretenimento + dados de mercado. Não é recomendação financeira.",
+      "noLastGoal": "Último gol: nenhum",
+      "lastGoal": "Último gol há {0}",
+      "status": {
+        "live": "AO VIVO",
+        "followedMatch": "Acompanhando",
+        "continue": "Continuar",
+        "seeResult": "Ver resultado",
+        "wins": "venceu",
+        "draw": "Empate",
+        "closing": "ENCERRANDO",
+        "final": "FINAL",
+        "scheduled": "AGENDADA",
+        "cancelled": "CANCELADA"
+      },
+      "temperature": {
+        "cold": "Fria",
+        "warm": "Morna",
+        "hot": "Quente",
+        "explosive": "Explosiva",
+        "historic": "Histórica"
+      },
+      "balance": {
+        "tied": "Empate total",
+        "veryClose": "Muito equilibrado",
+        "close": "Equilibrado",
+        "clearLead": "Vantagem clara"
+      }
+    },
+    "winRate24h": {
+      "seo": {
+        "title": "Taxa de Vitória — Últimas 24h | CriptoVersus",
+        "description": "Os 10 ativos com maior taxa de vitória nas partidas encerradas nas últimas 24 horas no CriptoVersus."
+      },
+      "hero": {
+        "period": "Janela de 24h",
+        "utcNote": "Apenas partidas encerradas",
+        "generatedAt": "Gerado em {0} UTC",
+        "generatedAtPending": "Gerando ranking em UTC"
+      },
+      "states": {
+        "loadingTitle": "Carregando ranking de taxa de vitória",
+        "loadingBody": "Buscando os resultados mais recentes das partidas encerradas nas últimas 24 horas.",
+        "errorTitle": "Ranking temporariamente indisponível",
+        "errorBody": "Não foi possível carregar o ranking de taxa de vitória agora. Exibindo um estado vazio estável.",
+        "emptyTitle": "Ainda não há partidas elegíveis suficientes",
+        "emptyBody": "As últimas 24 horas não possuem partidas encerradas suficientes para montar um ranking confiável."
+      },
+      "chart": {
+        "ariaLabel": "Principais ativos por taxa de vitória nas últimas 24 horas",
+        "decisions": "{0} decisões",
+        "matches": "{0} partidas"
+      },
+      "footer": {
+        "disclaimer": "Apenas partidas encerradas. Isto não é aconselhamento financeiro.",
+        "generatedAt": "Horário de geração em UTC: {0}"
       }
     }
   },
@@ -1248,77 +1317,8 @@
         "lastChecked": "Última checagem UTC",
         "marketCapRank": "Ranking de market cap",
         "memeCoin": "Moeda meme"
-      },
-      "hotMatches": {
-        "title": "🔥 Hot Matches do Dia",
-        "subtitle": "As 5 batalhas mais quentes das últimas 24 horas",
-        "last24Hours": "Últimas 24h",
-        "updatedAt": "Atualizado às {0} UTC",
-        "listAriaLabel": "Top 5 batalhas mais quentes das últimas 24 horas",
-        "openMatchAria": "Abrir confronto entre {0} e {1}, partida {2}",
-        "scoreAria": "{0} a {1}",
-        "hotScore": "HotScore {0}",
-        "waiting": "Aguardando a próxima batalha quente",
-        "disclaimer": "Entretenimento + dados de mercado. Não é recomendação financeira.",
-        "noLastGoal": "Último gol: nenhum",
-        "lastGoal": "Último gol há {0}",
-        "status": {
-    "live": "AO VIVO",
-    "followedMatch": "Acompanhando",
-    "continue": "Continuar",
-    "seeResult": "Ver resultado",
-    "wins": "venceu",
-    "draw": "Empate",
-          "closing": "ENCERRANDO",
-          "final": "FINAL",
-          "scheduled": "AGENDADA",
-          "cancelled": "CANCELADA"
-        },
-        "temperature": {
-          "cold": "Fria",
-          "warm": "Morna",
-          "hot": "Quente",
-          "explosive": "Explosiva",
-          "historic": "Histórica"
-        },
-        "balance": {
-          "tied": "Empate total",
-          "veryClose": "Muito equilibrado",
-          "close": "Equilibrado",
-          "clearLead": "Vantagem clara"
-        }
-      },
-      "winRate24h": {
-        "seo": {
-          "title": "Taxa de Vitória — Últimas 24h | CriptoVersus",
-          "description": "Os 10 ativos com maior taxa de vitória nas partidas encerradas nas últimas 24 horas no CriptoVersus."
-        },
-        "hero": {
-          "period": "Janela de 24h",
-          "utcNote": "Apenas partidas encerradas",
-          "generatedAt": "Gerado em {0} UTC",
-          "generatedAtPending": "Gerando ranking em UTC"
-        },
-        "states": {
-          "loadingTitle": "Carregando ranking de taxa de vitória",
-          "loadingBody": "Buscando os resultados mais recentes das partidas encerradas nas últimas 24 horas.",
-          "errorTitle": "Ranking temporariamente indisponível",
-          "errorBody": "Não foi possível carregar o ranking de taxa de vitória agora. Exibindo um estado vazio estável.",
-          "emptyTitle": "Ainda não há partidas elegíveis suficientes",
-          "emptyBody": "As últimas 24 horas não possuem partidas encerradas suficientes para montar um ranking confiável."
-        },
-        "chart": {
-          "ariaLabel": "Principais ativos por taxa de vitória nas últimas 24 horas",
-          "decisions": "{0} decisões",
-          "matches": "{0} partidas"
-        },
-        "footer": {
-          "disclaimer": "Apenas partidas encerradas. Isto não é aconselhamento financeiro.",
-          "generatedAt": "Horário de geração em UTC: {0}"
-        }
       }
     },
-
     "investment": {
       "eyebrow": "Selecao ao vivo",
       "title": "Escolher {0}",
@@ -1437,7 +1437,7 @@
       "featuredBattle": "Batalha em destaque",
       "candle": "Candle",
       "openBattle": "Abrir batalha",
-      "match": "Match",
+      "match": "Partida",
       "matchAria": "Abrir a partida {0} contra {1}, partida {2}",
       "whale": "Baleia",
       "whaleAria": "Abrir o Whale Ocean de {0} contra {1}, partida {2}",
@@ -1451,7 +1451,7 @@
       "volatility": "Volatilidade",
       "scoreLine": "Placar",
       "arenaMatchId": "Partida da arena #{0}",
-      "multiverse": "Multiverse",
+      "multiverse": "Multiverso",
       "candleAria": "Abrir a Candle TV de {0} contra {1}, partida {2}",
       "momentumBar": "Equilíbrio de momentum",
       "finalResultShort": "Resultado final",
@@ -1463,7 +1463,10 @@
       "tiePressure": "Pressão equilibrada na arena",
       "momentumEdgeNeutral": "Pressão equilibrada na arena",
       "volatilityHigh": "Alta",
-      "volatilityMedium": "Média"
+      "volatilityMedium": "Média",
+      "pressure": "Pressão",
+      "pressureAria": "Abrir Arena Pressure: {0} vs {1} (partida #{2})",
+      "multiverseAria": "Abrir Futures Multiverse: {0} vs {1} (partida #{2})"
     },
     "vs": "vs",
     "openMatch": "Abrir partida",
@@ -1569,9 +1572,20 @@
         "answer": "Um ciclo de batalha abre uma janela de entrada, permite a selecao de lado, acompanha a performance de mercado em tempo real, atualiza a arena ao vivo e termina com a liquidacao dos pools e a atualizacao do placar para o proximo ciclo."
       }
     },
-    "liveMatchRealtimeSummary": "Current score {0} x {1}. Price movement and public match signals update in real time.",
+    "liveMatchRealtimeSummary": "Placar atual {0} × {1}. Variação de preço e sinais públicos da partida são atualizados em tempo real.",
     "featuredMatchScoreSummary": "Partida #{0} • placar {1} x {2}",
-    "structuredDataDescription": "Simulação pública de dados de mercado cripto entre {0} e {1} no CriptoVersus."
+    "structuredDataDescription": "Simulação pública de dados de mercado cripto entre {0} e {1} no CriptoVersus.",
+    "followedMatch": "Partida seguida",
+    "live": "AO VIVO",
+    "continue": "Continuar acompanhando",
+    "seeResult": "Ver resultado",
+    "wins": "vence",
+    "draw": "Empate",
+    "structuredData": {
+      "eventDescription": "Simulação cripto de mercado ao vivo entre {0} e {1} no CriptoVersus, onde usuários podem escolher um lado, revisar pools da partida e acompanhar sinais públicos de mercado para análise educacional.",
+      "keywords": "visualização gamificada de dados de mercado,simulação de mercado cripto,seleção de lado,pools de partida,análise cripto em estilo futebol,análise educacional de mercado,sinais públicos de mercado,placar gamificado",
+      "breadcrumbHome": "Início"
+    }
   },
   "matchDetail": {
     "loadingMatch": "Carregando partida...",
@@ -2062,10 +2076,10 @@
       "pressureTooltip": "{0} {1} - {2}% de pressão",
       "logoAlt": "Logo de {0}",
       "ariaLabel": "{0} com {1}% de pressão, {2} com {3}% de pressão. Estado atual: {4}.",
-      "statusCritical": "{0} EM PRESSÃO CRITICA",
+      "statusCritical": "{0} EM PRESSÃO CRÍTICA",
       "statusControlsArena": "{0} DOMINA A ARENA",
       "statusBalanced": "DISPUTA EQUILIBRADA",
-      "statusTransition": "POSSE EM TRANSI??O",
+      "statusTransition": "POSSE EM TRANSIÇÃO",
       "footerInDispute": "EM DISPUTA",
       "footerPressuring": "{0} PRESSIONA",
       "footerNeutralPossession": "POSSE NEUTRA",
@@ -2074,8 +2088,11 @@
       "momentumStrong": "MOMENTUM FORTE",
       "momentumRising": "PRESSÃO CRESCENTE",
       "momentumNeutral": "RITMO NEUTRO",
-      "momentumRecovering": "EM RECUPERA??O",
-      "description": "A pressão da arena representa o controle territorial e a intensidade das ações de cada lado. Acima de 60% indica domínio forte. Abaixo de 40% indica perda de controle."
+      "momentumRecovering": "EM RECUPERAÇÃO",
+      "description": "A pressão da arena representa o controle territorial e a intensidade das ações de cada lado. Acima de 60% indica domínio forte. Abaixo de 40% indica perda de controle.",
+      "assetALabel": "ATIVO A",
+      "assetBLabel": "ATIVO B",
+      "liveBadge": "AO VIVO"
     },
     "modes": {
       "kicker": "Navegacao da TV",
@@ -3097,7 +3114,7 @@
     "candleState": "Estado do candle",
     "champion": "Campeão",
     "watchReplay": "Assistir replay",
-    "change5m": "VARIA\u00C7\u00C3O 5M",
+    "change5m": "VARIAÇÃO 5M",
     "marketVolume": "VOLUME",
     "currentBattle": "Embate atual",
     "status": "Status",
@@ -3144,7 +3161,38 @@
     "metaTitle": "Arena Pressure: {0} vs {1} | CriptoVersus",
     "metaDescription": "Acompanhe o cabo de guerra Arena Pressure ao vivo entre as duas equipes de uma partida CriptoVersus.",
     "metaDescriptionForPair": "Arena Pressure entre {0} e {1}: pressão ao vivo, dominância e replay a partir dos dados reais da partida.",
-    "stageAria": "Palco do jogo Arena Pressure"
+    "stageAria": "Palco do jogo Arena Pressure",
+    "seoTitle": "{0} vs {1} — Arena Pressure e Pressão de Mercado | CriptoVersus",
+    "seoDescription": "Acompanhe ao vivo a disputa entre compradores (BUY) e vendedores (SELL), a pressão de mercado e os indicadores de dominância de {0} e {1} no Arena Pressure.",
+    "seoTitleCompleted": "{0} vs {1} — Replay e Resultado do Arena Pressure | CriptoVersus",
+    "seoDescriptionCompleted": "Reveja o replay, os rounds, o desgaste e os momentos de dominância extrema entre {0} e {1} a partir dos dados oficiais do Arena Pressure.",
+    "seoTitlePending": "{0} vs {1} — Arena Pressure Pré-jogo | CriptoVersus",
+    "seoDescriptionPending": "Prepare-se para a batalha de pressão de mercado entre {0} e {1} no Arena Pressure do CriptoVersus, baseada nos sinais públicos da partida.",
+    "seoKeywords": "Arena Pressure, pressão de mercado cripto, compradores vs vendedores, BUY vs SELL, dominância na arena, replay de batalha cripto",
+    "matchHeading": "{0} vs {1} — Arena Pressure",
+    "navAria": "Navegação relacionada à partida no Arena Pressure",
+    "openMatch": "Partida",
+    "openMultiverse": "Futures Multiverse",
+    "openCandleBattles": "Candle Battles",
+    "openWhaleOcean": "Whale Ocean 3D",
+    "playTooltip": "Reproduzir replay da pressão de mercado",
+    "pauseTooltip": "Pausar replay da pressão de mercado",
+    "timelineTooltip": "Navegar pela linha do tempo da pressão na partida",
+    "speedTooltip": "Selecionar velocidade de reprodução do replay",
+    "utcLabel": "UTC",
+    "buySide": "Lado BUY (Compra)",
+    "sellSide": "Lado SELL (Venda)",
+    "stateBalanced": "Equilíbrio",
+    "stateAdvantage": "Vantagem",
+    "stateDominant": "Dominância",
+    "stateExtreme": "Pressão extrema",
+    "statePressed": "Pressionado",
+    "stateStruggling": "Desgaste",
+    "stateCollapsed": "Colapso",
+    "semanticTitle": "Dinâmica do Arena Pressure: {0} vs {1}",
+    "semanticIntro": "O Arena Pressure traduz os dados reais do confronto entre {0} e {1} em um duelo visual de pressão entre os lados BUY e SELL.",
+    "semanticDynamics": "Durante os rounds, a barra e o HUD refletem estados de equilíbrio, vantagem, dominância e pressão extrema de um lado frente a desgaste e colapso do lado oposto, com replay sincronizado para partidas encerradas.",
+    "semanticDisclaimer": "Aviso informativo: os indicadores visuais representam sinais públicos de mercado da partida para análise e entretenimento, sem constituir aconselhamento financeiro ou garantia de ganho."
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",
@@ -3199,7 +3247,7 @@
   "futuresMultiverse": {
     "seoTitle": "{0} vs {1} — Multiverso Cripto de 90 Minutos | CriptoVersus",
     "seoDescription": "Explore 10.000 futuros simulados para {0} vs {1} com simulações de Monte Carlo e projeções relativas de desempenho entre criptomoedas.",
-    "brandTitle": "CriptoVersus — Multiverse",
+    "brandTitle": "Multiverse",
     "modeSubtitle": "Simulação Probabilística de Monte Carlo",
     "horizonBadge": "Horizonte de {0} minutos",
     "probabilisticBadge": "Simulação Probabilística",
@@ -3276,6 +3324,28 @@
     "chartsPointsSuffix": " pp",
     "chartsLoadingTitle": "Carregando gráficos probabilísticos…",
     "chartsUnavailableTitle": "Gráficos probabilísticos indisponíveis para esta execução",
-    "chartsUnavailableBody": "Esta projeção histórica foi registrada antes da consolidação dos dados agregados de histograma e trajetórias."
+    "chartsUnavailableBody": "Esta projeção histórica foi registrada antes da consolidação dos dados agregados de histograma e trajetórias.",
+    "seoTitleCompleted": "{0} vs {1} — Resultado e 10.000 Universos de Monte Carlo | CriptoVersus",
+    "seoDescriptionCompleted": "Compare os 10.000 futuros simulados por Monte Carlo (GBM) e percentis P05, P50 e P95 com o resultado observado para {0} vs {1} no Futures Multiverse.",
+    "seoTitlePending": "{0} vs {1} — Pré-jogo Monte Carlo no Futures Multiverse | CriptoVersus",
+    "seoDescriptionPending": "Veja os cenários probabilísticos e 10.000 universos simulados (GBM) preparados para o confronto {0} vs {1} no Futures Multiverse do CriptoVersus.",
+    "seoTitleBacktest": "{0} vs {1} — Backtest Histórico de Monte Carlo | CriptoVersus",
+    "seoDescriptionBacktest": "Analise 10.000 cenários retrospectivos de Monte Carlo (GBM) reconstruídos para {0} vs {1} com distribuição terminal e percentis no Futures Multiverse.",
+    "seoKeywords": "Futures Multiverse, simulação de Monte Carlo cripto, 10.000 universos futuros, movimento browniano geométrico, GBM, distribuições P05 P50 P95, comparação probabilística cripto",
+    "matchHeading": "{0} vs {1} — Futures Multiverse",
+    "pairAria": "Confronto analisado: {0} contra {1}",
+    "navAria": "Navegação relacionada à partida no Futures Multiverse",
+    "pendingDotTitle": "Universo ainda não revelado",
+    "unavailableReasonInsufficientData": "Dados históricos insuficientes para calibrar a simulação de Monte Carlo.",
+    "unavailableReasonNoForecastYet": "A projeção probabilística de 10.000 universos para esta partida ainda está sendo gerada.",
+    "unavailableReasonNoHistoricalForecast": "Esta partida histórica não possui projeção persistida do Futures Multiverse.",
+    "unavailableReasonGeneric": "Projeção probabilística temporariamente indisponível para esta partida.",
+    "openArenaPressure": "Arena Pressure",
+    "openCandleBattles": "Candle Battles",
+    "openWhaleOcean": "Whale Ocean 3D",
+    "semanticTitle": "Sobre os 10.000 universos de {0} vs {1}",
+    "semanticIntro": "O Futures Multiverse gera 10.000 universos futuros correlacionados para {0} vs {1}, medindo a frequência de vantagem de cada ativo e empates dentro da margem mínima de retorno relativo.",
+    "semanticMethodology": "A modelagem utiliza Movimento Browniano Geométrico (GBM) via simulação de Monte Carlo, apresentando histogramas terminais, spread relativo e percentis P05, P50 e P95 como leitura estatística.",
+    "semanticDisclaimer": "Aviso probabilístico: cenários simulados refletem dispersão estatística sob premissas do modelo e não constituem recomendação financeira, promessa de valorização ou garantia de resultado."
   }
 }

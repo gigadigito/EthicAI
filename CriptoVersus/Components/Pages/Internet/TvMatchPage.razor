@@ -67,8 +67,15 @@
 <main class="tv-match-page">
     @if (_match is not null)
     {
-        <a href="@RouteLocalization.BuildCandleBattlesPath(_culture, MatchId, Slug ?? string.Empty)">Candle Battles · @L.T("candleBattles.arcade", _culture)</a>
-        <a href="@RouteLocalization.BuildWhaleOceanPath(_culture, MatchId, Slug ?? string.Empty)">@L.T("whaleOcean.title", _culture) · @L.T("whaleOcean.liveMarketFlow", _culture)</a>
+        var canonicalSlug = MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB);
+        <a href="@RouteLocalization.BuildLocalizedPath(_culture, MatchId, canonicalSlug)">@L.T("arenaPressure.openMatch", _culture)</a>
+        <a href="@RouteLocalization.BuildArenaPressurePath(_culture, MatchId, canonicalSlug)">@L.T("futuresMultiverse.openArenaPressure", _culture)</a>
+        @if (Config.GetValue<bool>("FuturesMultiverse:Enabled"))
+        {
+            <a href="@RouteLocalization.BuildFuturesMultiversePath(_culture, MatchId, canonicalSlug)">@L.T("arenaPressure.openMultiverse", _culture)</a>
+        }
+        <a href="@RouteLocalization.BuildCandleBattlesPath(_culture, MatchId, canonicalSlug)">Candle Battles · @L.T("candleBattles.arcade", _culture)</a>
+        <a href="@RouteLocalization.BuildWhaleOceanPath(_culture, MatchId, canonicalSlug)">@L.T("whaleOcean.title", _culture) · @L.T("whaleOcean.liveMarketFlow", _culture)</a>
     }
     <div class="tv-match-page__context" aria-hidden="@(_loadState != TvMatchPageLoadState.Loaded)">
         @if (_match is not null)

@@ -38,11 +38,16 @@ function createHudSceneMock() {
                     y,
                     text,
                     color: style?.color ?? '#ffffff',
-                    style,
+                    style: style ? { ...style } : {},
+                    width: 120,
+                    scaleX: 1,
+                    scaleY: 1,
                     setOrigin() { return this; },
                     setDepth(value) { this.depth = value; return this; },
-                    setText(value) { this.text = value; return this; },
+                    setText(value) { this.text = value; this.width = Math.max(80, String(value).length * 14); return this; },
                     setColor(value) { this.color = value; return this; },
+                    setLetterSpacing(value) { this.style.letterSpacing = value; return this; },
+                    setScale(x, y = x) { this.scaleX = x; this.scaleY = y; return this; },
                     destroy() { this.destroyed = true; }
                 };
                 texts.push(obj);
@@ -169,4 +174,22 @@ test('compiled 20261128a runtime bundles exist and contain no OIL WINS or LEMON 
         assert.equal(content.includes('OIL WINS'), false);
         assert.equal(content.includes('LEMON WINS'), false);
     }
+});
+
+test('ArenaPressureHud disables letterSpacing for non-Latin scripts and clamps long labels without overflow', () => {
+    const hiLabels = loadArenaPressureLabels('hi-IN');
+    const mock = createHudSceneMock();
+    const hud = new ArenaPressureHud(mock.scene, hiLabels, 'BTCUSDT', 'ETHUSDT');
+
+    hud.setLabels({
+        title: 'एरीना प्रेशर परीक्षण',
+        leftPressure: 'अतिरिक्त लंबा बायाँ प्रेशर लेबल जांच',
+        rightPressure: 'अतिरिक्त लंबा दायाँ प्रेशर लेबल जांच'
+    });
+    hud.update(62, 'left', 'BTCUSDT', 'ETHUSDT', false, null);
+
+    assert.equal(mock.texts[0].style.letterSpacing, 0);
+    assert.ok(mock.texts[3].scaleX < 1);
+    assert.equal(mock.statusText.style.letterSpacing, 0);
+    hud.destroy();
 });

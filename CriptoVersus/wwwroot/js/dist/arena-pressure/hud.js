@@ -1,4 +1,22 @@
 import { ARENA_COLORS, DEFAULT_LABELS, formatDisplaySymbol, resolveHudStatus } from './model.js';
+const NON_LATIN_SCRIPT_RE = /[\u0900-\u097F\u3040-\u30FF\u4E00-\u9FFF]/;
+function fitTextToWidth(textObj, maxWidth, defaultLetterSpacing = 0) {
+    const content = typeof textObj.text === 'string' ? textObj.text : '';
+    const spacing = NON_LATIN_SCRIPT_RE.test(content) ? 0 : defaultLetterSpacing;
+    if (typeof textObj.setLetterSpacing === 'function') {
+        textObj.setLetterSpacing(spacing);
+    }
+    const scaleFn = textObj.setScale;
+    if (typeof scaleFn !== 'function') {
+        return;
+    }
+    textObj.setScale(1);
+    const width = typeof textObj.width === 'number' ? textObj.width : 0;
+    if (width > maxWidth && maxWidth > 0) {
+        const scale = Math.max(0.55, maxWidth / width);
+        textObj.setScale(scale);
+    }
+}
 export class ArenaPressureHud {
     constructor(scene, labels = DEFAULT_LABELS, leftSymbol = 'LSK', rightSymbol = 'BMT') {
         this.lastLeftVal = null;
@@ -73,6 +91,10 @@ export class ArenaPressureHud {
             color: '#ffffff',
             letterSpacing: 1.5
         }).setOrigin(0.5).setDepth(22);
+        fitTextToWidth(this.titleText, 290, 2);
+        fitTextToWidth(this.leftLabelText, 188, 1);
+        fitTextToWidth(this.rightLabelText, 188, 1);
+        fitTextToWidth(this.statusText, 376, 1.5);
         this.drawStaticTopFrames();
     }
     drawStaticTopFrames() {
@@ -130,6 +152,7 @@ export class ArenaPressureHud {
         const { text: statusString, color: statusColor } = resolveHudStatus(dominance, leftSymbol, rightSymbol, isFinished, officialResult, this.labels);
         if (statusString !== this.lastStatusText) {
             this.statusText.setText(statusString);
+            fitTextToWidth(this.statusText, 376, 1.5);
             this.lastStatusText = statusString;
         }
         if (statusColor !== this.lastStatusColor) {
@@ -188,6 +211,9 @@ export class ArenaPressureHud {
         this.titleText.setText(this.labels.title || 'ARENA PRESSURE');
         this.leftLabelText.setText(this.labels.leftPressure || 'LEFT PRESSURE');
         this.rightLabelText.setText(this.labels.rightPressure || 'RIGHT PRESSURE');
+        fitTextToWidth(this.titleText, 290, 2);
+        fitTextToWidth(this.leftLabelText, 188, 1);
+        fitTextToWidth(this.rightLabelText, 188, 1);
         this.lastStatusText = '';
     }
     destroy() {

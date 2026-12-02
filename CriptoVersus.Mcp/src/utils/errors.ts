@@ -46,6 +46,32 @@ export class HttpError extends AppError {
   }
 }
 
+export class RateLimitError extends AppError {
+  constructor(
+    message = "Too many requests.",
+    public readonly retryAfterSeconds: number = 60
+  ) {
+    super(message, 429);
+  }
+}
+
+export class QuotaExceededError extends AppError {
+  constructor(
+    message = "Daily tool quota exceeded.",
+    public readonly retryAfterSeconds: number = 60
+  ) {
+    super(message, 429);
+  }
+}
+
+export function getRetryAfterSeconds(error: unknown): number | undefined {
+  if (error instanceof RateLimitError || error instanceof QuotaExceededError) {
+    return Math.max(1, Math.ceil(error.retryAfterSeconds));
+  }
+
+  return undefined;
+}
+
 export class EndpointUnavailableError extends AppError {
   constructor(message: string) {
     super(message, 404);

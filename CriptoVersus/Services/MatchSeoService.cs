@@ -115,7 +115,8 @@ public sealed class MatchSeoService
         string slug,
         string? culture,
         MatchExperienceSeo experience,
-        string? fallbackBaseUri = null)
+        string? fallbackBaseUri = null,
+        bool isBacktest = false)
     {
         var normalizedCulture = _appCultureService.NormalizeRouteCulture(culture);
         var (coinA, coinB) = GetCoinLabels(match);
@@ -123,24 +124,60 @@ public sealed class MatchSeoService
         {
             MatchExperienceSeo.WhaleOcean => "whaleOcean",
             MatchExperienceSeo.FuturesMultiverse => "futuresMultiverse",
+            MatchExperienceSeo.ArenaPressure => "arenaPressure",
             _ => "candleBattles"
         };
         var experienceName = experience switch
         {
             MatchExperienceSeo.WhaleOcean => "Whale Ocean 3D",
             MatchExperienceSeo.FuturesMultiverse => "Futures Multiverse",
+            MatchExperienceSeo.ArenaPressure => "Arena Pressure",
             _ => "Candle Battles"
         };
         var path = BuildExperiencePath(experience, normalizedCulture, match.MatchId, slug);
         var canonicalUrl = SeoDefaults.BuildPublicAbsoluteUrl(_configuration, path);
-        var title = _localizationService.T($"{experienceKey}.seoTitle", normalizedCulture, coinA, coinB);
-        var description = _localizationService.T($"{experienceKey}.seoDescription", normalizedCulture, coinA, coinB);
+        var status = NormalizeStatus(match.Status);
+
+        var (title, description) = experience switch
+        {
+            MatchExperienceSeo.FuturesMultiverse => BuildFuturesMultiverseCopy(normalizedCulture, coinA, coinB, status, isBacktest),
+            MatchExperienceSeo.ArenaPressure => BuildArenaPressureCopy(normalizedCulture, coinA, coinB, status),
+            _ => (
+                _localizationService.T($"{experienceKey}.seoTitle", normalizedCulture, coinA, coinB),
+                _localizationService.T($"{experienceKey}.seoDescription", normalizedCulture, coinA, coinB)
+            )
+        };
+
         var socialImageUrl = BuildSocialImageUrl(normalizedCulture, match.MatchId, slug, fallbackBaseUri);
+        var usesRichMatchSchema = experience is MatchExperienceSeo.FuturesMultiverse or MatchExperienceSeo.ArenaPressure;
+        var keywordList = usesRichMatchSchema
+            ? BuildExperienceKeywordList(experienceKey, normalizedCulture, coinA, coinB)
+            : [];
+        var keywords = keywordList.Length > 0 ? string.Join(", ", keywordList) : string.Empty;
+
+        var structuredDataMarkup = usesRichMatchSchema
+            ? BuildRichExperienceStructuredDataMarkup(
+                match,
+                experienceName,
+                title,
+                description,
+                keywordList,
+                normalizedCulture,
+                canonicalUrl,
+                socialImageUrl)
+            : BuildExperienceStructuredDataMarkup(
+                experienceName,
+                title,
+                description,
+                normalizedCulture,
+                canonicalUrl,
+                socialImageUrl);
 
         return new MatchSeoMetadata
         {
             Title = title,
             Description = description,
+            Keywords = keywords,
             CanonicalUrl = canonicalUrl,
             AlternateLinks = BuildExperienceAlternateLinks(experience, match.MatchId, slug),
             OpenGraphTitle = title,
@@ -157,13 +194,7 @@ public sealed class MatchSeoService
                 _configuration,
                 BuildExperiencePath(experience, AppCultureService.DefaultRouteCulture, match.MatchId, slug)),
             TwitterCard = "summary_large_image",
-            StructuredDataMarkup = BuildExperienceStructuredDataMarkup(
-                experienceName,
-                title,
-                description,
-                normalizedCulture,
-                canonicalUrl,
-                socialImageUrl)
+            StructuredDataMarkup = structuredDataMarkup
         };
     }
 
@@ -172,6 +203,7 @@ public sealed class MatchSeoService
         {
             MatchExperienceSeo.WhaleOcean => _routeLocalization.BuildWhaleOceanPath(culture, matchId, slug),
             MatchExperienceSeo.FuturesMultiverse => _routeLocalization.BuildFuturesMultiversePath(culture, matchId, slug),
+            MatchExperienceSeo.ArenaPressure => _routeLocalization.BuildArenaPressurePath(culture, matchId, slug),
             _ => _routeLocalization.BuildCandleBattlesPath(culture, matchId, slug)
         };
 
@@ -306,6 +338,156 @@ public sealed class MatchSeoService
     private static string EscapeXml(string? value)
         => WebUtility.HtmlEncode(value ?? string.Empty);
 
+    private (string Title, string Description) BuildFuturesMultiverseCopy(
+        string culture,
+        string coinA,
+        string coinB,
+        MatchSeoStatus status,
+        bool isBacktest)
+    {
+        if (isBacktest)
+        {
+            return (
+                _localizationService.T("futuresMultiverse.seoTitleBacktest", culture, coinA, coinB),
+                _localizationService.T("futuresMultiverse.seoDescriptionBacktest", culture, coinA, coinB)
+            );
+        }
+
+        return status switch
+        {
+            MatchSeoStatus.Completed => (
+                _localizationService.T("futuresMultiverse.seoTitleCompleted", culture, coinA, coinB),
+                _localizationService.T("futuresMultiverse.seoDescriptionCompleted", culture, coinA, coinB)
+            ),
+            MatchSeoStatus.Pending => (
+                _localizationService.T("futuresMultiverse.seoTitlePending", culture, coinA, coinB),
+                _localizationService.T("futuresMultiverse.seoDescriptionPending", culture, coinA, coinB)
+            ),
+            _ => (
+                _localizationService.T("futuresMultiverse.seoTitle", culture, coinA, coinB),
+                _localizationService.T("futuresMultiverse.seoDescription", culture, coinA, coinB)
+            )
+        };
+    }
+
+    private (string Title, string Description) BuildArenaPressureCopy(
+        string culture,
+        string coinA,
+        string coinB,
+        MatchSeoStatus status)
+        => status switch
+        {
+            MatchSeoStatus.Completed => (
+                _localizationService.T("arenaPressure.seoTitleCompleted", culture, coinA, coinB),
+                _localizationService.T("arenaPressure.seoDescriptionCompleted", culture, coinA, coinB)
+            ),
+            MatchSeoStatus.Pending => (
+                _localizationService.T("arenaPressure.seoTitlePending", culture, coinA, coinB),
+                _localizationService.T("arenaPressure.seoDescriptionPending", culture, coinA, coinB)
+            ),
+            _ => (
+                _localizationService.T("arenaPressure.seoTitle", culture, coinA, coinB),
+                _localizationService.T("arenaPressure.seoDescription", culture, coinA, coinB)
+            )
+        };
+
+    private string[] BuildExperienceKeywordList(string experienceKey, string culture, string coinA, string coinB)
+    {
+        var raw = _localizationService.T($"{experienceKey}.seoKeywords", culture);
+        var items = raw
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        items.Add($"{coinA} vs {coinB}");
+        return items.ToArray();
+    }
+
+    private string BuildRichExperienceStructuredDataMarkup(
+        MatchDto match,
+        string experienceName,
+        string title,
+        string description,
+        string[] keywords,
+        string culture,
+        string canonicalUrl,
+        string socialImageUrl)
+    {
+        var coinA = FormatCoinLabel(match.TeamA);
+        var coinB = FormatCoinLabel(match.TeamB);
+        var competitors = new object[]
+        {
+            new Dictionary<string, object?> { ["@type"] = "SportsTeam", ["name"] = coinA },
+            new Dictionary<string, object?> { ["@type"] = "SportsTeam", ["name"] = coinB }
+        };
+
+        var siteUrl = SeoDefaults.BuildPublicAbsoluteUrl(_configuration, _routeLocalization.BuildHomePath(culture));
+        var webPage = new Dictionary<string, object?>
+        {
+            ["@type"] = "WebPage",
+            ["name"] = title,
+            ["description"] = description,
+            ["abstract"] = description,
+            ["about"] = keywords,
+            ["keywords"] = keywords,
+            ["url"] = canonicalUrl,
+            ["inLanguage"] = _appCultureService.ToHrefLang(culture),
+            ["image"] = socialImageUrl,
+            ["isPartOf"] = new Dictionary<string, object?>
+            {
+                ["@type"] = "WebSite",
+                ["name"] = "CriptoVersus",
+                ["url"] = siteUrl
+            },
+            ["publisher"] = new Dictionary<string, object?>
+            {
+                ["@type"] = "Organization",
+                ["name"] = "CriptoVersus",
+                ["url"] = siteUrl
+            }
+        };
+
+        var sportsEvent = new Dictionary<string, object?>
+        {
+            ["@type"] = "SportsEvent",
+            ["name"] = $"{coinA} vs {coinB} — {experienceName}",
+            ["description"] = description,
+            ["abstract"] = description,
+            ["about"] = keywords,
+            ["keywords"] = keywords,
+            ["eventStatus"] = NormalizeStatus(match.Status) switch
+            {
+                MatchSeoStatus.Completed => "https://schema.org/EventCompleted",
+                MatchSeoStatus.Ongoing => "https://schema.org/EventInProgress",
+                _ => "https://schema.org/EventScheduled"
+            },
+            ["startDate"] = FormatSchemaDate(match.StartTime),
+            ["endDate"] = NormalizeStatus(match.Status) == MatchSeoStatus.Completed ? FormatSchemaDate(match.EndTime) : null,
+            ["url"] = canonicalUrl,
+            ["location"] = new Dictionary<string, object?>
+            {
+                ["@type"] = "VirtualLocation",
+                ["url"] = canonicalUrl
+            },
+            ["organizer"] = new Dictionary<string, object?>
+            {
+                ["@type"] = "Organization",
+                ["name"] = "CriptoVersus",
+                ["url"] = SeoDefaults.BuildPublicAbsoluteUrl(_configuration, string.Empty).TrimEnd('/')
+            },
+            ["competitor"] = competitors,
+            ["performer"] = competitors,
+            ["image"] = new[] { socialImageUrl }
+        };
+
+        RemoveNullValues(webPage);
+        RemoveNullValues(sportsEvent);
+
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["@context"] = "https://schema.org",
+            ["@graph"] = new object[] { webPage, sportsEvent }
+        });
+    }
+
     private string BuildStructuredDataMarkup(MatchDto match, string culture, string canonicalUrl, string socialImageUrl)
     {
         var description = BuildDescription(match, culture);
@@ -368,7 +550,7 @@ public sealed class MatchSeoService
             {
                 ["@type"] = "Organization",
                 ["name"] = "CriptoVersus",
-                ["url"] = SeoDefaults.BuildPublicBaseUrl(_configuration, null)
+                ["url"] = SeoDefaults.BuildPublicAbsoluteUrl(_configuration, string.Empty).TrimEnd('/')
             },
             ["competitor"] = competitors,
             ["performer"] = competitors,
@@ -533,7 +715,8 @@ public enum MatchExperienceSeo
 {
     WhaleOcean,
     CandleBattles,
-    FuturesMultiverse
+    FuturesMultiverse,
+    ArenaPressure
 }
 
 public enum MatchSeoStatus

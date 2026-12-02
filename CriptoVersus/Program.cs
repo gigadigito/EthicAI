@@ -68,6 +68,7 @@ builder.Services.AddScoped<WalletSessionState>();
 builder.Services.AddScoped<BrowserTimeZoneService>();
 builder.Services.AddScoped<MatchSlugHelper>();
 builder.Services.AddScoped<RouteLocalizationService>();
+builder.Services.AddScoped<SeoAlternatesState>();
 builder.Services.AddScoped<MatchSeoService>();
 builder.Services.AddScoped<RoadmapContentService>();
 builder.Services.AddScoped<SitemapService>();

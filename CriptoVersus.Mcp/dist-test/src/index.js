@@ -1,0 +1,27 @@
+import { createApp } from "./app.js";
+import { createAuditor } from "./audit/audit.js";
+import { startAuditMaintenance } from "./audit/maintenance.js";
+import { loadConfig } from "./config.js";
+import { DatabaseStore } from "./db/database.js";
+import { CriptoVersusClient } from "./http/criptoversusClient.js";
+import { TtlCache } from "./http/ttlCache.js";
+import { createLogger } from "./utils/logger.js";
+const config = loadConfig();
+const store = new DatabaseStore(config);
+const logger = createLogger();
+const now = () => new Date();
+const auditor = createAuditor({ store, logger, now });
+const cache = new TtlCache(config.cache.maxEntries);
+const client = new CriptoVersusClient(config, { logger, cache });
+const app = createApp({ config, store, logger, auditor, cache, client, now });
+startAuditMaintenance({ store, config, logger, now });
+app.listen(config.port, () => {
+    const authMode = config.isOpenMode ? "open-development" : "bearer-token";
+    logger.log("server_started", {
+        port: config.port,
+        nodeEnv: config.nodeEnv,
+        authMode,
+        serverName: config.serverName,
+        serverVersion: config.serverVersion
+    });
+});

@@ -180,7 +180,7 @@ Responsibilities:
 - Futurebol experimental 3D frontend.
 - Whale Ocean 3D market-flow visualization, an independent presentation module for match routes.
 - Development-only Match preview at `/dev/match-preview`, explicitly gated by `MatchPreview:Enabled`. It reuses `MatchDetail` through a scoped in-memory deterministic data source; it does not call the API, Worker, PostgreSQL or SignalR and is rejected outside Development.
-- Arena Pressure video capture reuses the public historical replay at `/{culture}/tv/pressure/{matchId}/{slug}?mode=videoCapture&speed=4`. The Web host loads real score events and metric snapshots through the existing API client and exposes a restricted browser control contract (`window.__arenaPressureCapture`) only in capture mode, supporting both the initial 4× preview (`start()`) and deterministic segmented seek + dynamic replay speeds (`seek()`, `prepareSegment()`, `start({ startSeconds, speed, videoStartSeconds })`). Development permits the local workflow; every other environment is disabled by default and requires `ArenaPressureCapture:Enabled`, a configured access key, and the `X-Arena-Capture-Key` request header, compared in constant time. The authorization result from the initial HTTP request is persisted across prerender and the Interactive Server circuit; only that authorized capture state suppresses canonical slug redirects, so the technical `/match` capture URL never causes a second navigation that would lose the header. Public routes retain localized canonical redirects and SEO metadata. `CriptoVersus/tools/arena-pressure/capture-video.mjs` drives the local contract. `capture-browserless.mjs` streams the fixed ten-second, 1280×720 VP8 4× preview from Browserless v1 `/screencast`, and `capture-full-match.mjs` + `capture-planner.mjs` probe finished match metadata via Browserless `/function`, compute dynamic speed (`historicalDuration / targetVideoDuration`), capture sequential seeked segments within Browserless session limits, normalize per-segment frames/timestamps, and assemble a single `+faststart` H.264 MP4 with resume support via `capture-media.mjs`. Artifacts remain under the Git-ignored `.codex-artifacts-local` directory. Neither tool has publication integration.
+- Arena Pressure video capture reuses the public historical replay at `/{culture}/tv/pressure/{matchId}/{slug}?mode=videoCapture&speed=4`. The Web host loads real score events and metric snapshots through the existing API client and exposes a restricted browser control contract (`window.__arenaPressureCapture`) only in capture mode, supporting both the initial 4× preview (`start()`) and deterministic segmented seek + dynamic replay speeds (`seek()`, `prepareSegment()`, `start({ startSeconds, speed, videoStartSeconds })`). Development permits the local workflow; every other environment is disabled by default and requires `ArenaPressureCapture:Enabled`, a configured access key, and the `X-Arena-Capture-Key` request header, compared in constant time. The authorization result from the initial HTTP request is persisted across prerender and the Interactive Server circuit; only that authorized capture state suppresses canonical slug redirects, so the technical `/match` capture URL never causes a second navigation that would lose the header. Public routes retain localized canonical redirects (`MatchRouteRedirectResolver` for `/tv/pressure/{id}/{slug}` and `/{culture}/tv/pressure/{id}/{slug}`, bypassing authorized capture) and dynamic status-aware SEO metadata (`MatchExperienceSeo.ArenaPressure`, emitting `WebPage` + `SportsEvent` JSON-LD and sitemap/hreflang parity across all 9 cultures via `MainLayout` + `BasicSeoHead`). `CriptoVersus/tools/arena-pressure/capture-video.mjs` drives the local contract. `capture-browserless.mjs` streams the fixed ten-second, 1280×720 VP8 4× preview from Browserless v1 `/screencast`, and `capture-full-match.mjs` + `capture-planner.mjs` probe finished match metadata via Browserless `/function`, compute dynamic speed (`historicalDuration / targetVideoDuration`), capture sequential seeked segments within Browserless session limits, normalize per-segment frames/timestamps, and assemble a single `+faststart` H.264 MP4 with resume support via `capture-media.mjs`. Artifacts remain under the Git-ignored `.codex-artifacts-local` directory. Neither tool has publication integration.
 - HTTP client facade for the API.
 - Candle Battle video capture uses the protected technical route
   `/{culture}/tv/candle-battle/{matchId}/match?mode=videoCapture`. It renders a
@@ -356,21 +356,27 @@ DTOs should remain infrastructure-independent.
 
 Primary files:
 
-- `CriptoVersus.Mcp/src/index.ts`
-- `CriptoVersus.Mcp/src/http/criptoversusClient.ts`
+- `CriptoVersus.Mcp/src/index.ts` (bootstrap only; app wiring lives in `src/app.ts`)
+- `CriptoVersus.Mcp/src/http/criptoversusClient.ts` and `src/http/ttlCache.ts`
 - `CriptoVersus.Mcp/src/auth`
 - `CriptoVersus.Mcp/src/db`
 - `CriptoVersus.Mcp/src/tools`
+- `CriptoVersus.Mcp/src/mcp` (per-request server factory and instrumented tool registration)
+- `CriptoVersus.Mcp/src/audit` (structured audit log, bot classification, retention)
+- `CriptoVersus.Mcp/src/utils/logger.ts`, `src/utils/rateLimit.ts` (zero-dependency logging and limiting)
 
 Responsibilities:
 
 - Expose read-only public CriptoVersus tools through MCP Streamable HTTP.
 - Authenticate users through locally verified Solana wallet signatures.
 - Create and revoke MCP tokens.
-- Store challenges, sessions, and token hashes in SQLite.
+- Store challenges, sessions, token hashes, daily usage counters, and audit events in SQLite.
 - Consume public API endpoints through HTTP GET.
+- Enforce per-credential daily tool quotas and per-IP/per-credential/global rate limits (429 + Retry-After).
+- Cache upstream API responses in memory (TTL per data category, bounded size, single-flight).
+- Emit structured JSON logs to stdout and classify callers (discovery crawlers, indexers, scanners, generic MCP clients, authenticated clients) without ever using User-Agent for authorization.
 
-Only `get_hot_matches` currently maps to a verified API endpoint. The routes used by `get_live_matches`, `get_match_stats`, and `get_rankings` are not implemented in the current API revision.
+All four tools map to verified public API endpoints: `get_live_matches` → `GET /api/matches?status=Ongoing`, `get_hot_matches` → `GET /api/social/hot-matches`, `get_match_stats` → `GET /api/matches/{id}` + `GET /api/matches/{id}/score-events` (summarized), `get_rankings` → `GET /api/stats/teams` (category `teams` only). The `get_rankings` contract changed: `type` accepts only `teams`; `assets`/`agents` are rejected with an explicit message because no backing endpoint exists. Public match URLs are built in `src/publicUrls.ts`, mirroring the Web route rules in `CriptoVersus/Services/RouteLocalizationService.cs` and `MatchSlugHelper.cs`. MCP tests run with the Node built-in test runner (`npm test`, `CriptoVersus.Mcp/test`).
 
 ### Test Projects
 
@@ -1213,6 +1219,8 @@ sequenceDiagram
 
 MCP wallet authentication does not require a Solana RPC call.
 
+Phase 0 hardening (MCP only, no API/Web/Worker changes): every `POST /mcp` is rate limited (global, per client IP, per credential) and audited; tool calls consume an atomic per-credential daily quota (`tool_usage_daily`, UTC renewal, admin quota is finite via `MCP_ADMIN_DAILY_LIMIT`); upstream API reads are cached per data category with single-flight protection; audit events are stored in SQLite (`audit_events`, configurable retention) and mirrored as structured JSON logs on stdout. Client IP resolution ignores forwarding headers unless `MCP_TRUST_PROXY_HOPS` is explicitly configured after verifying the Cloudflare → Nginx Proxy Manager chain.
+
 ## Deployment Model
 
 - Root `Dockerfile`: publishes `CriptoVersus.API` on port 8080.
@@ -1231,10 +1239,9 @@ MCP wallet authentication does not require a Solana RPC call.
 2. API, Worker, BLL, and legacy EthicAI directly use `EthicAIDbContext`.
 3. API and Worker both run migrations during startup.
 4. Worker also creates or alters runtime database structures outside normal migrations.
-5. Three MCP tools target API routes that are not implemented.
-6. The Web project references DAL even though no direct DAL use was found.
-7. Internal dashboard and audio integration endpoints need an explicit service-to-service authentication policy.
-8. Full-on-chain fund mode is present as an abstraction but is not fully implemented.
+5. The Web project references DAL even though no direct DAL use was found.
+6. Internal dashboard and audio integration endpoints need an explicit service-to-service authentication policy.
+7. Full-on-chain fund mode is present as an abstraction but is not fully implemented.
 
 ### Medium
 
@@ -1268,7 +1275,6 @@ Whale Ocean activity is persisted by the API in `whale_ocean_activity_batch` as 
 - Multiple Solana browser modules overlap in provider, signing, transaction, and balance responsibilities.
 - Web TypeScript has an `interob` versus `interop` path inconsistency in the project file.
 - Root and project-level temporary build outputs and backup folders obscure the active source tree.
-- MCP token daily limits are stored but not enforced.
 - MCP response contracts are manually shaped and do not share generated API contracts.
 
 ## Evolution Suggestions
@@ -1277,11 +1283,10 @@ Whale Ocean activity is persisted by the API in `whale_ocean_activity_batch` as 
 
 1. Add `CriptoVersus.API.Tests` to the solution and make all test dependencies explicit.
 2. Worker tests now reference the DTO project directly; retain this source dependency for reproducible isolated builds.
-3. Decide whether to implement or remove the three unavailable MCP endpoints/tools.
-4. Introduce constants or typed contracts for SignalR event names and payloads.
-5. Add service-to-service authentication for Worker notification and audio calls.
-6. Remove the unused Web to DAL reference after build and test validation.
-7. Correct the `interop` project path and define whether generated JS is committed.
+3. Introduce constants or typed contracts for SignalR event names and payloads.
+4. Add service-to-service authentication for Worker notification and audio calls.
+5. Remove the unused Web to DAL reference after build and test validation.
+6. Correct the `interop` project path and define whether generated JS is committed.
 
 ### Phase 2: Reduce Database Coupling
 
@@ -1345,7 +1350,7 @@ Key architectural boundaries:
 - **DAL (`20261201120000_AddFuturesMultiversePersistence`, `20261201220000_AddFuturesMultiverseChartPayload`)**: Adds `futures_multiverse_forecast` (including nullable `tx_chart_payload jsonb` via expand-only migration `20261201220000_AddFuturesMultiverseChartPayload`) and `futures_multiverse_outcome` to `EthicAIDbContext`. `SourceType` (`live` | `backtest`) separates real-time forecasts from historical reconstructions. PostgreSQL triggers reject `UPDATE` on both tables; outcome insertion and retention deletion remain the only post-forecast mutations, and historical rows with `tx_chart_payload IS NULL` remain valid.
 - **API (`CriptoVersus.API/Controllers/FuturesMultiverseController.cs`)**: Exposes Swagger-documented, rate-limited (`futures-multiverse` policy), memory-cached read-only endpoints `GET /api/v1/futures-multiverse/{matchId}` and `GET /api/v1/futures-multiverse/{matchId}/history` returning normalized `[0, 1]` probabilities. On `GetLatestAsync`, `FuturesMultiverseQueryService` validates persisted `ChartPayloadJson` (`IsValidForForecast`), deterministically restores the 12 illustrative GBM trajectories via `FuturesMultiverseChartPayload.RestoreIllustrativePaths`, and populates `FuturesMultiverseDto.Charts` atomically with the forecast (or returns `null` when absent/invalid on legacy rows). `GetHistoryAsync` omits `Charts` (`includeCharts: false`) to minimize payload size. Both endpoints require the dedicated `FuturesMultiverseInternalOnly` policy and `X-Futures-Multiverse-Key`, which is attached only by the server-side Web client. Responses use private/no-store caching. API calls never trigger simulations. `DashboardNotifyController` invalidates `IFuturesMultiverseCacheInvalidator` on Worker notifications.
 - **Configuration section**: `FuturesMultiverse` (bound to `FuturesMultiverseOptions`). `Enabled` is the shared rollout switch for Web, API and Worker. `InternalApiKey` must be supplied independently to Web and API through protected environment configuration.
-- **Web (`FuturesMultiversePage.razor` + `FuturesMultiverseStage.razor` + `FuturesMultiverseCharts.razor`)**: Renders the localized SEO metadata (`MatchExperienceSeo.FuturesMultiverse`), 20x5 dot matrix, horizontal dominance bar, favorite callout, shared inline-SVG analytical charts (`FuturesMultiverseCharts.razor` backed by `FuturesMultiverseChartSvg`, placed immediately after the favorite banner via `PostResultContent` and showing a localized unavailability notice when `Charts` is `null`), complementary model metrics, and discreet probabilistic disclaimer using the official CriptoVersus palette (`#c1f20f`, `#185957`, `#5ae2da`, `#737a82`, `#171c26`), updating atomically via `DashboardHubClient` + `multiverse-view.ts` without page reloads.
+- **Web (`FuturesMultiversePage.razor` + `FuturesMultiverseStage.razor` + `FuturesMultiverseCharts.razor`)**: Renders status-aware localized SEO metadata (`MatchExperienceSeo.FuturesMultiverse`, emitting `WebPage` + `SportsEvent` JSON-LD, crawlable SSR semantic summary, and non-duplicated 9-culture hreflang tags via `MainLayout` + `BasicSeoHead`), 20x5 dot matrix, horizontal dominance bar, favorite callout, shared inline-SVG analytical charts (`FuturesMultiverseCharts.razor` backed by `FuturesMultiverseChartSvg`, placed immediately after the favorite banner via `PostResultContent` and showing a localized unavailability notice when `Charts` is `null`), complementary model metrics, and discreet probabilistic disclaimer using the official CriptoVersus palette (`#c1f20f`, `#185957`, `#5ae2da`, `#737a82`, `#171c26`), updating atomically via `DashboardHubClient` + `multiverse-view.ts` without page reloads. `SitemapService` excludes cancelled matches, disallows internal/dev/capture paths in `robots.txt`, and omits `futures-multiverse` URLs when `FuturesMultiverse:Enabled` is explicitly `false`.
 
 ### Futures Multiverse DEV Sandbox
 

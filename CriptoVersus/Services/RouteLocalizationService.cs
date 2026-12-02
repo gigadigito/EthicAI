@@ -339,6 +339,12 @@ public sealed class RouteLocalizationService
                 && segments[2].Equals("futures-multiverso", StringComparison.OrdinalIgnoreCase)
                 && int.TryParse(segments[3], out var localizedMultiverseId))
                 return BuildFuturesMultiversePath(normalizedTarget, localizedMultiverseId, segments[4]) + querySuffix;
+
+            if (segments.Length >= 5
+                && segments[1].Equals("tv", StringComparison.OrdinalIgnoreCase)
+                && segments[2].Equals("pressure", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(segments[3], out var localizedPressureIdInCulture))
+                return BuildArenaPressurePath(normalizedTarget, localizedPressureIdInCulture, segments[4]) + querySuffix;
         }
 
         if (cleanPath.Equals("/tv", StringComparison.OrdinalIgnoreCase)
@@ -376,6 +382,13 @@ public sealed class RouteLocalizationService
             && int.TryParse(segments[2], out var legacyMultiverseId))
         {
             return BuildFuturesMultiversePath(normalizedTarget, legacyMultiverseId, segments[3]) + querySuffix;
+        }
+
+        if (segments.Length >= 4
+            && cleanPath.StartsWith("/tv/pressure/", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(segments[2], out var legacyPressureId))
+        {
+            return BuildArenaPressurePath(normalizedTarget, legacyPressureId, segments[3]) + querySuffix;
         }
 
         if (segments.Length >= 5

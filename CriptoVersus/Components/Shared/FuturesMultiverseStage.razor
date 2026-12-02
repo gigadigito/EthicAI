@@ -19,7 +19,7 @@
             <p>@(IsMatchFinished ? T("unavailableFinishedBody") : T("unavailableLiveBody"))</p>
             @if (!string.IsNullOrWhiteSpace(Forecast?.UnavailableReason))
             {
-                <span class="fm-unavailable__code">@Forecast.UnavailableReason</span>
+                <span class="fm-unavailable__code">@FormatUnavailableReason(Forecast.UnavailableReason)</span>
             }
             @if (UnavailableActions is not null)
             {
@@ -93,7 +93,7 @@ else
                     var isRevealed = !ExternalRevealControl || i < ClampedRevealedDots;
                     var outcomeToken = isRevealed ? ToDotToken(FinalGrid[i]) : "neutral";
                     var dotTitle = !isRevealed
-                        ? "..."
+                        ? T("pendingDotTitle")
                         : FinalGrid[i] switch
                         {
                             MultiverseOutcome.AssetA => DisplaySymbolA,
@@ -430,7 +430,8 @@ else
             Forecast.WinsA,
             Forecast.WinsB,
             Forecast.Draws,
-            Forecast.Outcome is not null);
+            Forecast.Outcome is not null,
+            StringComparer.OrdinalIgnoreCase.GetHashCode(NormalizedCulture));
 
         if (_jsMounted && _renderedForecastKey == key)
             return;
@@ -461,6 +462,7 @@ else
                 sideALabel = T("sideALabel"),
                 sideBLabel = T("sideBLabel"),
                 drawsLabel = T("drawsLabel"),
+                pendingDotTitle = T("pendingDotTitle"),
                 assetA = DisplaySymbolA,
                 assetB = DisplaySymbolB,
                 universesTemplate = T("universesCount")
@@ -546,6 +548,15 @@ else
         var spreadAbs = Math.Abs(outcome.ActualSpreadPercentagePoints).ToString("0.00", ActiveCultureInfo);
         return T("observedWinnerLabel", winner, spreadAbs);
     }
+
+    private string FormatUnavailableReason(string? reason)
+        => reason?.Trim().ToLowerInvariant() switch
+        {
+            "insufficient_historical_data" => T("unavailableReasonInsufficientData"),
+            "no_forecast_yet" => T("unavailableReasonNoForecastYet"),
+            "no_historical_forecast" => T("unavailableReasonNoHistoricalForecast"),
+            _ => T("unavailableReasonGeneric")
+        };
 
     private static string ToDotToken(MultiverseOutcome outcome) => outcome switch
     {

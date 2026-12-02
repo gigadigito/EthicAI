@@ -1,5 +1,6 @@
 @using System.Globalization
 @using CriptoVersus.Web.Services
+@inject AppCultureService AppCulture
 @inject LocalizationService L
 
 <section class="tv-arena-pressure-gauge @StateClass @(IsCompact ? "is-compact" : string.Empty) @ViewCssClass"
@@ -10,12 +11,12 @@
         <header class="tv-arena-pressure-gauge__scoreboard">
             <section class="tv-arena-pressure-gauge__score-team tv-arena-pressure-gauge__score-team--left"
                      style="@BuildSideStyle(SafeLeftColor)"
-                     title="@string.Format(CultureInfo.CurrentCulture, Tg("pressureTooltip"), DisplaySymbol(LeftSymbol), DisplayText(LeftDisplayName), LeftPressureDisplay)">
+                     title="@string.Format(ActiveCultureInfo, Tg("pressureTooltip"), DisplaySymbol(LeftSymbol), DisplayText(LeftDisplayName), LeftPressureDisplay)">
                 <div class="tv-arena-pressure-gauge__score-identity">
                     <div class="tv-arena-pressure-gauge__score-logo">
                         @if (!string.IsNullOrWhiteSpace(LeftLogoUrl))
                         {
-                            <img src="@LeftLogoUrl" alt="@string.Format(CultureInfo.CurrentCulture, Tg("logoAlt"), DisplaySymbol(LeftSymbol))" />
+                            <img src="@LeftLogoUrl" alt="@string.Format(ActiveCultureInfo, Tg("logoAlt"), DisplaySymbol(LeftSymbol))" />
                         }
                         else
                         {
@@ -24,7 +25,7 @@
                     </div>
 
                     <div class="tv-arena-pressure-gauge__score-copy">
-                        <span>ASSET A</span>
+                        <span>@Tg("assetALabel")</span>
                         <strong>@DisplaySymbol(LeftSymbol)</strong>
                         <small>@Tg("pressureLabel")</small>
                     </div>
@@ -43,17 +44,17 @@
             <div class="tv-arena-pressure-gauge__score-center">
                 <span>@Tg("title")</span>
                 <strong>@DisplayStatusLabel</strong>
-                <small>LIVE</small>
+                <small>@Tg("liveBadge")</small>
             </div>
 
             <section class="tv-arena-pressure-gauge__score-team tv-arena-pressure-gauge__score-team--right"
                      style="@BuildSideStyle(SafeRightColor)"
-                     title="@string.Format(CultureInfo.CurrentCulture, Tg("pressureTooltip"), DisplaySymbol(RightSymbol), DisplayText(RightDisplayName), RightPressureDisplay)">
+                     title="@string.Format(ActiveCultureInfo, Tg("pressureTooltip"), DisplaySymbol(RightSymbol), DisplayText(RightDisplayName), RightPressureDisplay)">
                 <strong class="tv-arena-pressure-gauge__score-value tv-arena-pressure-gauge__score-value--right">@RightPressureDisplay%</strong>
 
                 <div class="tv-arena-pressure-gauge__score-identity">
                     <div class="tv-arena-pressure-gauge__score-copy tv-arena-pressure-gauge__score-copy--right">
-                        <span>ASSET B</span>
+                        <span>@Tg("assetBLabel")</span>
                         <strong>@DisplaySymbol(RightSymbol)</strong>
                         <small>@Tg("pressureLabel")</small>
                     </div>
@@ -61,7 +62,7 @@
                     <div class="tv-arena-pressure-gauge__score-logo">
                         @if (!string.IsNullOrWhiteSpace(RightLogoUrl))
                         {
-                            <img src="@RightLogoUrl" alt="@string.Format(CultureInfo.CurrentCulture, Tg("logoAlt"), DisplaySymbol(RightSymbol))" />
+                            <img src="@RightLogoUrl" alt="@string.Format(ActiveCultureInfo, Tg("logoAlt"), DisplaySymbol(RightSymbol))" />
                         }
                         else
                         {
@@ -306,7 +307,7 @@
         : Description.Trim();
     private string StateClass => string.Join(" ", BuildStateClasses());
     private string AriaLabel
-        => string.Format(CultureInfo.CurrentCulture, Tg("ariaLabel"), DisplaySymbol(LeftSymbol), LeftPressureDisplay, DisplaySymbol(RightSymbol), RightPressureDisplay, DisplayStatusLabel);
+        => string.Format(ActiveCultureInfo, Tg("ariaLabel"), DisplaySymbol(LeftSymbol), LeftPressureDisplay, DisplaySymbol(RightSymbol), RightPressureDisplay, DisplayStatusLabel);
     // The visual scale intentionally runs from left dominance (0%) to right
     // dominance (100%). The source pair remains authoritative and unchanged.
     private int PressurePositionDisplay => RightPressureDisplay;
@@ -316,10 +317,10 @@
     private string DefaultStatusLabel
         => LeftPressureDisplay switch
         {
-            >= 70 => string.Format(CultureInfo.CurrentCulture, Tg("statusCritical"), DisplaySymbol(LeftSymbol)),
-            >= 60 => string.Format(CultureInfo.CurrentCulture, Tg("statusControlsArena"), DisplaySymbol(LeftSymbol)),
-            _ when RightPressureDisplay >= 70 => string.Format(CultureInfo.CurrentCulture, Tg("statusCritical"), DisplaySymbol(RightSymbol)),
-            _ when RightPressureDisplay >= 60 => string.Format(CultureInfo.CurrentCulture, Tg("statusControlsArena"), DisplaySymbol(RightSymbol)),
+            >= 70 => string.Format(ActiveCultureInfo, Tg("statusCritical"), DisplaySymbol(LeftSymbol)),
+            >= 60 => string.Format(ActiveCultureInfo, Tg("statusControlsArena"), DisplaySymbol(LeftSymbol)),
+            _ when RightPressureDisplay >= 70 => string.Format(ActiveCultureInfo, Tg("statusCritical"), DisplaySymbol(RightSymbol)),
+            _ when RightPressureDisplay >= 60 => string.Format(ActiveCultureInfo, Tg("statusControlsArena"), DisplaySymbol(RightSymbol)),
             _ when Math.Abs(LeftPressureDisplay - RightPressureDisplay) <= 10 => Tg("statusBalanced"),
             _ => Tg("statusTransition")
         };
@@ -327,8 +328,8 @@
         => Math.Abs(LeftPressureDisplay - RightPressureDisplay) <= 10
             ? Tg("footerInDispute")
             : LeftPressureDisplay > RightPressureDisplay
-                ? string.Format(CultureInfo.CurrentCulture, Tg("footerPressuring"), DisplaySymbol(LeftSymbol))
-                : string.Format(CultureInfo.CurrentCulture, Tg("footerPressuring"), DisplaySymbol(RightSymbol));
+                ? string.Format(ActiveCultureInfo, Tg("footerPressuring"), DisplaySymbol(LeftSymbol))
+                : string.Format(ActiveCultureInfo, Tg("footerPressuring"), DisplaySymbol(RightSymbol));
     private string FooterSecondaryStatus
         => Math.Abs(LeftPressureDisplay - RightPressureDisplay) <= 10
             ? Tg("footerNeutralPossession")
@@ -421,6 +422,15 @@
             || normalized.Equals("#ffbf3c", StringComparison.OrdinalIgnoreCase)
             ? "#B8FF00"
             : normalized;
+    }
+
+    private CultureInfo ActiveCultureInfo
+    {
+        get
+        {
+            try { return CultureInfo.GetCultureInfo(AppCulture.ToCultureCode(Culture)); }
+            catch (CultureNotFoundException) { return CultureInfo.InvariantCulture; }
+        }
     }
 
     private string Tg(string key, params object?[] args)

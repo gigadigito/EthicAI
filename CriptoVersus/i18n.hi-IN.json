@@ -207,7 +207,7 @@
     },
     "pressureGauge": {
       "balanceTitle": "अरीना प्रेशर संतुलन",
-      "title": "अरीना प्रेशर",
+      "title": "ARENA PRESSURE",
       "subtitle": "विवाद में बॉल पज़ेशन",
       "pressureLabel": "प्रेशर",
       "currentPressureLabel": "वर्तमान प्रेशर",
@@ -228,7 +228,10 @@
       "momentumRising": "प्रेशर बढ़ रहा है",
       "momentumNeutral": "तटस्थ लय",
       "momentumRecovering": "वापसी हो रही है",
-      "description": "अरीना प्रेशर क्षेत्रीय नियंत्रण और हर पक्ष की तीव्रता दिखाता है। 60% से ऊपर मतलब मज़बूत दबदबा। 40% से नीचे मतलब नियंत्रण खोना।"
+      "description": "अरीना प्रेशर क्षेत्रीय नियंत्रण और हर पक्ष की तीव्रता दिखाता है। 60% से ऊपर मतलब मज़बूत दबदबा। 40% से नीचे मतलब नियंत्रण खोना।",
+      "assetALabel": "एसेट A",
+      "assetBLabel": "एसेट B",
+      "liveBadge": "लाइव"
     },
     "modes": {
       "kicker": "TV नेविगेशन",
@@ -1315,7 +1318,8 @@
     "tvBroadcast": "TV प्रसारण",
     "wallet": "मेरा वॉलेट",
     "admin": "एडमिन",
-    "connected": "कनेक्टेड एनवायरनमेंट"
+    "connected": "कनेक्टेड एनवायरनमेंट",
+    "toggleMenu": "नेविगेशन मेनू टॉगल करें"
   },
   "title": "मैच मार्केट",
   "howItWorks": {
@@ -1741,7 +1745,7 @@
       "volatility": "वोलैटिलिटी",
       "scoreLine": "स्कोरलाइन",
       "arenaMatchId": "अरीना मैच #{0}",
-      "multiverse": "Multiverse",
+      "multiverse": "मल्टीवर्स",
       "candleAria": "{0} बनाम {1} के लिए कैंडल TV खोलें, मैच {2}",
       "momentumBar": "मोमेंटम संतुलन",
       "finalResultShort": "अंतिम नतीजा",
@@ -1753,7 +1757,10 @@
       "tiePressure": "संतुलित अरीना प्रेशर",
       "momentumEdgeNeutral": "संतुलित अरीना प्रेशर",
       "volatilityHigh": "हाई",
-      "volatilityMedium": "मध्यम"
+      "volatilityMedium": "मध्यम",
+      "pressure": "प्रेशर",
+      "pressureAria": "Arena Pressure खोलें: {0} बनाम {1} (मैच #{2})",
+      "multiverseAria": "Futures Multiverse खोलें: {0} बनाम {1} (मैच #{2})"
     },
     "vs": "बनाम",
     "openMatch": "मैच खोलें",
@@ -1861,7 +1868,18 @@
     },
     "liveMatchRealtimeSummary": "मौजूदा स्कोर {0} x {1}। प्राइस मूवमेंट और पब्लिक मैच सिग्नल रियल टाइम में अपडेट होते हैं।",
     "featuredMatchScoreSummary": "मैच #{0} • स्कोर {1} x {2}",
-    "structuredDataDescription": "CriptoVersus पर {0} और {1} के बीच पब्लिक क्रिप्टो मार्केट-डेटा सिमुलेशन।"
+    "structuredDataDescription": "CriptoVersus पर {0} और {1} के बीच पब्लिक क्रिप्टो मार्केट-डेटा सिमुलेशन।",
+    "followedMatch": "फ़ॉलो किया गया मैच",
+    "live": "लाइव",
+    "continue": "देखना जारी रखें",
+    "seeResult": "परिणाम देखें",
+    "wins": "जीता",
+    "draw": "ड्रॉ",
+    "structuredData": {
+      "eventDescription": "CriptoVersus पर {0} और {1} के बीच लाइव क्रिप्टो मार्केट सिमुलेशन, जहाँ उपयोगकर्ता पक्ष चुन सकते हैं, मैच पूल देख सकते हैं और शैक्षणिक विश्लेषण के लिए सार्वजनिक मार्केट सिग्नल फ़ॉलो कर सकते हैं।",
+      "keywords": "गेमिफ़ाइड मार्केट डेटा विज़ुअलाइज़ेशन,क्रिप्टो मार्केट सिमुलेशन,साइड चयन,मैच पूल,फ़ुटबॉल-शैली क्रिप्टो विश्लेषण,शैक्षणिक बाज़ार विश्लेषण,सार्वजनिक मार्केट सिग्नल,गेमिफ़ाइड स्कोरबोर्ड",
+      "breadcrumbHome": "होम"
+    }
   },
   "home": {
     "seo": {
@@ -3115,7 +3133,7 @@
     "draw": "ड्रा",
     "resultPending": "परिणाम लंबित",
     "endedAt": "समाप्ति",
-    "title": "अरीना प्रेशर",
+    "title": "ARENA PRESSURE",
     "leftPressure": "बायां प्रेशर",
     "rightPressure": "दायां प्रेशर",
     "leftDominance": "बायां दबदबा",
@@ -3140,10 +3158,41 @@
     "loadingBody": "अरीना और असली प्रेशर डेटा तैयार किया जा रहा है।",
     "backToTv": "TV पर वापस जाएँ",
     "backHome": "होम पर वापस जाएँ",
-    "metaTitle": "अरीना प्रेशर: {0} vs {1} | CriptoVersus",
-    "metaDescription": "CriptoVersus मैच की दोनों टीमों के बीच लाइव अरीना प्रेशर टग-ऑफ़-वॉर देखें।",
-    "metaDescriptionForPair": "{0} और {1} के बीच अरीना प्रेशर: लाइव प्रेशर, दबदबा और असली मैच डेटा से बना रीप्ले।",
-    "stageAria": "अरीना प्रेशर गेम स्टेज"
+    "metaTitle": "Arena Pressure: {0} vs {1} | CriptoVersus",
+    "metaDescription": "CriptoVersus मैच की दोनों टीमों के बीच लाइव Arena Pressure टग-ऑफ़-वॉर देखें।",
+    "metaDescriptionForPair": "{0} और {1} के बीच Arena Pressure: लाइव दबाव, दबदबा और असली मैच डेटा से बना रीप्ले।",
+    "stageAria": "अरीना प्रेशर गेम स्टेज",
+    "seoTitle": "{0} बनाम {1} — Arena Pressure बाज़ार दबाव मुकाबला | CriptoVersus",
+    "seoDescription": "Arena Pressure में {0} और {1} के लिए खरीदारों (BUY) व विक्रेताओं (SELL) की खींचतान, लाइव मार्केट प्रेशर और दबदबे के संकेतक देखें।",
+    "seoTitleCompleted": "{0} बनाम {1} — Arena Pressure रीप्ले और परिणाम | CriptoVersus",
+    "seoDescriptionCompleted": "असली मैच डेटा से निर्मित {0} और {1} के बीच Arena Pressure रीप्ले, राउंड, थकान और चरम दबाव के क्षण देखें।",
+    "seoTitlePending": "{0} बनाम {1} — आगामी Arena Pressure मुकाबला | CriptoVersus",
+    "seoDescriptionPending": "सार्वजनिक मार्केट सिग्नल पर आधारित {0} और {1} के Arena Pressure बाज़ार दबाव मुकाबले के लिए तैयार रहें।",
+    "seoKeywords": "Arena Pressure, क्रिप्टो मार्केट प्रेशर, BUY vs SELL, खरीदार बनाम विक्रेता, एरीना दबदबा, क्रिप्टो रीप्ले",
+    "matchHeading": "{0} vs {1} — Arena Pressure",
+    "navAria": "Arena Pressure से संबंधित मैच नेविगेशन",
+    "openMatch": "मैच",
+    "openMultiverse": "Futures Multiverse",
+    "openCandleBattles": "Candle Battles",
+    "openWhaleOcean": "Whale Ocean 3D",
+    "playTooltip": "मार्केट प्रेशर रीप्ले चलाएं",
+    "pauseTooltip": "मार्केट प्रेशर रीप्ले रोकें",
+    "timelineTooltip": "मैच दबाव टाइमलाइन पर आगे-पीछे जाएं",
+    "speedTooltip": "रीप्ले प्लेबैक गति चुनें",
+    "utcLabel": "UTC",
+    "buySide": "BUY पक्ष (खरीद)",
+    "sellSide": "SELL पक्ष (बिक्री)",
+    "stateBalanced": "संतुलन",
+    "stateAdvantage": "बढ़त",
+    "stateDominant": "दबदबा",
+    "stateExtreme": "चरम दबाव",
+    "statePressed": "दबाव में",
+    "stateStruggling": "थकान",
+    "stateCollapsed": "पतन",
+    "semanticTitle": "Arena Pressure गतिशीलता: {0} बनाम {1}",
+    "semanticIntro": "Arena Pressure {0} और {1} के सार्वजनिक मैच प्रदर्शन को BUY और SELL पक्षों के बीच दृश्य दबाव मुकाबले में बदलता है।",
+    "semanticDynamics": "राउंड के दौरान HUD संतुलन, बढ़त, दबदबा और चरम दबाव बनाम थकान व पतन दर्शाता है, और समाप्त मैचों के लिए सिंक्रोनाइज़्ड रीप्ले प्रदान करता है।",
+    "semanticDisclaimer": "सूचनात्मक अस्वीकरण: ये संकेतक शैक्षणिक विश्लेषण और मनोरंजन हेतु सार्वजनिक मार्केट सिग्नल दिखाते हैं; यह वित्तीय सलाह या लाभ की गारंटी नहीं है।"
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",
@@ -3198,7 +3247,7 @@
   "futuresMultiverse": {
     "seoTitle": "{0} vs {1} — 90-मिनट क्रिप्टो मल्टीवर्स | CriptoVersus",
     "seoDescription": "मोंटे कार्लो सिमुलेशन और सापेक्ष क्रिप्टो प्रदर्शन अनुमान का उपयोग करके {0} बनाम {1} के 10,000 संभावित भविष्य देखें।",
-    "brandTitle": "CriptoVersus — Multiverse",
+    "brandTitle": "Multiverse",
     "modeSubtitle": "संभाव्यता मोंटे कार्लो सिमुलेशन",
     "horizonBadge": "{0}-मिनट क्षितिज",
     "probabilisticBadge": "संभाव्यता सिमुलेशन",
@@ -3275,6 +3324,28 @@
     "chartsPointsSuffix": " pp",
     "chartsLoadingTitle": "संभाव्यता चार्ट लोड हो रहे हैं…",
     "chartsUnavailableTitle": "इस निष्पादन के लिए संभाव्यता चार्ट उपलब्ध नहीं हैं",
-    "chartsUnavailableBody": "यह ऐतिहासिक पूर्वानुमान हिस्टोग्राम और पथ के समेकित डेटा उपलब्ध होने से पहले दर्ज किया गया था।"
+    "chartsUnavailableBody": "यह ऐतिहासिक पूर्वानुमान हिस्टोग्राम और पथ के समेकित डेटा उपलब्ध होने से पहले दर्ज किया गया था।",
+    "seoTitleCompleted": "{0} बनाम {1} — परिणाम और 10,000 Monte Carlo परिदृश्य | CriptoVersus",
+    "seoDescriptionCompleted": "Futures Multiverse में {0} बनाम {1} के देखे गए परिणाम की तुलना 10,000 Monte Carlo (GBM) सिमुलेटेड भविष्य और P05, P50, P95 पर्सेंटाइल से करें।",
+    "seoTitlePending": "{0} बनाम {1} — प्री-मैच Monte Carlo संभाव्यता | CriptoVersus",
+    "seoDescriptionPending": "CriptoVersus Futures Multiverse में {0} बनाम {1} के लिए तैयार 10,000 सिमुलेटेड यूनिवर्स (GBM) और संभाव्यता परिदृश्य देखें।",
+    "seoTitleBacktest": "{0} बनाम {1} — ऐतिहासिक Monte Carlo बैकटेस्ट | CriptoVersus",
+    "seoDescriptionBacktest": "Futures Multiverse में {0} बनाम {1} के लिए पुनर्निर्मित 10,000 ऐतिहासिक Monte Carlo (GBM) परिदृश्यों, वितरण और पर्सेंटाइल का विश्लेषण करें।",
+    "seoKeywords": "Futures Multiverse, क्रिप्टो Monte Carlo सिमुलेशन, 10000 यूनिवर्स, GBM, P05 P50 P95 पर्सेंटाइल, संभाव्यता तुलना",
+    "matchHeading": "{0} vs {1} — Futures Multiverse",
+    "pairAria": "विश्लेषण के अधीन मुकाबला: {0} बनाम {1}",
+    "navAria": "Futures Multiverse से संबंधित मैच नेविगेशन",
+    "pendingDotTitle": "यूनिवर्स अभी प्रकट नहीं हुआ है",
+    "unavailableReasonInsufficientData": "Monte Carlo सिमुलेशन कैलिब्रेट करने के लिए पर्याप्त ऐतिहासिक डेटा उपलब्ध नहीं है।",
+    "unavailableReasonNoForecastYet": "इस मैच के 10,000 यूनिवर्स का संभाव्यता पूर्वानुमान अभी तैयार किया जा रहा है।",
+    "unavailableReasonNoHistoricalForecast": "इस ऐतिहासिक मैच के लिए कोई सहेजा गया Futures Multiverse पूर्वानुमान उपलब्ध नहीं है।",
+    "unavailableReasonGeneric": "इस मैच के लिए संभाव्यता पूर्वानुमान अस्थायी रूप से अनुपलब्ध है।",
+    "openArenaPressure": "Arena Pressure",
+    "openCandleBattles": "Candle Battles",
+    "openWhaleOcean": "Whale Ocean 3D",
+    "semanticTitle": "{0} बनाम {1} के 10,000 भविष्य परिदृश्यों के बारे में",
+    "semanticIntro": "Futures Multiverse {0} और {1} के लिए 10,000 सहसंबद्ध भविष्य पथ सिमुलेट करता है और न्यूनतम लाभ अंतर के भीतर बढ़त व ड्रॉ की आवृत्ति मापता है।",
+    "semanticMethodology": "Monte Carlo सैंपलिंग के साथ Geometric Brownian Motion (GBM) पर आधारित यह दृश्य टर्मिनल रिटर्न हिस्टोग्राम, सापेक्ष स्प्रेड और P05, P50, P95 पर्सेंटाइल दिखाता है।",
+    "semanticDisclaimer": "संभाव्यता सूचना: सिमुलेटेड परिदृश्य मॉडल मान्यताओं के अंतर्गत सांख्यिकीय वितरण दर्शाते हैं और यह कोई वित्तीय सलाह या लाभ की गारंटी नहीं है।"
   }
 }

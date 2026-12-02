@@ -56,7 +56,13 @@
             <a href="@RouteLocalization.BuildHomePath(_culture)">@T("backToHome")</a>
             @if (_match is not null)
             {
+                <a href="@RouteLocalization.BuildLocalizedPath(_culture, MatchId, ResolvedSlug)">@Localization.T("arenaPressure.openMatch", _culture)</a>
                 <a href="@RouteLocalization.BuildTvMatchPath(_culture, MatchId, ResolvedSlug)">@T("watchOnTv")</a>
+                <a href="@RouteLocalization.BuildArenaPressurePath(_culture, MatchId, ResolvedSlug)">@Localization.T("futuresMultiverse.openArenaPressure", _culture)</a>
+                @if (Configuration.GetValue<bool>("FuturesMultiverse:Enabled"))
+                {
+                    <a href="@RouteLocalization.BuildFuturesMultiversePath(_culture, MatchId, ResolvedSlug)">@Localization.T("arenaPressure.openMultiverse", _culture)</a>
+                }
                 <a href="@RouteLocalization.BuildCandleBattlesPath(_culture, MatchId, ResolvedSlug)">@Localization.T("candleBattles.arcade", _culture)</a>
             }
             <button type="button" @onclick="TogglePaused">@(_paused ? T("resume") : T("pause"))</button>

@@ -132,15 +132,26 @@ public sealed class BrowserTimeZoneService
 
     private static string ResolveDateTimeFormat(string? cultureName, bool includeTime, bool includeSeconds)
     {
-        var isPortuguese = string.IsNullOrWhiteSpace(cultureName)
-            || cultureName.StartsWith("pt", StringComparison.OrdinalIgnoreCase);
+        var normalized = cultureName?.Trim().ToLowerInvariant() ?? "pt-br";
+        var twoLetter = normalized.Split('-')[0];
 
-        if (!includeTime)
-            return isPortuguese ? "dd/MM/yyyy" : "MMM d, yyyy";
-
-        if (isPortuguese)
-            return includeSeconds ? "dd/MM/yyyy HH:mm:ss" : "dd/MM/yyyy HH:mm";
-
-        return includeSeconds ? "MMM d, yyyy h:mm:ss tt" : "MMM d, yyyy h:mm tt";
+        return twoLetter switch
+        {
+            "pt" or "es" or "fr" or "it" => !includeTime
+                ? "dd/MM/yyyy"
+                : includeSeconds ? "dd/MM/yyyy HH:mm:ss" : "dd/MM/yyyy HH:mm",
+            "de" => !includeTime
+                ? "dd.MM.yyyy"
+                : includeSeconds ? "dd.MM.yyyy HH:mm:ss" : "dd.MM.yyyy HH:mm",
+            "ja" or "zh" => !includeTime
+                ? "yyyy/MM/dd"
+                : includeSeconds ? "yyyy/MM/dd HH:mm:ss" : "yyyy/MM/dd HH:mm",
+            "hi" => !includeTime
+                ? "dd/MM/yyyy"
+                : includeSeconds ? "dd/MM/yyyy hh:mm:ss tt" : "dd/MM/yyyy hh:mm tt",
+            _ => !includeTime
+                ? "MMM d, yyyy"
+                : includeSeconds ? "MMM d, yyyy h:mm:ss tt" : "MMM d, yyyy h:mm tt"
+        };
     }
 }

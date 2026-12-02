@@ -170,8 +170,39 @@ public sealed class FuturesMultiversePageTests
         Assert.Equal("https://www.criptoversus.com/en/tv/futures-multiverso/47537/sky-vs-qtum", meta.CanonicalUrl);
         Assert.Equal(9, meta.AlternateLinks.Count);
         Assert.Contains(meta.AlternateLinks, l => l.HrefLang == "pt-BR" && l.Href == "https://www.criptoversus.com/pt/tv/futures-multiverso/47537/sky-vs-qtum");
+        Assert.Contains("Monte Carlo", meta.Keywords, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"SportsEvent\"", meta.StructuredDataMarkup, StringComparison.Ordinal);
+        Assert.Contains("EventInProgress", meta.StructuredDataMarkup, StringComparison.Ordinal);
         Assert.DoesNotContain("guaranteed", meta.Description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("financial advice", meta.Description, StringComparison.OrdinalIgnoreCase);
+
+        var completedMatch = new MatchDto
+        {
+            MatchId = 47537,
+            TeamA = "SKYUSDT",
+            TeamB = "QTUMUSDT",
+            Status = "Completed",
+            EndTime = new DateTime(2026, 11, 20, 14, 0, 0, DateTimeKind.Utc)
+        };
+        var completedMeta = seo.BuildExperienceMetadata(completedMatch, "sky-vs-qtum", "pt", MatchExperienceSeo.FuturesMultiverse);
+        Assert.Contains("SKY vs QTUM", completedMeta.Title);
+        Assert.Contains("EventCompleted", completedMeta.StructuredDataMarkup, StringComparison.Ordinal);
+
+        var pendingMeta = seo.BuildExperienceMetadata(
+            new MatchDto { MatchId = 47537, TeamA = "SKYUSDT", TeamB = "QTUMUSDT", Status = "Pending" },
+            "sky-vs-qtum",
+            "ja",
+            MatchExperienceSeo.FuturesMultiverse);
+        Assert.Contains("SKY vs QTUM", pendingMeta.Title);
+        Assert.Contains("EventScheduled", pendingMeta.StructuredDataMarkup, StringComparison.Ordinal);
+
+        var backtestMeta = seo.BuildExperienceMetadata(
+            completedMatch,
+            "sky-vs-qtum",
+            "de",
+            MatchExperienceSeo.FuturesMultiverse,
+            isBacktest: true);
+        Assert.Contains("Backtest", backtestMeta.Title, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -194,7 +225,7 @@ public sealed class FuturesMultiversePageTests
         var enSection = enJson["futuresMultiverse"]!.AsObject();
         var expectedKeys = enSection.Select(kvp => kvp.Key).ToArray();
 
-        Assert.Equal(80, expectedKeys.Length);
+        Assert.True(expectedKeys.Length >= 100, $"Expected >= 100 flat keys, got {expectedKeys.Length}");
 
         var enPlaceholders = enSection.ToDictionary(
             kvp => kvp.Key,
@@ -205,6 +236,7 @@ public sealed class FuturesMultiversePageTests
             var json = JsonNode.Parse(File.ReadAllText(Path.Combine(root, $"i18n.{culture}.json")));
             var block = json?["futuresMultiverse"]?.AsObject();
             Assert.NotNull(block);
+            Assert.Equal(expectedKeys.Length, block!.Count);
 
             foreach (var key in expectedKeys)
             {

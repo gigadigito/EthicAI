@@ -178,6 +178,37 @@ test("multiverse-view reveals cleanly under prefers-reduced-motion and updates m
     }
 });
 
+test("multiverse-view refreshes dot title attributes when locale or labels change without dot grid changes", () => {
+    const prevWindow = globalThis.window;
+    globalThis.window = {
+        matchMedia: () => ({ matches: true })
+    };
+
+    try {
+        const { root, dots } = createFakeMultiverseRoot();
+        const containerId = "fm-test-locale-refresh";
+
+        const enPayload = buildPayload(5900, 3600, 500);
+        mount(containerId, root, enPayload);
+        const drawDotIndex = dots.findIndex((d) => d.getAttribute("data-outcome") === "draw");
+        assert.ok(drawDotIndex >= 0);
+        assert.equal(dots[drawDotIndex].getAttribute("title"), "Draws");
+
+        update(containerId, {
+            ...enPayload,
+            locale: "pt-BR",
+            drawsLabel: "Empates",
+            pendingDotTitle: "Universo ainda não revelado",
+            universesTemplate: "{0} universos"
+        }, root);
+
+        assert.equal(dots[drawDotIndex].getAttribute("title"), "Empates");
+        dispose(containerId);
+    } finally {
+        globalThis.window = prevWindow;
+    }
+});
+
 test("multiverse-view progressive RAF reveal transitions from neutral to final outcomes and animates only changed dots on update", () => {
     const prevWindow = globalThis.window;
     const prevRaf = globalThis.requestAnimationFrame;

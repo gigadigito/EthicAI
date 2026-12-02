@@ -54,6 +54,20 @@ public sealed class SitemapService
 
     private string DefaultRouteCulture => _languages.DefaultLanguage.RouteCulture;
 
+    private IReadOnlyList<SitemapMatchFamily> ActiveMatchFamilies
+    {
+        get
+        {
+            var rawEnabled = _configuration["FuturesMultiverse:Enabled"];
+            var excludeMultiverse = string.Equals(rawEnabled?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+            return excludeMultiverse
+                ? SitemapRouteCatalog.MatchFamilies
+                    .Where(family => !string.Equals(family.Key, "futures-multiverse", StringComparison.Ordinal))
+                    .ToArray()
+                : SitemapRouteCatalog.MatchFamilies;
+        }
+    }
+
     public async Task<string> GetSitemapIndexXmlAsync(CancellationToken ct = default)
         => await GetCachedXmlAsync(IndexCacheKey, () => BuildSitemapIndexXmlAsync(ct));
 
@@ -72,8 +86,24 @@ public sealed class SitemapService
     {
         var baseUri = GetPublicBaseUri();
         var sitemapUri = new Uri(baseUri, "/sitemap.xml");
-        var content = $"User-agent: *{Environment.NewLine}Allow: /{Environment.NewLine}Sitemap: {sitemapUri}";
-        return Task.FromResult(content);
+        var lines = new[]
+        {
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /dev/",
+            "Disallow: /_diag/",
+            "Disallow: /lab/",
+            "Disallow: /intranet/",
+            "Disallow: /admin",
+            "Disallow: /*/admin",
+            "Disallow: /minha-carteira",
+            "Disallow: /*/minha-carteira",
+            "Disallow: /*/my-wallet",
+            "Disallow: /*mode=videoCapture*",
+            "Disallow: /*mode=arcadeTurboCapture*",
+            $"Sitemap: {sitemapUri}"
+        };
+        return Task.FromResult(string.Join(Environment.NewLine, lines));
     }
 
     private async Task<string> GetCachedXmlAsync(string cacheKey, Func<Task<string>> factory)
@@ -205,7 +235,7 @@ public sealed class SitemapService
             if (string.IsNullOrWhiteSpace(slug))
                 continue;
 
-            foreach (var family in SitemapRouteCatalog.MatchFamilies)
+            foreach (var family in ActiveMatchFamilies)
             {
                 entries.Add(CreateLocalizedEntry(
                     baseUri,
@@ -333,7 +363,8 @@ public sealed class SitemapService
         get
         {
             var maxUrls = Math.Clamp(_options.MaxUrlsPerMatchSitemap, 1, SitemapProtocolUrlLimit);
-            return Math.Max(1, maxUrls / SitemapRouteCatalog.MatchFamilies.Count);
+            var familyCount = Math.Max(1, ActiveMatchFamilies.Count);
+            return Math.Max(1, maxUrls / familyCount);
         }
     }
 
@@ -357,6 +388,12 @@ public sealed class SitemapService
 
     private bool IsIndexableMatch(MatchDto match, DateTime? cutoffUtc)
     {
+        if (string.IsNullOrWhiteSpace(match.TeamA) || string.IsNullOrWhiteSpace(match.TeamB))
+            return false;
+
+        if (IsCancelled(match.Status))
+            return false;
+
         if (IsOngoing(match.Status))
             return _options.IncludeOngoingMatches;
 
@@ -366,8 +403,13 @@ public sealed class SitemapService
         if (match.IsFinished || IsCompleted(match.Status))
             return _options.IncludeFinishedMatches && IsInsideRecentWindow(match, cutoffUtc);
 
-        return IsInsideRecentWindow(match, cutoffUtc);
+        return false;
     }
+
+    private static bool IsCancelled(string? status)
+        => !string.IsNullOrWhiteSpace(status)
+           && (status.Trim().Equals("Cancelled", StringComparison.OrdinalIgnoreCase)
+               || status.Trim().Equals("Canceled", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsInsideRecentWindow(MatchDto match, DateTime? cutoffUtc)
         => !cutoffUtc.HasValue

@@ -32,11 +32,18 @@
               Robots="@SeoRobots"
               RenderKeywords="false" />
 <main style="max-width:1440px;margin:16px auto;padding:0 12px">
-    <nav style="display:flex;gap:16px;margin-bottom:12px">
+    <nav style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:12px" aria-label="@L.T("arenaPressure.navAria", Language)">
         @if (MatchId > 0)
         {
-            <a href="@Routes.BuildCandleBattleV2Path(Language, MatchId, Slug)">@L.T("candleBattles.classic", Language)</a>
-            <a href="@Routes.BuildTvMatchPath(Language, MatchId, Slug)">@L.T("candleBattleV2.watchOnTv", Language)</a>
+            <a href="@Routes.BuildLocalizedPath(Language, MatchId, ResolvedSlug)">@L.T("arenaPressure.openMatch", Language)</a>
+            <a href="@Routes.BuildCandleBattleV2Path(Language, MatchId, ResolvedSlug)">@L.T("candleBattles.classic", Language)</a>
+            <a href="@Routes.BuildTvMatchPath(Language, MatchId, ResolvedSlug)">@L.T("candleBattleV2.watchOnTv", Language)</a>
+            <a href="@Routes.BuildArenaPressurePath(Language, MatchId, ResolvedSlug)">@L.T("futuresMultiverse.openArenaPressure", Language)</a>
+            @if (Config.GetValue<bool>("FuturesMultiverse:Enabled"))
+            {
+                <a href="@Routes.BuildFuturesMultiversePath(Language, MatchId, ResolvedSlug)">@L.T("arenaPressure.openMultiverse", Language)</a>
+            }
+            <a href="@Routes.BuildWhaleOceanPath(Language, MatchId, ResolvedSlug)">@L.T("futuresMultiverse.openWhaleOcean", Language)</a>
         }
         <a href="@Routes.BuildCandleBattlesDemoPath(Language)">DEMO</a>
     </nav>

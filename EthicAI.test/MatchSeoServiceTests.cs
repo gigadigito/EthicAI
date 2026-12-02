@@ -206,6 +206,52 @@ public sealed class MatchSeoServiceTests
         Assert.Contains("candles", metadata.Description, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("pt")]
+    [InlineData("es")]
+    [InlineData("fr")]
+    [InlineData("de")]
+    [InlineData("it")]
+    [InlineData("ja")]
+    [InlineData("zh")]
+    [InlineData("hi")]
+    public void BuildExperienceMetadata_UsesArenaPressureRouteStatusAndJsonLdAcrossAllCultures(string culture)
+    {
+        var service = CreateService();
+        var ongoing = new MatchDto { MatchId = 39, TeamA = "BTCUSDT", TeamB = "ETHUSDT", Status = "Ongoing" };
+        var completed = new MatchDto
+        {
+            MatchId = 39,
+            TeamA = "BTCUSDT",
+            TeamB = "ETHUSDT",
+            Status = "Completed",
+            EndTime = new DateTime(2026, 05, 01, 15, 30, 00, DateTimeKind.Utc)
+        };
+        var pending = new MatchDto { MatchId = 39, TeamA = "BTCUSDT", TeamB = "ETHUSDT", Status = "Pending" };
+
+        var liveMeta = service.BuildExperienceMetadata(ongoing, "btc-vs-eth", culture, MatchExperienceSeo.ArenaPressure);
+        var doneMeta = service.BuildExperienceMetadata(completed, "btc-vs-eth", culture, MatchExperienceSeo.ArenaPressure);
+        var pendingMeta = service.BuildExperienceMetadata(pending, "btc-vs-eth", culture, MatchExperienceSeo.ArenaPressure);
+
+        Assert.Equal($"https://seudominio.com/{culture}/tv/pressure/39/btc-vs-eth", liveMeta.CanonicalUrl);
+        Assert.Equal(9, liveMeta.AlternateLinks.Count);
+        Assert.Equal("https://seudominio.com/en/tv/pressure/39/btc-vs-eth", liveMeta.XDefaultUrl);
+        Assert.Equal("https://seudominio.com/social-images/match/39/btc-vs-eth.svg", liveMeta.OpenGraphImageUrl);
+        Assert.Contains("BTC", liveMeta.Title);
+        Assert.Contains("ETH", liveMeta.Title);
+        Assert.Contains("Arena Pressure", liveMeta.Title);
+        Assert.DoesNotContain("BTCUSDT", liveMeta.Title);
+        Assert.NotEqual(liveMeta.Title, doneMeta.Title);
+        Assert.NotEqual(liveMeta.Title, pendingMeta.Title);
+        Assert.Contains("EventInProgress", liveMeta.StructuredDataMarkup, StringComparison.Ordinal);
+        Assert.Contains("EventCompleted", doneMeta.StructuredDataMarkup, StringComparison.Ordinal);
+        Assert.Contains("EventScheduled", pendingMeta.StructuredDataMarkup, StringComparison.Ordinal);
+        Assert.Contains("\"SportsEvent\"", liveMeta.StructuredDataMarkup, StringComparison.Ordinal);
+        Assert.DoesNotContain("guaranteed profit", liveMeta.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("financial advice", liveMeta.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static MatchSeoService CreateService()
     {
         var appCultureService = new AppCultureService();

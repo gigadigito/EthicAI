@@ -225,7 +225,173 @@ export class DatabaseStore {
     this.db.prepare("DELETE FROM auth_challenges WHERE expires_at <= ? OR used_at IS NOT NULL").run(nowIso);
     this.db.prepare("DELETE FROM wallet_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL").run(nowIso);
   }
+
+  /**
+   * Atomically checks and consumes one tool call against the credential's
+   * daily quota. The read-check-update runs in a single SQLite transaction so
+   * concurrent calls cannot overshoot the limit (better-sqlite3 is synchronous
+   * and the store is used by a single Node process).
+   */
+  tryConsumeToolQuota(input: {
+    credentialId: string;
+    usageDate: string;
+    dailyLimit: number;
+  }): { consumed: boolean; used: number; limit: number } {
+    const run = this.db.transaction((): { consumed: boolean; used: number; limit: number } => {
+      this.db
+        .prepare(
+          `
+            INSERT OR IGNORE INTO tool_usage_daily (credential_id, usage_date)
+            VALUES (?, ?)
+          `
+        )
+        .run(input.credentialId, input.usageDate);
+
+      const row = this.db
+        .prepare("SELECT tool_calls FROM tool_usage_daily WHERE credential_id = ? AND usage_date = ?")
+        .get(input.credentialId, input.usageDate) as { tool_calls: number };
+
+      if (row.tool_calls >= input.dailyLimit) {
+        return { consumed: false, used: row.tool_calls, limit: input.dailyLimit };
+      }
+
+      this.db
+        .prepare(
+          `
+            UPDATE tool_usage_daily
+            SET tool_calls = tool_calls + 1
+            WHERE credential_id = ? AND usage_date = ?
+          `
+        )
+        .run(input.credentialId, input.usageDate);
+
+      return { consumed: true, used: row.tool_calls + 1, limit: input.dailyLimit };
+    });
+
+    return run();
+  }
+
+  recordToolOutcome(input: {
+    credentialId: string;
+    usageDate: string;
+    success: boolean;
+    durationMs: number;
+  }): void {
+    this.db
+      .prepare(
+        `
+          INSERT INTO tool_usage_daily (credential_id, usage_date, tool_calls, tool_success, tool_fail, total_duration_ms)
+          VALUES (?, ?, 0, ?, ?, ?)
+          ON CONFLICT (credential_id, usage_date) DO UPDATE SET
+            tool_success = tool_success + excluded.tool_success,
+            tool_fail = tool_fail + excluded.tool_fail,
+            total_duration_ms = tool_usage_daily.total_duration_ms + excluded.total_duration_ms
+        `
+      )
+      .run(
+        input.credentialId,
+        input.usageDate,
+        input.success ? 1 : 0,
+        input.success ? 0 : 1,
+        Math.max(0, Math.round(input.durationMs))
+      );
+  }
+
+  recordProtocolRequest(input: { credentialId: string; usageDate: string; rejected?: boolean }): void {
+    this.db
+      .prepare(
+        `
+          INSERT INTO tool_usage_daily (credential_id, usage_date, protocol_requests, rejected_requests)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT (credential_id, usage_date) DO UPDATE SET
+            protocol_requests = tool_usage_daily.protocol_requests + excluded.protocol_requests,
+            rejected_requests = tool_usage_daily.rejected_requests + excluded.rejected_requests
+        `
+      )
+      .run(input.credentialId, input.usageDate, input.rejected ? 0 : 1, input.rejected ? 1 : 0);
+  }
+
+  getDailyUsage(credentialId: string, usageDate: string): ToolUsageDailyRecord | null {
+    const row = this.db
+      .prepare("SELECT * FROM tool_usage_daily WHERE credential_id = ? AND usage_date = ?")
+      .get(credentialId, usageDate) as ToolUsageDailyRecord | undefined;
+
+    return row ?? null;
+  }
+
+  insertAuditEvent(input: AuditEventInput): void {
+    this.db
+      .prepare(
+        `
+          INSERT INTO audit_events (
+            ts, request_id, event, http_method, endpoint, jsonrpc_method, tool_name,
+            auth_kind, credential_id, client_name, client_version, ua_category,
+            ua_declared, http_status, mcp_result, error_code, duration_ms
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `
+      )
+      .run(
+        input.ts,
+        input.requestId,
+        input.event,
+        input.httpMethod ?? null,
+        input.endpoint ?? null,
+        input.jsonrpcMethod ?? null,
+        input.toolName ?? null,
+        input.authKind ?? null,
+        input.credentialId ?? null,
+        input.clientName ?? null,
+        input.clientVersion ?? null,
+        input.uaCategory ?? null,
+        input.uaDeclared ?? null,
+        input.httpStatus ?? null,
+        input.mcpResult ?? null,
+        input.errorCode ?? null,
+        input.durationMs ?? null
+      );
+  }
+
+  purgeAuditEvents(beforeIso: string): number {
+    const result = this.db.prepare("DELETE FROM audit_events WHERE ts < ?").run(beforeIso);
+    return result.changes;
+  }
+
+  countAuditEvents(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS total FROM audit_events").get() as { total: number };
+    return row.total;
+  }
 }
+
+export type ToolUsageDailyRecord = {
+  credential_id: string;
+  usage_date: string;
+  tool_calls: number;
+  tool_success: number;
+  tool_fail: number;
+  protocol_requests: number;
+  rejected_requests: number;
+  total_duration_ms: number;
+};
+
+export type AuditEventInput = {
+  ts: string;
+  requestId: string;
+  event: string;
+  httpMethod?: string | undefined;
+  endpoint?: string | undefined;
+  jsonrpcMethod?: string | undefined;
+  toolName?: string | undefined;
+  authKind?: string | undefined;
+  credentialId?: string | undefined;
+  clientName?: string | undefined;
+  clientVersion?: string | undefined;
+  uaCategory?: string | undefined;
+  uaDeclared?: string | undefined;
+  httpStatus?: number | undefined;
+  mcpResult?: string | undefined;
+  errorCode?: string | undefined;
+  durationMs?: number | undefined;
+};
 
 function cleanupSqliteSidecars(dbPath: string): void {
   for (const suffix of ["-journal", "-wal", "-shm"]) {

@@ -233,7 +233,7 @@
                                       MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
-                                      MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB))" />
+                                      MultiverseAriaLabel="@ArenaText("multiverseAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)" />
                 </article>
             }
             else if (HeroFallbackMatch is not null)
@@ -327,7 +327,7 @@
                                       MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
                                       PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)"
-                                      MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB))" />
+                                      MultiverseAriaLabel="@ArenaText("multiverseAria", GetBaseSymbol(hero.TeamA), GetBaseSymbol(hero.TeamB), hero.MatchId)" />
                 </article>
             }
 
@@ -459,7 +459,7 @@
                                               MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                               WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                               PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
-                                              MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB))" />
+                                              MultiverseAriaLabel="@ArenaText("multiverseAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)" />
                         </div>
                     </article>
                 }
@@ -546,7 +546,7 @@
                                           MatchAriaLabel="@ArenaText("matchAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                           WhaleAriaLabel="@ArenaText("whaleAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
                                           PressureAriaLabel="@GetPressureAriaLabel(GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)"
-                                          MultiverseAriaLabel="@L.T("futuresMultiverse.seoTitle", CurrentCulture, GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB))" />
+                                          MultiverseAriaLabel="@ArenaText("multiverseAria", GetBaseSymbol(match.TeamA), GetBaseSymbol(match.TeamB), match.MatchId)" />
                     </div>
                 </article>
             }
@@ -1055,8 +1055,23 @@
             : 0;
     }
 
-    private static string FormatPct(decimal? value)
-        => $"{(value ?? 0):+0.##;-0.##;0.##}%";
+    private CultureInfo ActiveCultureInfo
+    {
+        get
+        {
+            try
+            {
+                return CultureInfo.GetCultureInfo(AppCulture.ToCultureCode(CurrentCulture));
+            }
+            catch (CultureNotFoundException)
+            {
+                return CultureInfo.InvariantCulture;
+            }
+        }
+    }
+
+    private string FormatPct(decimal? value)
+        => $"{(value ?? 0).ToString("+0.##;-0.##;0.##", ActiveCultureInfo)}%";
 
     private MatchDto? SelectFeaturedBattle()
     {
@@ -1096,38 +1111,14 @@
     {
         var template = L.T($"publicHome.arena.{key}", CurrentCulture);
 
-        return args.Length == 0 ? template : string.Format(template, args);
+        return args.Length == 0 ? template : string.Format(ActiveCultureInfo, template, args);
     }
-    // Usa os recursos i18n quando disponíveis; fallback até as novas chaves serem publicadas.
+
     private string GetPressureText()
-    {
-        var localized = L.T("publicHome.arena.pressure", CurrentCulture);
-        return string.IsNullOrWhiteSpace(localized)
-            || string.Equals(localized, "publicHome.arena.pressure", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(localized, "pressure", StringComparison.OrdinalIgnoreCase)
-            ? "Pressure"
-            : localized;
-    }
+        => ArenaText("pressure");
 
     private string GetPressureAriaLabel(string teamA, string teamB, int matchId)
-    {
-        var localized = L.T("publicHome.arena.pressureAria", CurrentCulture);
-        var fallback = $"{GetPressureText()}: {teamA} vs {teamB} (#{matchId})";
-
-        if (string.IsNullOrWhiteSpace(localized)
-            || string.Equals(localized, "publicHome.arena.pressureAria", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(localized, "pressureAria", StringComparison.OrdinalIgnoreCase))
-            return fallback;
-
-        try
-        {
-            return string.Format(localized, teamA, teamB, matchId);
-        }
-        catch (FormatException)
-        {
-            return fallback;
-        }
-    }
+        => ArenaText("pressureAria", teamA, teamB, matchId);
 
     private string GetMatchStateLabel(MatchDto match)
         => match.IsFinished ? ArenaText("finalResultShort") : ArenaText("liveNow");
@@ -1487,96 +1478,20 @@
     }
 
     private string GetStructuredEventDescription(MatchDto match)
-        => CurrentCulture switch
-        {
-            "pt" => $"Simula\u00E7\u00E3o cripto de mercado ao vivo entre {match.TeamA} e {match.TeamB} no CriptoVersus, onde usu\u00E1rios podem escolher um lado, revisar pools da partida e acompanhar sinais p\u00FAblicos de mercado para an\u00E1lise educacional.",
-            "zh" => $"{match.TeamA} \u4E0E {match.TeamB} \u5728 CriptoVersus \u4E0A\u8FDB\u884C\u5B9E\u65F6\u52A0\u5BC6\u8D27\u5E01\u5E02\u573A\u6A21\u62DF\u5BF9\u6218\uFF0C\u7528\u6237\u53EF\u4EE5\u9009\u62E9\u9635\u8425\u3001\u67E5\u770B\u5BF9\u6218\u6C60\uFF0C\u5E76\u8DDF\u8E2A\u516C\u5F00\u5E02\u573A\u4FE1\u53F7\u7528\u4E8E\u6559\u80B2\u6027\u5206\u6790\u3002",
-            _ => $"Live crypto market simulation between {match.TeamA} and {match.TeamB} on CriptoVersus, where users can choose a side, review match pools and follow public market signals for educational analysis."
-        };
+        => L.T("publicHome.structuredData.eventDescription", CurrentCulture, match.TeamA, match.TeamB);
 
     private string[] GetStructuredAbout()
-        => CurrentCulture switch
-        {
-            "pt" =>
-            [
-                "visualiza\u00E7\u00E3o gamificada de dados de mercado",
-                "simula\u00E7\u00E3o de mercado cripto",
-                "sele\u00E7\u00E3o de lado",
-                "pools de partida",
-                "an\u00E1lise cripto em estilo futebol",
-                "an\u00E1lise educacional de mercado",
-                "sinais p\u00FAblicos de mercado",
-                "placar gamificado"
-            ],
-            "zh" =>
-            [
-                "\u6E38\u620F\u5316\u5E02\u573A\u6570\u636E\u53EF\u89C6\u5316",
-                "\u52A0\u5BC6\u8D27\u5E01\u5E02\u573A\u6A21\u62DF",
-                "\u9635\u8425\u9009\u62E9",
-                "\u5BF9\u6218\u6C60",
-                "\u8DB3\u7403\u98CE\u683C\u52A0\u5BC6\u8D27\u5E01\u5206\u6790",
-                "\u6559\u80B2\u6027\u5E02\u573A\u5206\u6790",
-                "\u516C\u5F00\u5E02\u573A\u4FE1\u53F7",
-                "\u6E38\u620F\u5316\u6BD4\u5206\u677F"
-            ],
-            _ =>
-            [
-                "gamified market data visualization",
-                "crypto market simulation",
-                "side selection",
-                "match pools",
-                "football-style crypto analysis",
-                "educational market analysis",
-                "public market signals",
-                "gamified scoreboard"
-            ]
-        };
+        => GetStructuredKeywordItems();
 
     private string[] GetStructuredKeywords()
-        => CurrentCulture switch
-        {
-            "pt" =>
-            [
-                "visualiza\u00E7\u00E3o gamificada de dados de mercado",
-                "simula\u00E7\u00E3o de mercado cripto",
-                "sele\u00E7\u00E3o de lado",
-                "pools de partida",
-                "an\u00E1lise cripto em estilo futebol",
-                "an\u00E1lise educacional de mercado",
-                "sinais p\u00FAblicos de mercado",
-                "placar gamificado"
-            ],
-            "zh" =>
-            [
-                "\u6E38\u620F\u5316\u5E02\u573A\u6570\u636E\u53EF\u89C6\u5316",
-                "\u52A0\u5BC6\u8D27\u5E01\u5E02\u573A\u6A21\u62DF",
-                "\u9635\u8425\u9009\u62E9",
-                "\u5BF9\u6218\u6C60",
-                "\u8DB3\u7403\u98CE\u683C\u52A0\u5BC6\u8D27\u5E01\u5206\u6790",
-                "\u6559\u80B2\u6027\u5E02\u573A\u5206\u6790",
-                "\u516C\u5F00\u5E02\u573A\u4FE1\u53F7",
-                "\u6E38\u620F\u5316\u6BD4\u5206\u677F"
-            ],
-            _ =>
-            [
-                "gamified market data visualization",
-                "crypto market simulation",
-                "side selection",
-                "match pools",
-                "football-style crypto analysis",
-                "educational market analysis",
-                "public market signals",
-                "gamified scoreboard"
-            ]
-        };
+        => GetStructuredKeywordItems();
+
+    private string[] GetStructuredKeywordItems()
+        => L.T("publicHome.structuredData.keywords", CurrentCulture)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private string GetBreadcrumbHomeName()
-        => CurrentCulture switch
-        {
-            "pt" => "In\u00EDcio",
-            "zh" => "\u9996\u9875",
-            _ => "Home"
-        };
+        => L.T("publicHome.structuredData.breadcrumbHome", CurrentCulture);
 
     private static void RemoveNullValues(Dictionary<string, object?> data)
     {

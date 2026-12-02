@@ -1,7 +1,11 @@
+@using System.Globalization
 @using CriptoVersus.Web.Services
 @using DTOs
 @inject CriptoVersusApiClient Api
 @inject HotMatchService HotMatches
+@inject AppCultureService AppCulture
+@inject BrowserTimeZoneService TimeZoneService
+@inject IConfiguration Config
 @inject MatchSlugHelper MatchSlugHelper
 @inject RouteLocalizationService RouteLocalization
 @inject DashboardHubClient Hub
@@ -17,29 +21,37 @@
     {
     <header class="arena-pressure__toolbar">
         <div class="arena-pressure__brand">
-            <strong>@T("title")</strong>
+            <h1 class="arena-pressure__heading">@(ActiveMatch is not null ? L.T("arenaPressure.matchHeading", Culture, DisplayBaseLeft, DisplayBaseRight) : T("title"))</h1>
             <span class="arena-pressure__pair">
-                <em class="arena-pressure__side arena-pressure__side--left">@DisplayLeftSymbol</em>
+                <em class="arena-pressure__side arena-pressure__side--left">@DisplayBaseLeft</em>
                 <b>VS</b>
-                <em class="arena-pressure__side arena-pressure__side--right">@DisplayRightSymbol</em>
+                <em class="arena-pressure__side arena-pressure__side--right">@DisplayBaseRight</em>
             </span>
         </div>
-        <div class="arena-pressure__badges">
+        <nav class="arena-pressure__badges" aria-label="@T("navAria")">
+            <a class="arena-pressure__link" href="@RouteLocalization.BuildHomePath(Culture)" title="@T("backHome")">@T("backHome")</a>
             @if (MatchId > 0)
             {
-                <a class="arena-pressure__link" href="@MatchUrl">@T("watchOnTv")</a>
+                <a class="arena-pressure__link" href="@RouteLocalization.BuildLocalizedPath(Culture, MatchId, MatchSlug())" title="@T("openMatch")">@T("openMatch")</a>
+                <a class="arena-pressure__link" href="@MatchUrl" title="@T("watchOnTv")">@T("watchOnTv")</a>
+                @if (Config.GetValue<bool>("FuturesMultiverse:Enabled"))
+                {
+                    <a class="arena-pressure__link" href="@RouteLocalization.BuildFuturesMultiversePath(Culture, MatchId, MatchSlug())" title="@T("openMultiverse")">@T("openMultiverse")</a>
+                }
+                <a class="arena-pressure__link" href="@RouteLocalization.BuildCandleBattlesPath(Culture, MatchId, MatchSlug())" title="@T("openCandleBattles")">@T("openCandleBattles")</a>
+                <a class="arena-pressure__link" href="@RouteLocalization.BuildWhaleOceanPath(Culture, MatchId, MatchSlug())" title="@T("openWhaleOcean")">@T("openWhaleOcean")</a>
             }
-        </div>
+        </nav>
     </header>
 
     <div class="arena-pressure__lifecycle">
         <strong role="status" aria-live="polite">@T(LifecycleState)</strong>
         @if (LifecycleState == "live" && ActiveMatch?.ScheduledEndTimeUtc is not null) { <span>@T("remainingTime") @ArenaPressureLifecycle.Clock(ActiveMatch?.ScheduledEndTimeUtc, _clockUtc)</span> }
-        @if (LifecycleState == "pending" && ActiveMatch?.StartTime is { } start) { <span>@T("startsAt") @ArenaPressureLifecycle.Utc(start).ToString("dd/MM/yyyy HH:mm:ss") UTC</span> }
+        @if (LifecycleState == "pending" && ActiveMatch?.StartTime is { } start) { <span>@T("startsAt") @FormatUtcTimestamp(ArenaPressureLifecycle.Utc(start))</span> }
         @if (LifecycleState == "finished")
         {
             <strong class="arena-pressure__result">@OfficialResultText · @ActiveMatch!.ScoreA × @ActiveMatch!.ScoreB</strong>
-            @if (ActiveMatch!.EndTime is { } ended) { <span>@T("endedAt") @ArenaPressureLifecycle.Utc(ended).ToString("dd/MM/yyyy HH:mm:ss") UTC</span> }
+            @if (ActiveMatch!.EndTime is { } ended) { <span>@T("endedAt") @FormatUtcTimestamp(ArenaPressureLifecycle.Utc(ended))</span> }
         }
     </div>
     }
@@ -57,7 +69,10 @@
     @if (_hasHistory && !VideoCapture)
     {
         <div class="arena-pressure__transport">
-            <button type="button" @onclick="TogglePlaybackAsync" aria-label="@(_playing ? T("pause") : T("play"))">
+            <button type="button"
+                    @onclick="TogglePlaybackAsync"
+                    title="@(_playing ? T("pauseTooltip") : T("playTooltip"))"
+                    aria-label="@(_playing ? T("pause") : T("play"))">
                 @(_playing ? T("pause") : T("play"))
             </button>
             <input type="range"
@@ -66,11 +81,12 @@
                    step="1"
                    value="@((int)Math.Round(_playheadSeconds))"
                    @onchange="SeekAsync"
+                   title="@T("timelineTooltip")"
                    aria-label="@T("timeline")" />
             <span class="arena-pressure__clock">@FormatClock(MatchSeconds) / @FormatClock(_matchSpanSeconds)</span>
-            <label class="arena-pressure__speed">
+            <label class="arena-pressure__speed" title="@T("speedTooltip")">
                 @T("speed")
-                <select value="@_speed" @onchange="ChangeSpeedAsync">
+                <select value="@_speed" @onchange="ChangeSpeedAsync" aria-label="@T("speed")">
                     <option value="0.5">0.5x</option>
                     <option value="1">1x</option>
                     <option value="2">2x</option>
@@ -132,8 +148,11 @@
         flex-wrap: wrap;
     }
 
+    .arena-pressure__brand h1.arena-pressure__heading,
     .arena-pressure__brand strong {
-        letter-spacing: 0.14em;
+        margin: 0;
+        font-size: clamp(0.95rem, 1.5vw, 1.12rem);
+        letter-spacing: 0.1em;
         text-transform: uppercase;
         font-weight: 900;
     }
@@ -161,7 +180,8 @@
     .arena-pressure__badges {
         display: inline-flex;
         align-items: center;
-        gap: 0.65rem;
+        flex-wrap: wrap;
+        gap: 0.55rem 0.8rem;
     }
 
     .arena-pressure__badge {
@@ -339,6 +359,7 @@
     private double _matchSpanSeconds;
     private string _speed = "1";
     private string _status = string.Empty;
+    private string? _lastAppliedCulture;
     private (int Pressure, string State, string? Result)? _lastPreviewFrame;
     private DateTimeOffset _clockUtc = DateTimeOffset.UtcNow;
     private TimeSpan _serverClockOffset;
@@ -361,7 +382,7 @@
     };
     private string Scoreline => ActiveMatch is null
         ? T(LifecycleState)
-        : $"{DisplayLeftSymbol} {ActiveMatch.ScoreA} × {ActiveMatch.ScoreB} {DisplayRightSymbol}";
+        : $"{DisplayBaseLeft} {ActiveMatch.ScoreA} × {ActiveMatch.ScoreB} {DisplayBaseRight}";
     private string OfficialResultText => ActiveMatch is null
         ? T("resultPending")
         : ArenaPressureLifecycle.FormatResultText(
@@ -385,6 +406,16 @@
             }
         }
         if (PreviewMode && PreviewNowUtc.HasValue) _clockUtc = PreviewNowUtc.Value;
+        if (_engine is not null && !_disposed && !string.Equals(_lastAppliedCulture, Culture, StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                await _engine.InvokeVoidAsync("setLabels", LabelKeys.ToDictionary(k => k, T));
+                _lastAppliedCulture = Culture;
+            }
+            catch (JSDisconnectedException) { }
+            catch (InvalidOperationException) { }
+        }
         var previewFrame = (PreviewLeftPressure, LifecycleState, OfficialResult);
         if (PreviewMode && _engine is not null && !_disposed && _lastPreviewFrame != previewFrame)
         {
@@ -397,7 +428,32 @@
     private string T(string key) => L.T($"arenaPressure.{key}", Culture);
     private string DisplayLeftSymbol => PreviewMode ? "BUY" : !string.IsNullOrWhiteSpace(Match?.TeamA) ? Match!.TeamA : (HotMatch?.LeftSymbol ?? "--");
     private string DisplayRightSymbol => PreviewMode ? "SELL" : !string.IsNullOrWhiteSpace(Match?.TeamB) ? Match!.TeamB : (HotMatch?.RightSymbol ?? "--");
+    private string DisplayBaseLeft => PreviewMode ? "BUY" : ArenaPressureLifecycle.FormatDisplaySymbol(DisplayLeftSymbol);
+    private string DisplayBaseRight => PreviewMode ? "SELL" : ArenaPressureLifecycle.FormatDisplaySymbol(DisplayRightSymbol);
     private string MatchUrl => RouteLocalization.BuildTvMatchPath(Culture, MatchId, MatchSlug());
+
+    private CultureInfo ActiveCultureInfo
+    {
+        get
+        {
+            try { return CultureInfo.GetCultureInfo(AppCulture.ToCultureCode(Culture)); }
+            catch (CultureNotFoundException) { return CultureInfo.InvariantCulture; }
+        }
+    }
+
+    private string FormatUtcTimestamp(DateTimeOffset utc)
+    {
+        var twoLetter = AppCulture.NormalizeRouteCulture(Culture).Split('-')[0];
+        var pattern = twoLetter switch
+        {
+            "pt" or "es" or "fr" or "it" => "dd/MM/yyyy HH:mm:ss",
+            "de" => "dd.MM.yyyy HH:mm:ss",
+            "ja" or "zh" => "yyyy/MM/dd HH:mm:ss",
+            "hi" => "dd/MM/yyyy hh:mm:ss tt",
+            _ => "MMM d, yyyy h:mm:ss tt"
+        };
+        return $"{utc.ToString(pattern, ActiveCultureInfo)} {T("utcLabel")}";
+    }
 
     private string MatchSlug()
         => Match is null
@@ -466,6 +522,7 @@
                 });
 
             if (_disposed) return;
+            _lastAppliedCulture = Culture;
             _failed = false;
             _status = IsFinished ? T("finished") : T("live");
 
