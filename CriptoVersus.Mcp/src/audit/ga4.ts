@@ -112,7 +112,7 @@ export function startGa4Telemetry({
 
   if (enabled !== "true" || !measurementId || !/^G-[A-Z0-9]+$/.test(measurementId) ||
       !apiSecret || !/^[A-Za-z0-9_-]{1,256}$/.test(apiSecret) ||
-      !clientId || !/^mcp-server(?:[._-][a-z0-9]+)*$/.test(clientId) || clientId.length > 64 ||
+      !clientId || !/^[0-9]+\.[0-9]+$/.test(clientId) || clientId.length > 64 ||
       [batchSize, interval, timeout, maxQueueSize].some(Number.isNaN)) {
     logger.log("ga4_configuration_invalid");
     return undefined;

@@ -40,10 +40,10 @@ do servidor HTTP.
 | `MCP_GA4_FLUSH_INTERVAL_SECONDS` | `30` | Inteiro de 1 a 3.600 |
 | `MCP_GA4_TIMEOUT_MS` | `3000` | Inteiro de 1 a 10.000 |
 | `MCP_GA4_MAX_QUEUE_SIZE` | `500` | Inteiro de 1 a 10.000 |
-| `MCP_GA4_CLIENT_ID` | vazio | Identificador técnico estável, como `mcp-server.production`, com até 64 caracteres |
+| `MCP_GA4_CLIENT_ID` | vazio | Identificador técnico estável, no formato `<número>.<número>`, como `1234567890.1234567891` (exemplo), com até 64 caracteres |
 
 O `client_id` representa a telemetria do servidor. Use um valor constante por
-ambiente, independente dos consumidores. Uma configuração inválida gera
+ambiente, independente dos consumidores. Gere dois componentes numéricos uma vez e preserve o valor entre reinicializações. Uma configuração inválida gera
 `ga4_configuration_invalid` e deixa a exportação inativa. A classificação é
 indicativa e usa declarações do cliente. Somente categorias fixas são
 transmitidas. Credenciais, IPs e hashes, carteiras, IDs de requisição, texto

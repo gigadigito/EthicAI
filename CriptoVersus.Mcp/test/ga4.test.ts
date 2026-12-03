@@ -13,7 +13,7 @@ const env = {
   MCP_GA4_ENABLED: "true",
   MCP_GA4_MEASUREMENT_ID: "G-TEST",
   MCP_GA4_API_SECRET: "mock-only",
-  MCP_GA4_CLIENT_ID: "mcp-server.test",
+  MCP_GA4_CLIENT_ID: "1234567890.1234567891",
   MCP_GA4_FLUSH_INTERVAL_SECONDS: "1"
 };
 
@@ -43,7 +43,7 @@ test("disabled and invalid configuration do not start telemetry", () => {
   for (const override of [
     { MCP_GA4_MEASUREMENT_ID: "" },
     { MCP_GA4_API_SECRET: "" },
-    { MCP_GA4_CLIENT_ID: "visitor-identity" },
+    { MCP_GA4_CLIENT_ID: "mcp-server.production" },
     { MCP_GA4_BATCH_SIZE: "26" },
     { MCP_GA4_TIMEOUT_MS: "-1" },
     { MCP_GA4_MAX_QUEUE_SIZE: "Infinity" },
