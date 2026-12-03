@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { normalizeCacheKey } from "../http/ttlCache.js";
 import { toolUpstreamOptions, registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
+import { buildMatchPublicUrls } from "../publicUrls.js";
 import { formatToolErrorResult, toToolJsonResult } from "../utils/errors.js";
 
 type SocialHotMatchApiItem = {
@@ -23,8 +24,6 @@ type SocialHotMatchApiItem = {
   hotScore?: number;
   Reason?: string;
   reason?: string;
-  PublicUrl?: string;
-  publicUrl?: string;
 };
 
 const publicMatchSchema = z.object({
@@ -36,7 +35,8 @@ const publicMatchSchema = z.object({
   minute: z.number().finite(),
   hotScore: z.number().finite(),
   reason: z.string(),
-  publicUrl: z.string()
+  publicUrl: z.string(),
+  publicUrls: z.object({ en: z.string(), pt: z.string(), zh: z.string() })
 });
 
 export function registerGetHotMatchesTool(
@@ -79,17 +79,25 @@ export function registerGetHotMatchesTool(
         const matches = items
           .filter((item) => (item.hotScore ?? item.HotScore ?? 0) >= cappedMinHotScore)
           .slice(0, cappedLimit)
-          .map((item) => ({
-            matchId: item.matchId ?? item.MatchId ?? 0,
-            homeSymbol: item.homeSymbol ?? item.HomeSymbol ?? "",
-            awaySymbol: item.awaySymbol ?? item.AwaySymbol ?? "",
-            score: `${item.homeGoals ?? item.HomeGoals ?? 0} x ${item.awayGoals ?? item.AwayGoals ?? 0}`,
-            status: item.status ?? item.Status ?? "",
-            minute: item.minute ?? item.Minute ?? 0,
-            hotScore: item.hotScore ?? item.HotScore ?? 0,
-            reason: item.reason ?? item.Reason ?? "",
-            publicUrl: ctx.client.toPublicUrl(item.publicUrl ?? item.PublicUrl)
-          }));
+          .map((item) => {
+            const matchId = item.matchId ?? item.MatchId ?? 0;
+            const homeSymbol = item.homeSymbol ?? item.HomeSymbol ?? "";
+            const awaySymbol = item.awaySymbol ?? item.AwaySymbol ?? "";
+            const publicUrls = buildMatchPublicUrls(ctx.config.webBaseUrl, matchId, homeSymbol, awaySymbol);
+
+            return {
+              matchId,
+              homeSymbol,
+              awaySymbol,
+              score: `${item.homeGoals ?? item.HomeGoals ?? 0} x ${item.awayGoals ?? item.AwayGoals ?? 0}`,
+              status: item.status ?? item.Status ?? "",
+              minute: item.minute ?? item.Minute ?? 0,
+              hotScore: item.hotScore ?? item.HotScore ?? 0,
+              reason: item.reason ?? item.Reason ?? "",
+              publicUrl: publicUrls.en,
+              publicUrls
+            };
+          });
 
         return toToolJsonResult({
           matches: ctx.scope.plan === "public" ? publicMatchSchema.array().parse(matches) : matches,

@@ -22,7 +22,14 @@ docker compose down
 docker compose up -d --build
 docker compose logs -f --tail 300 criptoversus-worker
 
-
+cd /home/admin/stacks/criptoversus-mcp
+git fetch origin
+git restore CriptoVersus.Mcp/docker-compose.yml
+git pull origin main
+cd CriptoVersus.Mcp
+docker compose down
+docker compose up -d --build
+docker compose logs -f --tail 100
 
 
 cd /home/admin/stacks/criptoversus-web/src

@@ -18,7 +18,11 @@ services:
         max-file: "3"
     networks:
       - npm_network
+      - criptoversus-api_default
 
 networks:
   npm_network:
+    external: true
+
+  criptoversus-api_default:
     external: true

@@ -1231,7 +1231,7 @@ The Public path is client → MCP authorization → request and tool rate limits
 
 - Root `Dockerfile`: publishes `CriptoVersus.API` on port 8080.
 - `CriptoVersus.Mcp/Dockerfile`: builds Node 20 TypeScript runtime on port 8787.
-- `CriptoVersus.Mcp/docker-compose.yml`: mounts SQLite data and joins external `npm_network`.
+- `CriptoVersus.Mcp/docker-compose.yml`: mounts SQLite data and joins external `npm_network` for the proxy and `criptoversus-api_default` for the API.
 - `EthicAI/Dockerfile`: legacy EthicAI image.
 - Web and Worker production compose definitions are not stored in this repository.
 - `CMD_SUBIR.txt` documents separate production stacks for API, Worker, Web, and MCP.

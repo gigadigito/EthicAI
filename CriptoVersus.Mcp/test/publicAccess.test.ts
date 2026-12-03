@@ -14,7 +14,9 @@ import { mcpRequest, sha256Hex, startTestApp, TEST_ADMIN_TOKEN, type TestApp } f
 async function fixture(t: TestContext, env: Record<string, string> = {}) {
   const api = new MockApiServer();
   api.route("/api/matches", { json: [{ matchId: 1, teamA: "BTC", teamB: "ETH", status: "Ongoing" }] });
-  api.route("/api/social/hot-matches", { json: [{ matchId: 2, hotScore: 90, publicUrl: "http://internal.invalid/private" }] });
+  api.route("/api/social/hot-matches", {
+    json: [{ matchId: 2, homeSymbol: "SOLUSDC", awaySymbol: "XRPUSDT", hotScore: 90, publicUrl: "http://internal.invalid/private" }]
+  });
   const apiBaseUrl = await api.start();
   t.after(() => api.stop());
   const app = await startTestApp({ apiBaseUrl, env: { MCP_PUBLIC_ENABLED: "true", ...env } });
@@ -52,7 +54,15 @@ test("official SDK initializes, pings, lists and calls both anonymous tools", as
   assert.notEqual(result.isError, true);
   assert.equal((result.structuredContent as { matches: { matchId: number }[] }).matches[0].matchId, 1);
   const hotResult = await client.callTool({ name: hot });
-  assert.equal((hotResult.structuredContent as { matches: { publicUrl: string }[] }).matches[0].publicUrl, "");
+  assert.notEqual(hotResult.isError, true);
+  const hotMatch = (hotResult.structuredContent as { matches: Record<string, unknown>[] }).matches[0];
+  assert.equal(hotMatch.publicUrl, "https://www.criptoversus.example/en/match/2/sol-vs-xrp");
+  assert.deepEqual(hotMatch.publicUrls, {
+    en: "https://www.criptoversus.example/en/match/2/sol-vs-xrp",
+    pt: "https://www.criptoversus.example/pt/partida/2/sol-vs-xrp",
+    zh: "https://www.criptoversus.example/zh/match/2/sol-vs-xrp"
+  });
+  assert.doesNotMatch(JSON.stringify(hotResult), /internal\.invalid/);
   const protectedResult = await client.callTool({ name: stats, arguments: { matchId: 1 } });
   assert.equal(protectedResult.isError, true);
   assert.equal(((await client.callTool({ name: live })).structuredContent as { cacheHit: boolean }).cacheHit, true);
@@ -197,7 +207,12 @@ test("CLI creates, lists and revokes against a migrated Phase 0 SQLite database"
     assert.equal(listed.json[0].expires_at, expiresAt);
     assert.ok(!JSON.stringify(listed).includes(token));
     assert.ok(!JSON.stringify(listed).includes(sha256Hex(token)));
-    const list = (value: string) => upgraded.request("/mcp", { token: value, body: mcpRequest("tools/list") });
+    // The synchronous CLI subprocess can outlast an idle HTTP connection.
+    const list = (value: string) => upgraded.request("/mcp", {
+      token: value,
+      headers: { connection: "close" },
+      body: mcpRequest("tools/list")
+    });
     assert.equal((await list(walletToken)).status, 200);
     assert.equal((await list(token)).json.result.tools.length, 4);
     assert.ok(upgraded.parsedLogs().some((e) => e.authKind === "mcp-developer"));

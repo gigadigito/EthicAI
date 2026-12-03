@@ -337,11 +337,12 @@ describe("MCP tools", () => {
     assert.equal(match.matchId, 7);
     assert.equal(match.hotScore, 80);
     assert.equal(match.minute, 12);
-    assert.equal(
-      match.publicUrl,
-      "https://www.criptoversus.example/match/7/btc-vs-eth",
-      "absolute upstream URLs pass through unchanged"
-    );
+    assert.equal(match.publicUrl, "https://www.criptoversus.example/en/match/7/btc-vs-eth");
+    assert.deepEqual(match.publicUrls, {
+      en: "https://www.criptoversus.example/en/match/7/btc-vs-eth",
+      pt: "https://www.criptoversus.example/pt/partida/7/btc-vs-eth",
+      zh: "https://www.criptoversus.example/zh/match/7/btc-vs-eth"
+    });
   });
 
   it("get_match_stats consolidates match data and summarizes score events", async () => {
