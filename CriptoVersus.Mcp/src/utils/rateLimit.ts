@@ -124,21 +124,20 @@ export class Semaphore {
 
       await new Promise<void>((resolve) => {
         let settled = false;
-        const timer = setTimeout(() => {
-          if (!settled) {
-            settled = true;
-            this.waiters.splice(this.waiters.indexOf(resolve), 1);
-            resolve();
-          }
-        }, remainingMs);
-
-        this.waiters.push(() => {
+        const wake = () => {
           if (!settled) {
             settled = true;
             clearTimeout(timer);
             resolve();
           }
-        });
+        };
+        const timer = setTimeout(() => {
+          const index = this.waiters.indexOf(wake);
+          if (index >= 0) this.waiters.splice(index, 1);
+          wake();
+        }, remainingMs);
+
+        this.waiters.push(wake);
       });
     }
 

@@ -111,3 +111,7 @@ export const migrationStatements = [
     ON audit_events(event, ts)
   `
 ] as const;
+
+// Nullable so existing Solana credentials keep their original lifetime.
+export const tokenExpirationMigration =
+  "ALTER TABLE mcp_tokens ADD COLUMN expires_at TEXT NULL";

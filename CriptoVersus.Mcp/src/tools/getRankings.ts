@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { normalizeCacheKey } from "../http/ttlCache.js";
-import { registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
+import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { formatToolErrorResult, toToolJsonResult, ValidationError } from "../utils/errors.js";
 import { sanitizeText } from "../utils/logger.js";
 
@@ -94,7 +94,8 @@ export function registerGetRankingsTool(
           {
             key: normalizeCacheKey("rankings", { type: "teams", limit: cappedLimit }),
             ttlMs: ctx.config.cache.rankingsTtlMs
-          }
+          },
+          toolUpstreamOptions(ctx)
         );
 
         const items = Array.isArray(value?.items) ? value.items : Array.isArray(value?.Items) ? value.Items : [];

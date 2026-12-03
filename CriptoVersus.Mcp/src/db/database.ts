@@ -4,7 +4,7 @@ import path from "node:path";
 import BetterSqlite3 from "better-sqlite3";
 
 import type { AppConfig } from "../config.js";
-import { migrationStatements } from "./migrations.js";
+import { migrationStatements, tokenExpirationMigration } from "./migrations.js";
 
 export type WalletSessionRecord = {
   id: number;
@@ -37,28 +37,35 @@ export type McpTokenRecord = {
   daily_limit: number;
 };
 
+// This owner cannot pass the Solana address validation used by wallet routes.
+export const PROVISIONED_TOKEN_OWNER = "server:provisioned";
+
 export class DatabaseStore {
   private readonly db: BetterSqlite3.Database;
 
   constructor(config: AppConfig) {
     const dbPath = path.resolve(config.tokenDbPath);
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    cleanupSqliteSidecars(dbPath);
 
-    this.db = new BetterSqlite3(dbPath);
+    this.db = new BetterSqlite3(dbPath, { timeout: 500 });
 
-    for (const statement of migrationStatements) {
-      this.db.exec(statement);
-    }
+    this.db.transaction(() => {
+      for (const statement of migrationStatements) {
+        this.db.exec(statement);
+      }
+      const auditColumns = this.db.pragma("table_info(audit_events)") as { name: string }[];
+      if (!auditColumns.some(({ name }) => name === "ip_hash")) {
+        this.db.exec("ALTER TABLE audit_events ADD COLUMN ip_hash TEXT NULL");
+      }
+      const tokenColumns = this.db.pragma("table_info(mcp_tokens)") as { name: string }[];
+      if (!tokenColumns.some(({ name }) => name === "expires_at")) {
+        this.db.exec(tokenExpirationMigration);
+      }
+    }).immediate();
+  }
 
-    // Incremental schema guard: databases created by an earlier revision of
-    // audit_events (pre ip_hash) keep working without manual intervention.
-    // Idempotent: the duplicate-column error is expected and ignored.
-    try {
-      this.db.exec("ALTER TABLE audit_events ADD COLUMN ip_hash TEXT NULL");
-    } catch {
-      // Column already exists (created by the base migration).
-    }
+  close(): void {
+    this.db.close();
   }
 
   createChallenge(input: {
@@ -152,6 +159,7 @@ export class DatabaseStore {
     tokenPrefix: string;
     createdAt: string;
     dailyLimit: number;
+    expiresAt?: string;
   }): number {
     const result = this.db
       .prepare(
@@ -164,8 +172,8 @@ export class DatabaseStore {
             created_at,
             last_used_at,
             revoked_at,
-            daily_limit
-          ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)
+            daily_limit, expires_at
+          ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)
         `
       )
       .run(
@@ -174,7 +182,8 @@ export class DatabaseStore {
         input.tokenHash,
         input.tokenPrefix,
         input.createdAt,
-        input.dailyLimit
+        input.dailyLimit,
+        input.expiresAt ?? null
       );
 
     return Number(result.lastInsertRowid);
@@ -210,7 +219,14 @@ export class DatabaseStore {
     return result.changes > 0;
   }
 
-  findValidMcpToken(tokenHash: string): McpTokenRecord | null {
+  listProvisionedTokens(): unknown[] {
+    return this.db.prepare(`
+      SELECT id, name, created_at, expires_at, last_used_at, revoked_at, daily_limit
+      FROM mcp_tokens WHERE wallet_address = ? ORDER BY id DESC
+    `).all(PROVISIONED_TOKEN_OWNER);
+  }
+
+  findValidMcpToken(tokenHash: string, nowIso = new Date().toISOString()): McpTokenRecord | null {
     const row = this.db
       .prepare(
         `
@@ -218,10 +234,11 @@ export class DatabaseStore {
           FROM mcp_tokens
           WHERE token_hash = ?
             AND revoked_at IS NULL
+            AND (expires_at IS NULL OR expires_at > ?)
           LIMIT 1
         `
       )
-      .get(tokenHash);
+      .get(tokenHash, nowIso);
 
     return (row as McpTokenRecord | undefined) ?? null;
   }
@@ -277,7 +294,28 @@ export class DatabaseStore {
       return { consumed: true, used: row.tool_calls + 1, limit: input.dailyLimit };
     });
 
-    return run();
+    return run.immediate();
+  }
+
+  tryConsumePublicQuota(input: {
+    credentialId: string;
+    usageDate: string;
+    dailyLimit: number;
+    globalLimit: number;
+  }): "consumed" | "origin" | "global" {
+    return this.db.transaction(() => {
+      const globalId = "public:global";
+      const globalUsed = this.getDailyUsage(globalId, input.usageDate)?.tool_calls ?? 0;
+      if (globalUsed >= input.globalLimit) return "global";
+
+      if (!this.tryConsumeToolQuota(input).consumed) return "origin";
+      this.tryConsumeToolQuota({ ...input, credentialId: globalId, dailyLimit: input.globalLimit });
+      return "consumed";
+    }).immediate();
+  }
+
+  purgeDailyUsage(beforeDate: string): void {
+    this.db.prepare("DELETE FROM tool_usage_daily WHERE usage_date < ?").run(beforeDate);
   }
 
   recordToolOutcome(input: {
@@ -430,17 +468,3 @@ export type AuditEventInput = {
   errorCode?: string | undefined;
   durationMs?: number | undefined;
 };
-
-function cleanupSqliteSidecars(dbPath: string): void {
-  for (const suffix of ["-journal", "-wal", "-shm"]) {
-    const sidecarPath = `${dbPath}${suffix}`;
-
-    try {
-      if (fs.existsSync(sidecarPath)) {
-        fs.rmSync(sidecarPath, { force: true });
-      }
-    } catch {
-      // Ignore stale sidecar cleanup failures and let SQLite attempt normal recovery.
-    }
-  }
-}

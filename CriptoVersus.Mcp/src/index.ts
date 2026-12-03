@@ -11,7 +11,10 @@ const config = loadConfig();
 const store = new DatabaseStore(config);
 const logger = createLogger();
 const now = () => new Date();
-const auditor = createAuditor({ store, logger, now });
+const auditor = createAuditor({
+  store, logger, now,
+  credentialRedaction: { tokenPrefix: config.tokenPrefix, adminToken: config.authToken }
+});
 const cache = new TtlCache(config.cache.maxEntries);
 const client = new CriptoVersusClient(config, { logger, cache });
 

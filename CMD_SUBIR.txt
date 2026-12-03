@@ -37,7 +37,8 @@ docker compose logs -f --tail 300 criptoversus-web
 
 
 
-# MCP: seguir CriptoVersus.Mcp/DEPLOY_CHECKLIST.md (backup SQLite, validacoes, rollback).
+# MCP Fase 1: seguir CriptoVersus.Mcp/DEPLOY_CHECKLIST.md (backup SQLite, validacoes, rollback).
+# Publicar com MCP_PUBLIC_ENABLED=false. Para alternar a flag sem build, seguir a etapa 5.9.
 cd /home/admin/stacks/criptoversus-mcp
 git fetch origin
 git restore CriptoVersus.Mcp/docker-compose.yml

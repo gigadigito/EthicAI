@@ -10,6 +10,8 @@ import {
 
 type RequestOptions = {
   unavailableMessage?: string;
+  publicAccess?: boolean;
+  onUpstreamFailure?: () => void;
   headers?: Record<string, string>;
 };
 
@@ -29,6 +31,7 @@ export type CachedFetchResult<T> = {
 
 export class CriptoVersusClient {
   private readonly semaphore: Semaphore;
+  private readonly publicSemaphore: Semaphore;
 
   constructor(
     private readonly config: AppConfig,
@@ -38,12 +41,21 @@ export class CriptoVersusClient {
     } = {}
   ) {
     this.semaphore = new Semaphore(config.maxConcurrentApiCalls);
+    this.publicSemaphore = new Semaphore(config.publicAccess.maxConcurrent);
   }
 
   async getJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const logger = this.dependencies.logger;
     const startedAt = Date.now();
+    const publicRelease = options.publicAccess
+      ? await this.publicSemaphore.acquire(this.config.apiAcquireTimeoutMs).catch(() => {
+        options.onUpstreamFailure?.();
+        throw new UpstreamServiceError("CriptoVersus API is busy. Try again shortly.");
+      })
+      : undefined;
     const release = await this.semaphore.acquire(this.config.apiAcquireTimeoutMs).catch(() => {
+      publicRelease?.();
+      options.onUpstreamFailure?.();
       throw new UpstreamServiceError("CriptoVersus API is busy. Try again shortly.");
     });
 
@@ -59,6 +71,7 @@ export class CriptoVersusClient {
             accept: "application/json",
             ...options.headers
           },
+          redirect: "error",
           signal: controller.signal
         });
 
@@ -70,7 +83,9 @@ export class CriptoVersusClient {
             throw new EndpointUnavailableError(options.unavailableMessage);
           }
 
-          const message = await safeReadErrorMessage(response);
+          const message = options.publicAccess
+            ? "CriptoVersus API returned an error."
+            : await safeReadErrorMessage(response);
           logger?.log("api_error", {
             path,
             httpStatus: response.status,
@@ -81,6 +96,7 @@ export class CriptoVersusClient {
 
         return (await response.json()) as T;
       } catch (error) {
+        options.onUpstreamFailure?.();
         if (error instanceof EndpointUnavailableError || error instanceof HttpError) {
           throw error;
         }
@@ -97,6 +113,7 @@ export class CriptoVersusClient {
       }
     } finally {
       release();
+      publicRelease?.();
     }
   }
 
@@ -140,10 +157,12 @@ export class CriptoVersusClient {
     try {
       // Resolve relative paths against the public web origin (never the
       // internal API origin) so browser-visible URLs never leak internal
-      // hostnames. Absolute URLs pass through unchanged.
-      return new URL(value, `${this.config.webBaseUrl}/`).toString();
+      // hostnames. Accept absolute URLs only on the configured Web origin.
+      const base = new URL(this.config.webBaseUrl);
+      const url = new URL(value, base);
+      return url.origin === base.origin && !url.username && !url.password ? url.toString() : "";
     } catch {
-      return value;
+      return "";
     }
   }
 }

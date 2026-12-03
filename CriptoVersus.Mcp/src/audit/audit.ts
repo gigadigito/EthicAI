@@ -26,20 +26,39 @@ export function createAuditor(dependencies: {
   store: DatabaseStore;
   logger: Logger;
   now: () => Date;
+  credentialRedaction?: { tokenPrefix: string; adminToken: string };
 }): Auditor {
-  const { store, logger, now } = dependencies;
+  const { store, logger, now, credentialRedaction } = dependencies;
+
+  const prefix = (credentialRedaction?.tokenPrefix ?? "cv_mcp_").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const generatedCredential = new RegExp(`(?:${prefix}|cv_session_)[0-9a-f]{48}`, "gi");
+  const redact = (value: string | undefined): string | undefined => {
+    const adminToken = credentialRedaction?.adminToken;
+    const clean = adminToken ? value?.replaceAll(adminToken, "[redacted]") : value;
+    return clean?.replace(generatedCredential, "[redacted]");
+  };
 
   return {
     record(event: AuditRecord): void {
-      const entry: AuditRecord = { ...event, ts: event.ts || now().toISOString() };
+      const entry: AuditRecord = {
+        ...event,
+        ts: event.ts || now().toISOString(),
+        requestId: redact(event.requestId) ?? "",
+        endpoint: redact(event.endpoint),
+        jsonrpcMethod: redact(event.jsonrpcMethod),
+        toolName: redact(event.toolName),
+        clientName: redact(event.clientName),
+        clientVersion: redact(event.clientVersion),
+        uaDeclared: redact(event.uaDeclared)
+      };
 
       try {
         store.insertAuditEvent(entry);
       } catch (error) {
         logger.log("audit_persist_failed", {
-          event: entry.event,
+          auditEvent: entry.event,
           requestId: entry.requestId,
-          reason: error instanceof Error ? error.message : "unknown"
+          reason: error instanceof Error ? error.name : "unknown"
         });
       }
 

@@ -10,6 +10,14 @@ const envSchema = z.object({
   MCP_AUTH_TOKEN: z.string().default(""),
   MCP_TOKEN_DB_PATH: z.string().min(1).default("/data/criptoversus-mcp.sqlite"),
   MCP_PUBLIC_BASE_URL: z.string().url().default("https://mcp.criptoversus.com"),
+  MCP_PUBLIC_ENABLED: z.enum(["true", "false"]).default("false"),
+  MCP_PUBLIC_DAILY_LIMIT: z.coerce.number().int().positive().default(20),
+  MCP_PUBLIC_TOOL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(6),
+  MCP_PUBLIC_REQUEST_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
+  MCP_PUBLIC_GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(300),
+  MCP_PUBLIC_MAX_CONCURRENT_API_REQUESTS: z.coerce.number().int().positive().default(2),
+  MCP_PUBLIC_MAX_RESULTS: z.coerce.number().int().min(1).max(50).default(10),
+  MCP_PUBLIC_ORIGIN_HMAC_SECRET: z.string().default(""),
   MCP_TOKEN_PREFIX: z.string().min(1).default("cv_mcp_"),
   MCP_TOKEN_DEFAULT_DAILY_LIMIT: z.coerce.number().int().positive().default(1000),
   MCP_ADMIN_DAILY_LIMIT: z.coerce.number().int().positive().default(10000),
@@ -47,6 +55,16 @@ export type AppConfig = {
   tokenPrefix: string;
   tokenDefaultDailyLimit: number;
   adminDailyLimit: number;
+  publicAccess: {
+    enabled: boolean;
+    dailyLimit: number;
+    toolRate: number;
+    requestRate: number;
+    globalDailyLimit: number;
+    maxConcurrent: number;
+    maxResults: number;
+    originSecret: string;
+  };
   apiTimeoutMs: number;
   apiAcquireTimeoutMs: number;
   maxConcurrentApiCalls: number;
@@ -90,7 +108,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const authToken = values.MCP_AUTH_TOKEN.trim();
   const isOpenMode = authToken.length === 0 && values.NODE_ENV !== "production";
 
+  if (values.MCP_PUBLIC_ENABLED === "true" && values.MCP_TRUST_PROXY_HOPS > 0 &&
+      values.MCP_PUBLIC_ORIGIN_HMAC_SECRET.length < 32) {
+    throw new ConfigurationError("Trusted public origins require an HMAC secret of at least 32 characters.");
+  }
+
   return {
+    publicAccess: {
+      enabled: values.MCP_PUBLIC_ENABLED === "true",
+      dailyLimit: values.MCP_PUBLIC_DAILY_LIMIT,
+      toolRate: values.MCP_PUBLIC_TOOL_RATE_LIMIT_PER_MINUTE,
+      requestRate: values.MCP_PUBLIC_REQUEST_RATE_LIMIT_PER_MINUTE,
+      globalDailyLimit: values.MCP_PUBLIC_GLOBAL_DAILY_LIMIT,
+      maxConcurrent: values.MCP_PUBLIC_MAX_CONCURRENT_API_REQUESTS,
+      maxResults: values.MCP_PUBLIC_MAX_RESULTS,
+      originSecret: values.MCP_PUBLIC_ORIGIN_HMAC_SECRET
+    },
     apiBaseUrl: values.CRIPTO_VERSUS_API_BASE_URL.replace(/\/+$/, ""),
     webBaseUrl: values.CRIPTO_VERSUS_WEB_BASE_URL.replace(/\/+$/, ""),
     serverName: values.MCP_SERVER_NAME,
@@ -129,7 +162,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: values.PORT,
     nodeEnv: values.NODE_ENV,
     isOpenMode,
-    publicOrigin: new URL(values.CRIPTO_VERSUS_API_BASE_URL).origin,
+    publicOrigin: new URL(values.MCP_PUBLIC_BASE_URL).origin,
     requestTimeoutMs: values.MCP_API_TIMEOUT_MS
   };
 }

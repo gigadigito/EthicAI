@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { normalizeCacheKey } from "../http/ttlCache.js";
-import { registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
+import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchPublicUrls } from "../publicUrls.js";
 import { formatToolErrorResult, HttpError, NotFoundError, toToolJsonResult } from "../utils/errors.js";
 
@@ -129,9 +129,10 @@ export function registerGetMatchStatsTool(
           cacheKey,
           ctx.config.cache.matchStatsTtlMs,
           async () => {
+            const options = toolUpstreamOptions(ctx);
             const [match, events] = await Promise.all([
-              ctx.client.getJson<MatchApiItem>(`/api/matches/${id}`),
-              ctx.client.getJson<ScoreEventApiItem[]>(`/api/matches/${id}/score-events`)
+              ctx.client.getJson<MatchApiItem>(`/api/matches/${id}`, options),
+              ctx.client.getJson<ScoreEventApiItem[]>(`/api/matches/${id}/score-events`, options)
             ]);
 
             return { match, events };

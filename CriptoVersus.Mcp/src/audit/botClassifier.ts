@@ -98,7 +98,7 @@ export function classifyClient(input: {
 }): ClientClassification {
   const userAgent = sanitizeUserAgent(input.userAgent);
   const clientName = sanitizeText(input.clientName, 80);
-  const identityVerified = input.authKind === "mcp-wallet" || input.authKind === "mcp-admin";
+  const identityVerified = input.authKind === "mcp-wallet" || input.authKind === "mcp-developer" || input.authKind === "mcp-admin";
 
   const byUserAgent = classifyByUserAgent(userAgent);
   if (byUserAgent) {

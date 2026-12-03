@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { normalizeCacheKey } from "../http/ttlCache.js";
-import { registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
+import { toolUpstreamOptions, registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchPublicUrls } from "../publicUrls.js";
 import { formatToolErrorResult, toToolJsonResult } from "../utils/errors.js";
 
@@ -39,10 +39,30 @@ type MatchApiItem = {
   pctB?: number | null;
 };
 
+const publicMatchSchema = z.object({
+  matchId: z.number().int().positive(),
+  homeSymbol: z.string(),
+  awaySymbol: z.string(),
+  score: z.string(),
+  status: z.literal("Ongoing"),
+  minute: z.number().finite(),
+  elapsedMinutes: z.number().finite(),
+  remainingMinutes: z.number().finite(),
+  startTimeUtc: z.string().nullable(),
+  scheduledEndTimeUtc: z.string().nullable(),
+  scoreUpdatedAtUtc: z.string().nullable(),
+  pctA: z.number().finite().nullable(),
+  pctB: z.number().finite().nullable(),
+  publicUrl: z.string(),
+  publicUrls: z.record(z.string())
+});
+
 export function registerGetLiveMatchesTool(
   server: Parameters<typeof registerInstrumentedTool>[0],
   ctx: ToolContext
 ): void {
+  const maxResults = ctx.scope.plan === "public" ? ctx.config.publicAccess.maxResults : 50;
+  const defaultLimit = Math.min(10, maxResults);
   registerInstrumentedTool(
     server,
     ctx,
@@ -52,22 +72,23 @@ export function registerGetLiveMatchesTool(
       description:
         "Returns matches currently in progress at CriptoVersus (status Ongoing). Includes assets, score, elapsed time and public URLs. Read-only.",
       inputSchema: {
-        limit: z.number().int().positive().max(50).default(10)
+        limit: z.number().int().positive().max(maxResults).default(defaultLimit)
       },
       annotations: {
         readOnlyHint: true,
         idempotentHint: true
       }
     },
-    async ({ limit = 10 }) => {
+    async ({ limit = defaultLimit }) => {
       try {
-        const cappedLimit = Math.min(50, Math.max(1, Number(limit) || 10));
+        const cappedLimit = Math.min(maxResults, Math.max(1, Number(limit) || defaultLimit));
         const { value, cachedAt, cacheHit } = await ctx.client.getJsonCached<MatchApiItem[]>(
           `/api/matches?status=Ongoing&take=${cappedLimit}`,
           {
             key: normalizeCacheKey("live_matches", { limit: cappedLimit }),
             ttlMs: ctx.config.cache.liveMatchesTtlMs
-          }
+          },
+          toolUpstreamOptions(ctx)
         );
 
         const items = Array.isArray(value) ? value : [];
@@ -103,9 +124,15 @@ export function registerGetLiveMatchesTool(
             };
           });
 
-        return toToolJsonResult({ matches, cachedAt, cacheHit });
+        return toToolJsonResult({
+          matches: ctx.scope.plan === "public" ? publicMatchSchema.array().parse(matches) : matches,
+          cachedAt,
+          cacheHit
+        });
       } catch (error) {
-        return formatToolErrorResult(error);
+        return ctx.scope.plan === "public"
+          ? { content: [{ type: "text", text: "Unable to read CriptoVersus matches." }], isError: true }
+          : formatToolErrorResult(error);
       }
     }
   );

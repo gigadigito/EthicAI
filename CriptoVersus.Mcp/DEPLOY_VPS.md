@@ -4,10 +4,10 @@ Este projeto foi preparado para deploy manual posterior.
 
 Nenhum comando desta entrega acessa ou altera a sua VPS automaticamente.
 
-> **Publicacao a partir da Fase 0:** seguir o procedimento completo em
+> **Publicacao da Fase 1:** seguir o procedimento completo em
 > [`DEPLOY_CHECKLIST.md`](DEPLOY_CHECKLIST.md) — verificacao do Git, backup
 > consistente do SQLite (WAL), build, validacao das quatro ferramentas,
-> verificacao de auditoria e rollback. Os passos abaixo continuam validos como
+> verificacao de auditoria, ativacao da flag e rollback. Os passos abaixo continuam validos como
 > referencia rapida da estrutura do stack.
 
 ## 1. Copiar ou atualizar o codigo
@@ -41,7 +41,7 @@ Defina pelo menos:
 ```env
 CRIPTO_VERSUS_API_BASE_URL=http://criptoversus-api:8080
 MCP_PUBLIC_BASE_URL=https://mcp.criptoversus.com
-MCP_AUTH_TOKEN=SEU_TOKEN_ADMIN_OPCIONAL
+MCP_AUTH_TOKEN=SEU_TOKEN_INDIVIDUAL
 MCP_TOKEN_DB_PATH=/data/criptoversus-mcp.sqlite
 MCP_TOKEN_PREFIX=cv_mcp_
 MCP_TOKEN_DEFAULT_DAILY_LIMIT=1000
@@ -89,11 +89,11 @@ Resposta esperada:
 }
 ```
 
-Teste do token admin legado:
+Teste com um token individual descartável:
 
 ```bash
 curl -X POST "http://127.0.0.1:8787/mcp" \
-  -H "Authorization: Bearer SEU_TOKEN_ADMIN_OPCIONAL" \
+  -H "Authorization: Bearer SEU_TOKEN_INDIVIDUAL" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}"
@@ -118,3 +118,7 @@ Configurar:
 - gera um token `cv_mcp_*`
 - usa esse token em Claude, Cursor ou OpenHands
 - pode listar e revogar o token depois
+
+## Acesso Public
+
+O primeiro rollout da Fase 1 usa `MCP_PUBLIC_ENABLED=false`. Use a etapa 5.9 de [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md) para ativar e desativar sem build. Mantenha a porta MCP somente na rede Docker existente e preserve o acesso da API a partir do MCP. O primeiro rollout compartilha limites entre origens públicas até que a cadeia de proxies seja validada.

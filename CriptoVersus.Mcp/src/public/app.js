@@ -2,7 +2,8 @@ const state = {
   sessionToken: localStorage.getItem("cv_mcp_session_token") ?? "",
   walletAddress: localStorage.getItem("cv_mcp_wallet_address") ?? "",
   language: resolveInitialLanguage(),
-  tokenList: []
+  tokenList: [],
+  access: null
 };
 
 const elements = {
@@ -23,6 +24,14 @@ const elements = {
 
 const translations = {
   en: {
+    copyEndpoint: "Copy endpoint",
+    endpointCopied: "Endpoint copied.",
+    endpointCopyFailed: "Could not copy the endpoint.",
+    publicUnavailable: "Access status unavailable.",
+    publicDisabled: "Currently disabled.",
+    publicEnabled: "No wallet required. get_live_matches and get_hot_matches. Up to {maxResults} results, {dailyLimit} calls per UTC day, {toolRate} tool calls/min and {requestRate} requests/min per origin or shared budget. Global limit of {globalDailyLimit} calls per UTC day.",
+    developerPlan: "All four tools with a personal token issued via Solana or by an administrator. Default: {limit} calls per UTC day.",
+    premiumFuture: "Planned.",
     pageTitle: "CriptoVersus MCP",
     developerAccess: "Developer Access",
     title: "CriptoVersus MCP",
@@ -74,6 +83,14 @@ const translations = {
     revokedAt: "Revoked at"
   },
   pt: {
+    copyEndpoint: "Copiar endereço",
+    endpointCopied: "Endereço copiado.",
+    endpointCopyFailed: "Não foi possível copiar o endereço.",
+    publicUnavailable: "Estado do acesso indisponível.",
+    publicDisabled: "Desabilitado no momento.",
+    publicEnabled: "Carteira opcional. get_live_matches e get_hot_matches. Até {maxResults} resultados, {dailyLimit} chamadas por dia UTC, {toolRate} chamadas de ferramentas/min e {requestRate} requisições/min por origem ou orçamento compartilhado. Limite global de {globalDailyLimit} chamadas por dia UTC.",
+    developerPlan: "As quatro ferramentas com token individual emitido via Solana ou por um administrador. Padrão de {limit} chamadas por dia UTC.",
+    premiumFuture: "Planejado.",
     pageTitle: "CriptoVersus MCP",
     developerAccess: "Acesso para desenvolvedores",
     title: "CriptoVersus MCP",
@@ -131,6 +148,14 @@ document.addEventListener("DOMContentLoaded", () => {
   applyTranslations();
   renderInstallExample();
   renderWalletStatus();
+  fetch("/access", { cache: "no-store" })
+    .then((response) => response.ok ? response.json() : null)
+    .then((access) => {
+      state.access = access;
+      renderAccess();
+      renderInstallExample(elements.tokenValue.textContent || "YOUR_TOKEN");
+    })
+    .catch(() => renderAccess());
 
   if (state.sessionToken) {
     loadTokens().catch((error) => {
@@ -146,6 +171,15 @@ function bindEvents() {
   elements.langEnButton.addEventListener("click", () => setLanguage("en"));
   elements.tokenForm.addEventListener("submit", handleCreateToken);
   elements.copyTokenButton.addEventListener("click", copyTokenToClipboard);
+  document.getElementById("copyEndpointButton").addEventListener("click", async () => {
+    const status = document.getElementById("endpointCopyStatus");
+    try {
+      await navigator.clipboard.writeText(document.getElementById("endpointUrl").textContent);
+      status.textContent = t("endpointCopied");
+    } catch {
+      status.textContent = t("endpointCopyFailed");
+    }
+  });
 }
 
 async function connectWallet() {
@@ -304,7 +338,7 @@ function renderInstallExample(token = "YOUR_TOKEN") {
       criptoversus: {
         transport: {
           type: "streamable-http",
-          url: `${window.location.origin}/mcp`,
+          url: state.access?.endpoint ?? `${window.location.origin}/mcp`,
           headers: {
             Authorization: `Bearer ${token}`
           }
@@ -471,7 +505,25 @@ function setLanguage(language) {
   renderTokenList(state.tokenList);
 }
 
+function renderAccess() {
+  const access = state.access;
+  const example = document.getElementById("publicInstallExample");
+  const endpoint = document.getElementById("endpointUrl");
+  if (access) endpoint.textContent = access.endpoint;
+  document.getElementById("publicAccessStatus").textContent = !access
+    ? t("publicUnavailable")
+    : t(access.public.enabled ? "publicEnabled" : "publicDisabled", access.public);
+  document.getElementById("developerAccessStatus").textContent = access
+    ? t("developerPlan", { limit: access.developerDailyLimit })
+    : "";
+  example.hidden = !access?.public.enabled;
+  example.textContent = example.hidden ? "" : JSON.stringify({
+    mcpServers: { criptoversus: { type: "http", url: access.endpoint } }
+  }, null, 2);
+}
+
 function applyTranslations() {
+  renderAccess();
   const locale = translations[state.language] ?? translations.en;
   document.documentElement.lang = state.language;
   document.title = locale.pageTitle;

@@ -75,12 +75,14 @@ export async function startTestApp(options: {
   apiBaseUrl: string;
   env?: Record<string, string>;
   startIso?: string;
+  dbPath?: string;
+  preserveDatabase?: boolean;
 }): Promise<TestApp> {
   const clock = createTestClock(options.startIso);
   const logLines: string[] = [];
   const dbDir = path.join(tempBaseDir(), "criptoversus-mcp-tests");
   fs.mkdirSync(dbDir, { recursive: true });
-  const dbPath = path.join(dbDir, `test-${crypto.randomUUID()}.sqlite`);
+  const dbPath = options.dbPath ?? path.join(dbDir, `test-${crypto.randomUUID()}.sqlite`);
 
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: "production",
@@ -107,7 +109,10 @@ export async function startTestApp(options: {
     now: () => clock.now()
   });
   const now = () => clock.now();
-  const auditor = createAuditor({ store, logger, now });
+  const auditor = createAuditor({
+    store, logger, now,
+    credentialRedaction: { tokenPrefix: config.tokenPrefix, adminToken: config.authToken }
+  });
   const cache = new TtlCache(config.cache.maxEntries, () => clock.now().getTime());
   const client = new CriptoVersusClient(config, { logger, cache });
   const app = createApp({ config, store, logger, auditor, cache, client, now });
@@ -200,6 +205,8 @@ export async function startTestApp(options: {
     lastCredentialId: "",
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      store.close();
+      if (options.preserveDatabase) return;
       for (const suffix of ["", "-journal", "-wal", "-shm"]) {
         try {
           fs.rmSync(`${dbPath}${suffix}`, { force: true });

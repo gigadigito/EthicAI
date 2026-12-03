@@ -6,12 +6,25 @@ import { registerGetLiveMatchesTool } from "../tools/getLiveMatches.js";
 import { registerGetMatchStatsTool } from "../tools/getMatchStats.js";
 import { registerGetRankingsTool } from "../tools/getRankings.js";
 
-export const KNOWN_TOOL_NAMES = new Set([
-  "get_live_matches",
-  "get_hot_matches",
-  "get_match_stats",
-  "get_rankings"
-]);
+const toolCatalog = [
+  { name: "get_live_matches", access: "public", register: registerGetLiveMatchesTool },
+  { name: "get_hot_matches", access: "public", register: registerGetHotMatchesTool },
+  { name: "get_match_stats", access: "developer", register: registerGetMatchStatsTool },
+  { name: "get_rankings", access: "developer", register: registerGetRankingsTool }
+] as const;
+
+const planLevel = { public: 0, developer: 1, premium: 2 } as const;
+export type AccessPlan = keyof typeof planLevel;
+
+export function getAccessPlan(authKind: string): AccessPlan {
+  return authKind === "mcp-public" ? "public" : "developer";
+}
+
+export function getToolAccess(plan: AccessPlan, name: unknown): "allowed" | "forbidden" | "unknown" {
+  const tool = toolCatalog.find((entry) => entry.name === name);
+  if (!tool) return "unknown";
+  return planLevel[plan] >= planLevel[tool.access] ? "allowed" : "forbidden";
+}
 
 /**
  * Creates a per-request McpServer. The transport is stateless, so each HTTP
@@ -30,10 +43,11 @@ export function createMcpServer(ctx: ToolContext): McpServer {
     }
   );
 
-  registerGetLiveMatchesTool(server, ctx);
-  registerGetHotMatchesTool(server, ctx);
-  registerGetMatchStatsTool(server, ctx);
-  registerGetRankingsTool(server, ctx);
+  for (const tool of toolCatalog) {
+    if (getToolAccess(ctx.scope.plan, tool.name) === "allowed") {
+      tool.register(server, ctx);
+    }
+  }
 
   return server;
 }

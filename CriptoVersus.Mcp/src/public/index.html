@@ -94,6 +94,13 @@
             <span data-i18n="securityNotes">Security notes</span>
             <h2 data-i18n="mcpEndpoint">MCP Endpoint</h2>
           </div>
+          <p><code id="endpointUrl">https://mcp.criptoversus.com/mcp</code></p>
+          <button id="copyEndpointButton" type="button" class="button button--ghost" data-i18n="copyEndpoint">Copy endpoint</button>
+          <p id="endpointCopyStatus" role="status"></p>
+          <p><strong>Public</strong> <span id="publicAccessStatus" role="status"></span></p>
+          <pre id="publicInstallExample" hidden></pre>
+          <p><strong>Developer</strong> <span id="developerAccessStatus"></span></p>
+          <p><strong>Premium</strong> <span data-i18n="premiumFuture">Planned.</span></p>
           <p class="usage-copy" data-i18n="endpointDescription">
             Streamable HTTP endpoint: <code>/mcp</code><br />
             Health check: <code>/health</code>

@@ -1,4 +1,4 @@
-# CriptoVersus MCP — Procedimento de Publicação (Fase 0)
+# CriptoVersus MCP — Procedimento de Publicação (Fase 1)
 
 Procedimento manual e seguro para publicar **somente** o MCP na VPS.
 Revisão de `DEPLOY_VPS.md` e `CMD_SUBIR.txt`. **Não executar sem autorização explícita.**
@@ -196,6 +196,14 @@ e evento `rate_limited` nos logs.
 
 ---
 
+## 5.9 Publicação e ativação da Fase 1
+
+1. Publicar primeiro com `MCP_PUBLIC_ENABLED=false` no arquivo de ambiente protegido. Preservar o volume SQLite e manter `MCP_TRUST_PROXY_HOPS=0` enquanto a cadeia de origem estiver pendente.
+2. Confirmar `/access` com Public desabilitado, POST anônimo com 401 e as quatro ferramentas usando um token individual e um cliente MCP Streamable HTTP. Emitir, listar e revogar um token descartável pela CLI em terminal protegido. Conferir a auditoria.
+3. Após revisão, definir `MCP_PUBLIC_ENABLED=true` e executar `docker compose up -d --no-build --force-recreate criptoversus-mcp`. A recriação recarrega o arquivo de ambiente. Reiniciar o mesmo container mantém as variáveis anteriores.
+4. Conferir `/access` e o portal, conectar o SDK/Inspector sem Authorization, listar e chamar as duas ferramentas e confirmar o bloqueio de uma chamada direta a `get_match_stats`. Conferir HTTP 401 com credencial inválida, HTTP 403 com Origin estrangeiro e o limite público registrado na auditoria. Confirmar o fluxo Developer em paralelo.
+5. Para desativação imediata, definir `MCP_PUBLIC_ENABLED=false` e repetir a recriação sem build. Confirmar 401 no POST anônimo e o estado desabilitado no portal. As quotas persistidas permanecem até a retenção.
+
 ## 6. Rollback (sem descartar alterações locais não relacionadas)
 
 Ao primeiro sinal de falha em qualquer verificação acima, restaurar **apenas** o conteúdo
@@ -223,10 +231,7 @@ rm -f data/criptoversus-mcp.sqlite-wal data/criptoversus-mcp.sqlite-shm
 docker compose start criptoversus-mcp
 ```
 
-Compatibilidade de rollback: as migrations desta fase são aditivas e idempotentes
-(`CREATE TABLE IF NOT EXISTS`). O código anterior opera normalmente sobre o banco novo
-(tabelas `tool_usage_daily`/`audit_events` ficam sem uso, sem dano). Nenhum dado de token
-é afetado.
+O rollback da imagem pode conservar o SQLite migrado. A coluna nullable `mcp_tokens.expires_at` preserva tokens Solana. O hash com domínio próprio impede o reconhecimento de tokens da CLI pelo runtime anterior, inclusive tokens expirados. Com a imagem da Fase 1 restaurada, esses tokens voltam a obedecer seus metadados. Restaure backup somente se houver problema no SQLite e após avaliar a perda de emissões, revogações e consumo posteriores ao snapshot.
 
 ---
 

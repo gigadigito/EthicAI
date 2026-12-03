@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isIP } from "node:net";
 import express, {
   type Express,
   type NextFunction,
@@ -14,7 +15,7 @@ import type { AppConfig } from "./config.js";
 import type { DatabaseStore } from "./db/database.js";
 import { CriptoVersusClient } from "./http/criptoversusClient.js";
 import { TtlCache } from "./http/ttlCache.js";
-import { createMcpServer, KNOWN_TOOL_NAMES } from "./mcp/serverFactory.js";
+import { createMcpServer, getAccessPlan, getToolAccess } from "./mcp/serverFactory.js";
 import type { RequestScope, ToolContext } from "./mcp/toolContext.js";
 import { registerAuthRoutes } from "./routes/authRoutes.js";
 import { registerTokenRoutes } from "./routes/tokenRoutes.js";
@@ -23,6 +24,7 @@ import type { Logger } from "./utils/logger.js";
 import { sanitizeText, sanitizeUserAgent } from "./utils/logger.js";
 import { FixedWindowLimiter, type RateLimitDecision } from "./utils/rateLimit.js";
 import {
+  ForbiddenError,
   getPublicErrorMessage,
   getRetryAfterSeconds,
   getStatusCode,
@@ -66,25 +68,23 @@ function resolveRequestId(req: Request): string {
  * addresses are never blocked.
  */
 export function resolveClientIp(req: Request, trustProxyHops: number): string {
-  if (trustProxyHops > 0) {
-    const forwarded = req.header("x-forwarded-for");
-    if (forwarded) {
-      const parts = forwarded
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean);
-      const index = parts.length - trustProxyHops;
-      const candidate = index >= 0 ? parts[index] : undefined;
-      if (candidate && IP_ADDRESS_PATTERN.test(candidate)) {
-        return candidate;
-      }
-    }
-  }
-
-  return req.socket.remoteAddress ?? "unknown";
+  return resolveForwardedIp(req, trustProxyHops) ?? req.socket.remoteAddress ?? "unknown";
 }
 
-const IP_ADDRESS_PATTERN = /^[0-9a-fA-F:.]{3,45}$/;
+function resolveForwardedIp(req: Request, trustProxyHops: number): string | undefined {
+  if (trustProxyHops === 0) return undefined;
+  const parts = req.header("x-forwarded-for")?.split(",");
+  const candidate = parts?.at(-trustProxyHops)?.trim();
+  return candidate && !candidate.includes("%") && isIP(candidate) ? candidate : undefined;
+}
+
+function publicOriginId(req: Request, config: AppConfig): string {
+  const ip = resolveForwardedIp(req, config.trustProxyHops);
+  if (!ip) return "shared";
+  // WHATWG URL canonicalizes equivalent IPv6 spellings.
+  const canonical = isIP(ip) === 6 ? new URL(`http://[${ip}]/`).hostname : ip;
+  return crypto.createHmac("sha256", config.publicAccess.originSecret).update(canonical).digest("hex");
+}
 
 /**
  * Truncated SHA-256 of the resolved client IP for audit correlation (proxy
@@ -125,7 +125,7 @@ export function createApp(deps: AppDependencies): Express {
     next();
   });
 
-  registerWebRoutes(app);
+  registerWebRoutes(app, config);
 
   app.get("/health", (_req, res) => {
     res.json({
@@ -141,6 +141,16 @@ export function createApp(deps: AppDependencies): Express {
   const mcpGlobalLimiter = new FixedWindowLimiter(config.rateLimit.global, windowMs, () => now().getTime());
   const mcpIpLimiter = new FixedWindowLimiter(config.rateLimit.mcpPerIp, windowMs, () => now().getTime());
   const mcpTokenLimiter = new FixedWindowLimiter(config.rateLimit.mcpPerToken, windowMs, () => now().getTime());
+
+  const publicRequestLimiter = new FixedWindowLimiter(config.publicAccess.requestRate, 60_000, () => now().getTime());
+  const publicToolLimiter = new FixedWindowLimiter(config.publicAccess.toolRate, 60_000, () => now().getTime());
+
+  const validateOrigin = (req: Request, _res: Response, next: NextFunction): void => {
+    const origin = req.header("origin");
+    next(origin !== undefined && origin !== config.publicOrigin
+      ? new ForbiddenError("Invalid MCP Origin.")
+      : undefined);
+  };
 
   const ipRateLimited = (
     limiter: FixedWindowLimiter,
@@ -186,7 +196,8 @@ export function createApp(deps: AppDependencies): Express {
   const mcpPreAuthLimiter = (req: Request, res: Response, next: NextFunction): void => {
     const requestId = (res.locals as McpRequestLocals).requestId ?? "unknown";
     const ip = resolveClientIp(req, config.trustProxyHops);
-    const ipHash = ipHashOf(ip);
+    const isPublic = config.publicAccess.enabled && req.header("authorization") === undefined;
+    const ipHash = isPublic ? publicOriginId(req, config) : ipHashOf(ip);
     const uaCategory = classifyClient({ userAgent: req.header("user-agent") }).category;
 
     const globalDecision = mcpGlobalLimiter.consume("global");
@@ -223,7 +234,7 @@ export function createApp(deps: AppDependencies): Express {
       return;
     }
 
-    if (!req.header("authorization")) {
+    if (req.header("authorization") === undefined) {
       const ipDecision = mcpIpLimiter.consume(`ip:${ip}`);
       if (!ipDecision.allowed) {
         auditor.record({
@@ -247,14 +258,18 @@ export function createApp(deps: AppDependencies): Express {
   app.post(
     "/mcp",
     mcpPreAuthLimiter,
-    createMcpAuthMiddleware(config, store),
+    validateOrigin,
+    createMcpAuthMiddleware(config, store, now),
     async (req: Request, res: Response, next: NextFunction) => {
       const requestId = (res.locals as McpRequestLocals).requestId ?? "unknown";
       const startedAtMs = Date.now();
       const usageDate = now().toISOString().slice(0, 10);
 
       const authKind = res.locals.authKind ?? "unknown";
-      const credentialId = res.locals.credentialId ?? "unknown";
+      const plan = getAccessPlan(authKind);
+      const isPublic = plan === "public";
+      const originId = isPublic ? publicOriginId(req, config) : undefined;
+      const credentialId = isPublic ? `public:origin:${originId}` : res.locals.credentialId ?? "unknown";
 
       const body = (req.body ?? {}) as {
         method?: unknown;
@@ -270,6 +285,11 @@ export function createApp(deps: AppDependencies): Express {
         jsonrpcMethod === "tools/call" && typeof body.params?.name === "string"
           ? sanitizeText(body.params.name, 80)
           : undefined;
+
+      // Preserve Phase 0 quota accounting for authenticated name variants.
+      const toolAccess = isPublic
+        ? getToolAccess(plan, body.method === "tools/call" ? body.params?.name : undefined)
+        : getToolAccess(plan, toolName);
 
       // The transport is stateless: client info is captured only when the
       // current request carries it (initialize params or _meta hints).
@@ -292,6 +312,8 @@ export function createApp(deps: AppDependencies): Express {
         requestId,
         credentialId,
         authKind,
+        plan,
+        usageDate,
         classification,
         clientName,
         clientVersion,
@@ -312,7 +334,7 @@ export function createApp(deps: AppDependencies): Express {
         clientVersion,
         uaCategory: classification.category,
         uaDeclared: classification.declaredIdentity,
-        ipHash: ipHashOf(resolveClientIp(req, config.trustProxyHops))
+        ipHash: originId ?? ipHashOf(resolveClientIp(req, config.trustProxyHops))
       });
 
       auditor.record({
@@ -362,7 +384,20 @@ export function createApp(deps: AppDependencies): Express {
       // Rate limiting for authenticated requests: per credential. Anonymous
       // and invalid-credential traffic is bounded by the pre-auth origin
       // budget (and, for failed credentials, by the error handler).
-      if (credentialId !== "anonymous") {
+      if (isPublic) {
+        const requestDecision = publicRequestLimiter.consume(credentialId);
+        const decision = requestDecision.allowed && body.method === "tools/call"
+          ? publicToolLimiter.consume(credentialId)
+          : requestDecision;
+        if (!decision.allowed) {
+          auditor.record({
+            ts: now().toISOString(), requestId, event: "rate_limited", endpoint: "/mcp",
+            authKind, credentialId, toolName, httpStatus: 429
+          });
+          sendRateLimited(res, decision, "Public rate limit reached. Retry later.");
+          return;
+        }
+      } else if (credentialId !== "anonymous") {
         const tokenDecision = mcpTokenLimiter.consume(`cred:${credentialId}`);
         if (!tokenDecision.allowed) {
           recordRejected();
@@ -387,7 +422,31 @@ export function createApp(deps: AppDependencies): Express {
       // limited and audited. Admin credentials follow MCP_ADMIN_DAILY_LIMIT
       // (explicit finite policy, documented in README).
       let quotaConsumedForTool = false;
-      if (toolName && KNOWN_TOOL_NAMES.has(toolName)) {
+      if (toolAccess === "forbidden") {
+        auditor.record({
+          ts: now().toISOString(), requestId, event: "tool_forbidden", endpoint: "/mcp",
+          authKind, credentialId, toolName
+        });
+      }
+
+      if (isPublic && toolAccess === "allowed") {
+        const quota = store.tryConsumePublicQuota({
+          credentialId, usageDate,
+          dailyLimit: config.publicAccess.dailyLimit,
+          globalLimit: config.publicAccess.globalDailyLimit
+        });
+        if (quota !== "consumed") {
+          auditor.record({
+            ts: now().toISOString(), requestId,
+            event: quota === "global" ? "public_global_quota_exceeded" : "public_quota_exceeded",
+            authKind, credentialId, toolName, httpStatus: 429
+          });
+          res.setHeader("Retry-After", String(secondsUntilNextUtcMidnight(now())));
+          res.status(429).json({ error: "Public daily tool quota exceeded. Retry after the UTC reset." });
+          return;
+        }
+        quotaConsumedForTool = true;
+      } else if (toolAccess === "allowed") {
         const dailyLimit =
           res.locals.dailyLimit ??
           (credentialId === "admin" ? config.adminDailyLimit : config.tokenDefaultDailyLimit);
@@ -421,7 +480,7 @@ export function createApp(deps: AppDependencies): Express {
         }
 
         quotaConsumedForTool = true;
-      } else if (jsonrpcMethod) {
+      } else if (!isPublic && jsonrpcMethod) {
         store.recordProtocolRequest({ credentialId, usageDate });
       }
 
@@ -456,12 +515,11 @@ export function createApp(deps: AppDependencies): Express {
           // (protocol-level rejection after quota consumption) is recorded as
           // a failed execution so that calls == success + fail stays true.
           if (quotaConsumedForTool && !scope.toolOutcomeRecorded && toolName) {
-            store.recordToolOutcome({
-              credentialId,
-              usageDate,
-              success: false,
-              durationMs
-            });
+            try {
+              store.recordToolOutcome({ credentialId, usageDate, success: false, durationMs });
+            } catch {
+              logger.error("tool_outcome_persist_failed", { requestId });
+            }
             auditor.record({
               ts: now().toISOString(),
               requestId,
@@ -495,12 +553,21 @@ export function createApp(deps: AppDependencies): Express {
           });
         });
 
-        await transport.handleRequest(req, res, req.body);
+        // The SDK's object schema expects an object even when all fields
+        // have defaults. MCP permits omitting the arguments field.
+        const message = isPublic && toolAccess === "allowed" && req.body.params.arguments === undefined
+          ? { ...req.body, params: { ...req.body.params, arguments: {} } }
+          : req.body;
+        await transport.handleRequest(req, res, message);
       } catch (error) {
         next(error);
       }
     }
   );
+
+  app.all("/mcp", mcpPreAuthLimiter, validateOrigin, (_req, res) => {
+    res.setHeader("Allow", "POST").sendStatus(405);
+  });
 
   app.use((req, res) => {
     res.status(404).json({
@@ -514,7 +581,10 @@ export function createApp(deps: AppDependencies): Express {
     const message = getPublicErrorMessage(error);
     const retryAfterSeconds = getRetryAfterSeconds(error);
     const isQuota = error instanceof QuotaExceededError;
-    const ipHash = ipHashOf(resolveClientIp(req, config.trustProxyHops));
+    const isMcp = req.path.toLowerCase().replace(/\/$/, "") === "/mcp";
+    const isPublic = isMcp && config.publicAccess.enabled &&
+      req.header("authorization") === undefined;
+    const ipHash = isPublic ? publicOriginId(req, config) : ipHashOf(resolveClientIp(req, config.trustProxyHops));
 
     // Failed credential attempts on /mcp count against the per-origin budget
     // so invalid-token floods cannot bypass rate limiting. Credential-less
@@ -522,7 +592,7 @@ export function createApp(deps: AppDependencies): Express {
     // credentials are bounded per credential.
     if (
       statusCode === 401 &&
-      req.path === "/mcp" &&
+      isMcp &&
       req.header("authorization") !== undefined
     ) {
       const ip = resolveClientIp(req, config.trustProxyHops);

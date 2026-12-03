@@ -9,10 +9,14 @@ import type { CriptoVersusClient } from "../http/criptoversusClient.js";
 import type { TtlCache } from "../http/ttlCache.js";
 import type { Logger } from "../utils/logger.js";
 
+import type { AccessPlan } from "./serverFactory.js";
+
 export type RequestScope = {
   requestId: string;
   credentialId: string;
   authKind: string;
+  plan: AccessPlan;
+  usageDate: string;
   classification: ClientClassification;
   clientName?: string | undefined;
   clientVersion?: string | undefined;
@@ -30,6 +34,19 @@ export type ToolContext = {
   now: () => Date;
   scope: RequestScope;
 };
+
+export function toolUpstreamOptions(ctx: ToolContext) {
+  return {
+    publicAccess: ctx.scope.plan === "public",
+    onUpstreamFailure: () => ctx.auditor.record({
+      ts: ctx.now().toISOString(),
+      requestId: ctx.scope.requestId,
+      event: "tool_upstream_failed",
+      authKind: ctx.scope.authKind,
+      credentialId: ctx.scope.credentialId
+    })
+  };
+}
 
 export type ToolHandler = (args: Record<string, unknown>) => Promise<CallToolResult>;
 
@@ -60,7 +77,7 @@ export function registerInstrumentedTool(
     definition as unknown as Parameters<McpServer["registerTool"]>[1],
     async (args: Record<string, unknown>) => {
       const startedAtMs = Date.now();
-      const usageDate = ctx.now().toISOString().slice(0, 10);
+      const { usageDate } = ctx.scope;
 
       ctx.auditor.record({
         ts: ctx.now().toISOString(),
@@ -76,18 +93,21 @@ export function registerInstrumentedTool(
         uaDeclared: ctx.scope.classification.declaredIdentity
       });
 
+      const recordOutcome = (success: boolean, durationMs: number): void => {
+        ctx.scope.toolOutcomeRecorded = true;
+        try {
+          ctx.store.recordToolOutcome({ credentialId: ctx.scope.credentialId, usageDate, success, durationMs });
+        } catch {
+          ctx.logger.error("tool_outcome_persist_failed", { requestId: ctx.scope.requestId });
+        }
+      };
+
       let result: CallToolResult;
       try {
         result = await handler(args);
       } catch (error) {
         const durationMs = Date.now() - startedAtMs;
-        ctx.scope.toolOutcomeRecorded = true;
-        ctx.store.recordToolOutcome({
-          credentialId: ctx.scope.credentialId,
-          usageDate,
-          success: false,
-          durationMs
-        });
+        recordOutcome(false, durationMs);
         ctx.auditor.record({
           ts: ctx.now().toISOString(),
           requestId: ctx.scope.requestId,
@@ -111,13 +131,7 @@ export function registerInstrumentedTool(
       const durationMs = Date.now() - startedAtMs;
       const success = result.isError !== true;
 
-      ctx.scope.toolOutcomeRecorded = true;
-      ctx.store.recordToolOutcome({
-        credentialId: ctx.scope.credentialId,
-        usageDate,
-        success,
-        durationMs
-      });
+      recordOutcome(success, durationMs);
 
       ctx.auditor.record({
         ts: ctx.now().toISOString(),
@@ -134,6 +148,18 @@ export function registerInstrumentedTool(
         mcpResult: success ? "ok" : "tool_error",
         durationMs
       });
+
+      if (typeof result.structuredContent?.cacheHit === "boolean") {
+        ctx.auditor.record({
+          ts: ctx.now().toISOString(),
+          requestId: ctx.scope.requestId,
+          event: result.structuredContent.cacheHit ? "tool_cache_hit" : "tool_cache_miss",
+          authKind: ctx.scope.authKind,
+          credentialId: ctx.scope.credentialId,
+          toolName: name,
+          durationMs
+        });
+      }
 
       return result;
     }

@@ -24,17 +24,72 @@ Streamable HTTP (stateless, JSON responses)
 
 ---
 
-## Authentication
+## Access plans
 
-```text
-Bearer Token
+| Tool | Public when enabled | Developer | Premium policy (future) |
+|---|---|---|---|
+| `get_live_matches` | Yes | Yes | Yes |
+| `get_hot_matches` | Yes | Yes | Yes |
+| `get_match_stats` | — | Yes | Yes |
+| `get_rankings` | — | Yes | Yes |
+
+Public uses the same Streamable HTTP endpoint without a wallet, account or bearer token. It is disabled by default. Developer requires an individual token issued via Solana at the portal or by an operator using the CLI. The default Developer quota is 1,000 calls per UTC day. Premium has a permission tier reserved in code for future use. The admin fallback is reserved for operations and has its own quota.
+
+For an SDK client, connect to the remote URL and let the transport perform initialization:
+
+```ts
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const client = new Client({ name: "example", version: "1.0.0" });
+const endpoint = new URL("https://mcp.criptoversus.com/mcp");
+await client.connect(new StreamableHTTPClientTransport(endpoint));
+try {
+  console.log(await client.listTools());
+  console.log(await client.callTool({ name: "get_live_matches", arguments: { limit: 5 } }));
+} finally {
+  await client.close();
+}
 ```
 
-Generate your token at:
+For Developer, use the same endpoint and load the individual token from the client credential store.
 
-```text
-https://mcp.criptoversus.com
+```ts
+await client.connect(new StreamableHTTPClientTransport(endpoint, {
+  requestInit: { headers: { Authorization: `Bearer ${token}` } }
+}));
 ```
+
+In clients with an HTTP configuration form, select **Streamable HTTP**, enter the same URL, and add the Authorization header only for Developer.
+
+### Server-side provisioning
+
+Run against the same SQLite volume and environment as the service. With Docker, use an interactive operator terminal with restricted access:
+
+```sh
+docker compose exec criptoversus-mcp node dist/tokenCli.js create --name "integration" --quota 1000 --expires-in-days 90
+docker compose exec criptoversus-mcp node dist/tokenCli.js list
+docker compose exec criptoversus-mcp node dist/tokenCli.js revoke <id>
+```
+
+Outside Docker, build first and use `npm run token:create -- --name "integration"`, `npm run token:list`, and `npm run token:revoke -- <id>` with the service environment. Creation prints the bearer once to stdout. Record it directly in a credential store and avoid captured terminals or redirected logs. Provisioned tokens expire after 90 days by default, store only a domain-separated SHA-256 credential hash, and are scoped to CLI management. The list displays metadata without hashes. Creation and revocation emit audit events.
+
+### Public limits
+
+| Variable | Default | Effect |
+|---|---|---|
+| `MCP_PUBLIC_ENABLED` | `false` | Allows anonymous MCP POST |
+| `MCP_PUBLIC_DAILY_LIMIT` | `20` | Calls per origin or shared bucket per UTC day |
+| `MCP_PUBLIC_TOOL_RATE_LIMIT_PER_MINUTE` | `6` | Tool requests per origin per fixed minute |
+| `MCP_PUBLIC_REQUEST_RATE_LIMIT_PER_MINUTE` | `30` | MCP POST requests per origin per fixed minute |
+| `MCP_PUBLIC_GLOBAL_DAILY_LIMIT` | `300` | Calls across all public origins per UTC day |
+| `MCP_PUBLIC_MAX_CONCURRENT_API_REQUESTS` | `2` | Public upstream fetches in flight, within the existing overall API semaphore |
+| `MCP_PUBLIC_MAX_RESULTS` | `10` | Maximum results per public call, configurable from 1 to 50 |
+| `MCP_PUBLIC_ORIGIN_HMAC_SECRET` | empty | Set to a stable random secret of at least 32 characters when Public is enabled with verified trusted proxy hops |
+
+Protocol discovery consumes the request budget only. Known permitted tool requests reserve daily quota before SDK argument validation and cache lookup. Cache hits count. Forbidden tools consume the minute budgets and never dispatch to the API. The portal reads the active flag and limits from the same-origin `/access` endpoint with `Cache-Control: no-store`.
+
+With `MCP_TRUST_PROXY_HOPS=0`, Public uses one shared origin budget across all callers. With verified trusted hops, it uses an HMAC pseudonym of the resolved address. A stable HMAC secret preserves per-origin accounting across restarts. Rotating it resets origin identity while the global UTC counter continues. See the [rollout checklist](DEPLOY_CHECKLIST.md) and [compatibility and OAuth notes](PHASE_1.md).
 
 ---
 
@@ -157,7 +212,7 @@ Exceeded limits answer `HTTP 429` with `Retry-After` and `X-RateLimit-*` headers
 2. **Daily tool quota** (consumption, UTC calendar day, renewed at 00:00 UTC):
 
 - Each token carries its own `dailyLimit` (default `MCP_TOKEN_DEFAULT_DAILY_LIMIT=1000`, shown in the portal).
-- Only authorized `tools/call` requests for known tools consume quota. `initialize`, `tools/list`, unknown tools and rejected requests never consume tool quota (they remain rate limited and audited).
+- A quota reservation applies to authorized `tools/call` requests for known tools, including those later rejected by SDK argument validation. Discovery and unknown tools use request rate limits.
 - Consumption is atomic per credential/day (`tool_usage_daily`); success and failure are counted separately, so `tool_calls == tool_success + tool_fail`.
 - When the quota is exhausted the server answers `HTTP 429` with `Retry-After` (seconds until the next UTC midnight) and a clear `Daily tool quota exceeded (...)` message.
 - **Admin policy (explicit):** the legacy `MCP_AUTH_TOKEN` credential is not unlimited — it follows `MCP_ADMIN_DAILY_LIMIT` (default 10000/day), is rate limited like any other credential and is fully audited.

@@ -19,6 +19,7 @@ export function startAuditMaintenance(dependencies: {
   const purge = (): void => {
     try {
       const cutoff = new Date(now().getTime() - config.audit.retentionDays * 24 * 60 * 60 * 1000);
+      store.purgeDailyUsage(cutoff.toISOString().slice(0, 10));
       const removed = store.purgeAuditEvents(cutoff.toISOString());
       const capped = store.enforceAuditRowCap(config.audit.maxRows);
       if (removed > 0 || capped > 0) {

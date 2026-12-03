@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 
 import type { AppConfig } from "../config.js";
-import type { DatabaseStore } from "../db/database.js";
+import { PROVISIONED_TOKEN_OWNER, type DatabaseStore } from "../db/database.js";
 import {
   ConfigurationError,
   NotFoundError,
@@ -13,7 +13,7 @@ import {
 type AuthenticatedLocals = {
   walletAddress?: string;
   sessionTokenHash?: string;
-  authKind?: "session" | "mcp-admin" | "mcp-wallet" | "mcp-open";
+  authKind?: "session" | "mcp-admin" | "mcp-wallet" | "mcp-developer" | "mcp-public" | "mcp-open";
   /** Internal, non-sensitive credential identifier ("admin", "token:<id>", "session", "anonymous"). */
   credentialId?: string;
   /** Daily tool quota applicable to this credential. */
@@ -34,6 +34,11 @@ export function timingSafeStringEquals(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
+// Phase 0 cannot recognize CLI credentials, including expired ones, during rollback.
+export function hashProvisionedToken(token: string): string {
+  return hashToken(`provisioned\0${token}`);
+}
+
 export function generateSessionToken(): string {
   return `cv_session_${crypto.randomBytes(24).toString("hex")}`;
 }
@@ -47,12 +52,12 @@ export function extractBearerToken(authHeader: string | undefined): string {
     throw new UnauthorizedError("Missing bearer token.");
   }
 
-  const [scheme, token] = authHeader.split(" ", 2);
-  if (scheme !== "Bearer" || !token?.trim()) {
+  const match = /^Bearer +([^\s,]+)$/i.exec(authHeader);
+  if (!match) {
     throw new UnauthorizedError("Missing bearer token.");
   }
 
-  return token.trim();
+  return match[1];
 }
 
 export function sanitizeTokenName(name: string | undefined): string {
@@ -87,12 +92,18 @@ export function createSessionAuthMiddleware(store: DatabaseStore) {
   };
 }
 
-export function createMcpAuthMiddleware(config: AppConfig, store: DatabaseStore) {
+export function createMcpAuthMiddleware(config: AppConfig, store: DatabaseStore, now: () => Date) {
   return (req: Request, res: Response<unknown, AuthenticatedLocals>, next: NextFunction): void => {
     try {
       const authHeader = req.header("authorization");
 
-      if (config.isOpenMode && !authHeader) {
+      if (config.publicAccess.enabled && authHeader === undefined) {
+        res.locals.authKind = "mcp-public";
+        next();
+        return;
+      }
+
+      if (config.isOpenMode && authHeader === undefined) {
         res.locals.authKind = "mcp-open";
         res.locals.credentialId = "anonymous";
         res.locals.dailyLimit = config.tokenDefaultDailyLimit;
@@ -110,14 +121,17 @@ export function createMcpAuthMiddleware(config: AppConfig, store: DatabaseStore)
         return;
       }
 
-      const record = store.findValidMcpToken(hashToken(token));
+      const nowIso = now().toISOString();
+      const record = store.findValidMcpToken(hashToken(token), nowIso)
+        ?? store.findValidMcpToken(hashProvisionedToken(token), nowIso);
       if (!record) {
         throw new UnauthorizedError("Missing or invalid bearer token.");
       }
 
-      store.touchMcpToken(record.id, new Date().toISOString());
-      res.locals.walletAddress = record.wallet_address;
-      res.locals.authKind = "mcp-wallet";
+      store.touchMcpToken(record.id, nowIso);
+      res.locals.authKind = record.wallet_address === PROVISIONED_TOKEN_OWNER
+        ? "mcp-developer"
+        : "mcp-wallet";
       res.locals.credentialId = `token:${record.id}`;
       res.locals.dailyLimit = record.daily_limit;
       next();

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { normalizeCacheKey } from "../http/ttlCache.js";
-import { registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
+import { toolUpstreamOptions, registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
 import { formatToolErrorResult, toToolJsonResult } from "../utils/errors.js";
 
 type SocialHotMatchApiItem = {
@@ -27,10 +27,24 @@ type SocialHotMatchApiItem = {
   publicUrl?: string;
 };
 
+const publicMatchSchema = z.object({
+  matchId: z.number().int().positive(),
+  homeSymbol: z.string(),
+  awaySymbol: z.string(),
+  score: z.string(),
+  status: z.string(),
+  minute: z.number().finite(),
+  hotScore: z.number().finite(),
+  reason: z.string(),
+  publicUrl: z.string()
+});
+
 export function registerGetHotMatchesTool(
   server: Parameters<typeof registerInstrumentedTool>[0],
   ctx: ToolContext
 ): void {
+  const maxResults = ctx.scope.plan === "public" ? ctx.config.publicAccess.maxResults : 50;
+  const defaultLimit = Math.min(5, maxResults);
   registerInstrumentedTool(
     server,
     ctx,
@@ -40,7 +54,7 @@ export function registerGetHotMatchesTool(
       description:
         "Returns public hot matches from CriptoVersus for narrative analysis. Read-only.",
       inputSchema: {
-        limit: z.number().int().positive().max(50).default(5),
+        limit: z.number().int().positive().max(maxResults).default(defaultLimit),
         minHotScore: z.number().min(0).max(100).default(50)
       },
       annotations: {
@@ -48,17 +62,17 @@ export function registerGetHotMatchesTool(
         idempotentHint: true
       }
     },
-    async ({ limit = 5, minHotScore = 50 }) => {
+    async ({ limit = defaultLimit, minHotScore = 50 }) => {
       try {
-        const cappedLimit = Math.min(50, Math.max(1, Number(limit) || 5));
+        const cappedLimit = Math.min(maxResults, Math.max(1, Number(limit) || defaultLimit));
         const cappedMinHotScore = Math.min(100, Math.max(0, Number(minHotScore) ?? 50));
 
         const { value, cachedAt, cacheHit } = await ctx.client.getJsonCached<
           SocialHotMatchApiItem[] | { matches?: SocialHotMatchApiItem[] }
         >("/api/social/hot-matches", {
-          key: normalizeCacheKey("hot_matches", { limit: cappedLimit, minHotScore: cappedMinHotScore }),
+          key: normalizeCacheKey("hot_matches", {}),
           ttlMs: ctx.config.cache.hotMatchesTtlMs
-        });
+        }, toolUpstreamOptions(ctx));
 
         const items = Array.isArray(value) ? value : Array.isArray(value?.matches) ? value.matches : [];
 
@@ -77,9 +91,15 @@ export function registerGetHotMatchesTool(
             publicUrl: ctx.client.toPublicUrl(item.publicUrl ?? item.PublicUrl)
           }));
 
-        return toToolJsonResult({ matches, cachedAt, cacheHit });
+        return toToolJsonResult({
+          matches: ctx.scope.plan === "public" ? publicMatchSchema.array().parse(matches) : matches,
+          cachedAt,
+          cacheHit
+        });
       } catch (error) {
-        return formatToolErrorResult(error);
+        return ctx.scope.plan === "public"
+          ? { content: [{ type: "text", text: "Unable to read CriptoVersus matches." }], isError: true }
+          : formatToolErrorResult(error);
       }
     }
   );
