@@ -98,6 +98,7 @@ test("portal renders connection instructions, account controls and effective lim
     document: {
       getElementById: (id: string) => nodes.get(id),
       addEventListener: () => {},
+      querySelectorAll: () => [],
       dispatchEvent: (event: Event) => portalEvents.push(event.type)
     },
     localStorage: { getItem: () => null },

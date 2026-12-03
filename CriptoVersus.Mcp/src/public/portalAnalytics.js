@@ -8,6 +8,8 @@
   const allow = document.getElementById("analyticsAllow");
   const decline = document.getElementById("analyticsDecline");
   const status = document.getElementById("analyticsStatus");
+  const openPreferences = document.getElementById("analyticsOpen");
+  const closePreferences = document.getElementById("analyticsClose");
   const advertisingDenied = {
     ad_storage: "denied",
     ad_user_data: "denied",
@@ -89,6 +91,7 @@
     const statusKey = blocked ? "analyticsBlocked" : active ? "analyticsActive" : "analyticsInactive";
     status.setAttribute("data-i18n", statusKey);
     status.textContent = t(statusKey);
+    return stored !== "granted" && stored !== "denied" && !blocked;
   }
 
   function savePreference(value) {
@@ -101,14 +104,34 @@
     applyPreference();
   }
 
+  function closeBanner() {
+    const focusWasInside = preferences.contains(document.activeElement);
+    preferences.hidden = true;
+    if (focusWasInside) openPreferences.focus({ preventScroll: true });
+  }
+
+  openPreferences.addEventListener("click", () => {
+    preferences.hidden = false;
+    closePreferences.focus();
+  });
+  closePreferences.addEventListener("click", closeBanner);
+  preferences.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeBanner();
+  });
   allow.addEventListener("click", (event) => {
-    if (event.isTrusted && !privacyBlocked()) savePreference("granted");
+    if (!event.isTrusted || privacyBlocked()) return;
+    savePreference("granted");
+    if (active) closeBanner();
   });
   decline.addEventListener("click", (event) => {
-    if (event.isTrusted) savePreference("denied");
+    if (!event.isTrusted) return;
+    savePreference("denied");
+    closeBanner();
   });
   window.addEventListener("storage", (event) => {
-    if (event.key === preferenceKey || event.key === null) applyPreference();
+    if (event.key !== preferenceKey && event.key !== null) return;
+    if (applyPreference()) preferences.hidden = false;
+    else closeBanner();
   });
   for (const [action, name] of Object.entries(eventNames)) {
     document.querySelectorAll(`[data-portal-event="${action}"]`).forEach((element) => {
@@ -119,6 +142,6 @@
   }
   document.addEventListener("mcp:portal-endpoint-copied", () => sendEvent("mcp_portal_copy_endpoint"));
 
-  applyPreference();
-  preferences.hidden = false;
+  openPreferences.hidden = false;
+  preferences.hidden = !applyPreference();
 })();

@@ -597,12 +597,26 @@ A Fase 2 oferece exportação opcional e assíncrona de eventos normalizados da 
 do MCP para o GA4. A integração começa desabilitada. O SQLite é a fonte oficial
 da auditoria. Consulte [PHASE_2.md](PHASE_2.md) para configuração, validação e limites.
 
+### Identidade visual do portal
+
+O portal adapta os componentes de `LandingPage.razor`, `LandingPage.razor.css`,
+`PublicHome.razor` e `MainLayout.razor`. Usa as superfícies internas da Landing
+e a paleta pública de competição de `CriptoVersus/wwwroot/app.css`
+(grafite `#171c26`, verde-limão `#c1f20f` e verde-petróleo `#185957`).
+Os ícones Bootstrap Icons 1.11.3 são da mesma biblioteca usada pela Web.
+O emblema da Landing, os SVGs, as fontes Bricolage Grotesque e Manrope e suas
+licenças ficam em `src/public/brand/`. Os recursos são servidos pelo MCP.
+
 ### Analytics do portal
 
 A configuração independente `MCP_GA4_PORTAL_ENABLED` começa em `false`.
 Quando habilitada, o portal recebe somente o Measurement ID validado de
 `MCP_GA4_MEASUREMENT_ID`. A tag carrega após autorização no navegador.
-As preferências de Analytics permitem retirar a autorização a qualquer momento.
+O banner aparece na primeira visita elegível, com ações equivalentes para
+permitir ou recusar. Preferências salvas são reaplicadas automaticamente.
+Fechar sem escolher mantém a coleta desligada nessa visita e conserva a
+possibilidade de abrir as preferências no rodapé. As preferências de Analytics
+permitem retirar a autorização a qualquer momento.
 Global Privacy Control e Do Not Track mantêm a coleta desligada. O portal não
 encaminha estado da carteira, nome de token, conteúdo de formulários,
 credenciais, URLs de consulta ou fragmentos à tag.
@@ -631,7 +645,9 @@ O parâmetro `traffic_type` continua nos eventos do protocolo.
    e confirme que `MCP_GA4_MEASUREMENT_ID` aponta para o fluxo MCP existente.
    Confira os cabeçalhos efetivos no proxy. A aplicação acrescenta CSP somente
    a `/` com fontes específicas para gtag.js e GA4, sem diretivas de execução
-   inline ou eval. Políticas adicionais do proxy continuam aplicáveis.
+   inline ou eval. Políticas adicionais do proxy continuam aplicáveis. Um
+   bloqueio de Cloudflare Insights deve ser diagnosticado no proxy/CDN,
+   separadamente das requisições de Google Analytics.
 3. Em um perfil limpo, abra a aba **Network** do navegador. Antes de aceitar,
    e após desativar, confirme que não há novas requisições para gtag.js ou coleta GA4.
    Repita com GPC ou DNT. Em outro perfil, aceite e confirme uma

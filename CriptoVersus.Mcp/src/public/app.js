@@ -24,10 +24,58 @@ const elements = {
 
 const translations = {
   en: {
+    liveParameters: "limit: positive integer, default 10 or the access cap if lower.",
+    hotParameters: "limit: positive integer, default 5 or the access cap if lower. minHotScore ranges from 0 to 100 and defaults to 50.",
+    statsParameters: "matchId: positive integer returned by a match tool.",
+    rankingsParameters: "type: teams (the default). limit: integer from 1 to 100, default 20.",
+    toolParameters: "Parameters",
+    publicOff: "Public access disabled",
+    configCopied: "Configuration copied.",
+    configCopyFailed: "Could not copy the configuration.",
+    analyticsClose: "Close analytics preferences",
+    docs: "Docs",
+    mainSite: "Main site",
+    serviceOnline: "Online",
+    readOnly: "Read-only",
+    publicLabel: "Public access",
+    tokenRequired: "Token required",
+    connectClient: "Connect an MCP client",
+    manageToken: "Manage a personal token",
+    registryTitle: "Official MCP Registry",
+    totalTools: "MCP tools",
+    publicTools: "Public tools",
+    version: "Server version",
+    toolsTitle: "Explore the crypto arena",
+    toolNotes: "Read-only match data. Authenticated live and hot match queries return up to 50 results.",
+    liveToolTitle: "Live Matches",
+    liveTool: "Ongoing battles, current scores and public match links.",
+    liveExample: "Which cryptocurrency battles are currently live?",
+    hotToolTitle: "Hot Matches",
+    hotTool: "Trending matchups, current scores and hot scores.",
+    hotExample: "What are the hottest crypto matchups right now?",
+    statsToolTitle: "Match Statistics",
+    statsTool: "Match score, statistics and summarized scoring events.",
+    statsExample: "What is the current score of a crypto battle?",
+    rankingsToolTitle: "Rankings",
+    rankingsTool: "Cryptocurrency team standings and performance.",
+    rankingsExample: "Which cryptocurrencies are outperforming their opponents?",
+    accessLabel: "Access",
+    accessTitle: "Choose your access",
+    publicDescription: "Use live and hot match tools when public access is enabled. No wallet or token required.",
+    developerDescription: "Use all four tools with a personal bearer token.",
+    connectTitle: "Connect your agent",
+    connectInstructions: "Add a remote server using the endpoint above. Initialize the connection and run tools/list to discover your available tools. Use your client’s secure settings for any bearer token.",
+    publicExampleTitle: "Public configuration",
+    developerExampleTitle: "Bearer token configuration",
+    copyConfig: "Copy",
+    configNote: "Examples for clients that accept this JSON format. Replace YOUR_TOKEN locally and keep it private.",
+    privacyTitle: "Privacy preferences",
+    privacySummary: "Analytics is optional. The MCP portal and its tools work regardless of your choice.",
+    agentGuide: "Agent guide",
     analyticsTitle: "Analytics preferences",
     analyticsDescription: "Allow Google Analytics to measure visits and interactions on this portal. You can change your choice here at any time.",
     analyticsAllow: "Allow analytics",
-    analyticsDecline: "Disable analytics",
+    analyticsDecline: "Reject analytics",
     analyticsActive: "Analytics is enabled for this browser.",
     analyticsInactive: "Analytics is off.",
     analyticsBlocked: "Analytics is off because of your browser privacy settings.",
@@ -42,9 +90,9 @@ const translations = {
     pageTitle: "CriptoVersus MCP | Live Crypto Market Battles",
     developerAccess: "Developer Access",
     title: "CriptoVersus MCP",
-    subtitle: "Connect AI agents to live crypto battles, rankings and match statistics.",
+    subtitle: "Real-time crypto market intelligence for AI agents.",
     description:
-      "CriptoVersus presents cryptocurrency market performance as head-to-head matches. Its MCP server lets agents read scores, trending matchups and team standings.",
+      "Read live scores, trending matchups, match statistics and team rankings from the CriptoVersus arena.",
     connectWallet: "Connect Phantom Wallet",
     disconnectWallet: "Disconnect Wallet",
     walletNotConnected: "Wallet not connected.",
@@ -66,7 +114,7 @@ const translations = {
     yourIssuedTokens: "Your Issued Tokens",
     connectWalletToManageTokens: "Connect your wallet to list and revoke tokens.",
     securityNotes: "Security notes",
-    mcpEndpoint: "MCP Endpoint",
+    mcpEndpoint: "MCP server endpoint",
     endpointDescription: "Streamable HTTP endpoint: <code>/mcp</code><br />Health check: <code>/health</code>",
     securityDescription:
       "This developer access flow stays read-only. No balances, positions, custody, ledger entries or financial actions are exposed here.",
@@ -90,10 +138,58 @@ const translations = {
     revokedAt: "Revoked at"
   },
   pt: {
+    liveParameters: "limit: inteiro positivo, padrão 10 ou o limite de acesso se for menor.",
+    hotParameters: "limit: inteiro positivo, padrão 5 ou o limite de acesso se for menor. minHotScore vai de 0 a 100 e o padrão é 50.",
+    statsParameters: "matchId: inteiro positivo retornado por uma ferramenta de partidas.",
+    rankingsParameters: "type: teams (padrão). limit: inteiro de 1 a 100, padrão 20.",
+    toolParameters: "Parâmetros",
+    docs: "Docs",
+    mainSite: "Site principal",
+    serviceOnline: "Online",
+    readOnly: "Somente leitura",
+    publicLabel: "Acesso público",
+    publicOff: "Acesso público desativado",
+    tokenRequired: "Requer token",
+    connectClient: "Conectar um cliente MCP",
+    manageToken: "Gerenciar token pessoal",
+    registryTitle: "Registro oficial MCP",
+    totalTools: "Ferramentas MCP",
+    publicTools: "Ferramentas públicas",
+    version: "Versão do servidor",
+    toolsTitle: "Explore a arena cripto",
+    toolNotes: "Dados de partidas somente para consulta. As buscas autenticadas de partidas ao vivo e em destaque retornam até 50 resultados.",
+    liveToolTitle: "Partidas ao vivo",
+    liveTool: "Partidas em andamento, placares atuais e links públicos.",
+    liveExample: "Quais batalhas de criptomoedas estão ao vivo?",
+    hotToolTitle: "Partidas em destaque",
+    hotTool: "Confrontos em destaque, placares atuais e pontuação de popularidade.",
+    hotExample: "Quais confrontos estão em alta agora?",
+    statsToolTitle: "Estatísticas da partida",
+    statsTool: "Placar, estatísticas e resumo dos eventos de pontuação.",
+    statsExample: "Qual é o placar atual de uma batalha cripto?",
+    rankingsToolTitle: "Classificações",
+    rankingsTool: "Classificação e desempenho dos times de criptomoedas.",
+    rankingsExample: "Quais criptomoedas superam seus adversários?",
+    accessLabel: "Acesso",
+    accessTitle: "Escolha seu acesso",
+    publicDescription: "Consulte partidas ao vivo e em destaque quando o acesso público estiver habilitado. Acesso sem carteira ou token.",
+    developerDescription: "Use as quatro ferramentas com um token pessoal.",
+    connectTitle: "Conecte seu agente",
+    connectInstructions: "Adicione um servidor remoto com o endpoint acima. Inicialize a conexão e execute tools/list para descobrir as ferramentas disponíveis. Guarde seu token nas configurações seguras do cliente.",
+    publicExampleTitle: "Configuração pública",
+    developerExampleTitle: "Configuração com token",
+    copyConfig: "Copiar",
+    configNote: "Exemplos para clientes que aceitam esse formato JSON. Substitua YOUR_TOKEN localmente e mantenha o valor em sigilo.",
+    configCopied: "Configuração copiada.",
+    configCopyFailed: "Não foi possível copiar a configuração.",
+    privacyTitle: "Preferências de privacidade",
+    privacySummary: "O Analytics é opcional. O portal MCP e suas ferramentas funcionam independentemente da sua escolha.",
+    agentGuide: "Guia para agentes",
+    analyticsClose: "Fechar preferências de Analytics",
     analyticsTitle: "Preferências de Analytics",
     analyticsDescription: "Permita que o Google Analytics meça visitas e interações neste portal. Você pode mudar sua escolha aqui a qualquer momento.",
     analyticsAllow: "Permitir Analytics",
-    analyticsDecline: "Desativar Analytics",
+    analyticsDecline: "Recusar Analytics",
     analyticsActive: "Analytics está ativado neste navegador.",
     analyticsInactive: "Analytics está desativado.",
     analyticsBlocked: "Analytics está desativado pelas preferências de privacidade do navegador.",
@@ -108,9 +204,9 @@ const translations = {
     pageTitle: "CriptoVersus MCP",
     developerAccess: "Acesso para desenvolvedores",
     title: "CriptoVersus MCP",
-    subtitle: "Conecte agentes de IA a batalhas cripto ao vivo, rankings e estatisticas de partidas.",
+    subtitle: "Inteligência do mercado cripto em tempo real para agentes de IA.",
     description:
-      "O CriptoVersus apresenta o desempenho de criptomoedas em partidas. Seu servidor MCP permite consultar placares, partidas em destaque e classificações.",
+      "Consulte placares ao vivo, confrontos em destaque, estatísticas de partidas e classificações da arena CriptoVersus.",
     connectWallet: "Conectar Phantom",
     disconnectWallet: "Desconectar carteira",
     walletNotConnected: "Carteira nao conectada.",
@@ -132,7 +228,7 @@ const translations = {
     yourIssuedTokens: "Seus tokens emitidos",
     connectWalletToManageTokens: "Conecte sua carteira para listar e revogar tokens.",
     securityNotes: "Notas de seguranca",
-    mcpEndpoint: "Endpoint MCP",
+    mcpEndpoint: "Endpoint do servidor MCP",
     endpointDescription: "Endpoint Streamable HTTP: <code>/mcp</code><br />Health check: <code>/health</code>",
     securityDescription:
       "Este fluxo de acesso para desenvolvedores continua somente leitura. Nenhum saldo, posicao, custody, ledger ou acao financeira e exposta aqui.",
@@ -162,6 +258,11 @@ document.addEventListener("DOMContentLoaded", () => {
   applyTranslations();
   renderInstallExample();
   renderWalletStatus();
+  fetch("/health", { cache: "no-store" })
+    .then((response) => {
+      document.getElementById("serviceBadge").hidden = !response.ok;
+    })
+    .catch(() => { document.getElementById("serviceBadge").hidden = true; });
   fetch("/access", { cache: "no-store" })
     .then((response) => response.ok ? response.json() : null)
     .then((access) => {
@@ -185,6 +286,18 @@ function bindEvents() {
   elements.langEnButton.addEventListener("click", () => setLanguage("en"));
   elements.tokenForm.addEventListener("submit", handleCreateToken);
   elements.copyTokenButton.addEventListener("click", copyTokenToClipboard);
+  document.querySelectorAll("[data-copy-target]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const status = document.getElementById("configurationCopyStatus");
+      try {
+        const example = document.getElementById(button.dataset.copyTarget);
+        await navigator.clipboard.writeText(example.textContent);
+        status.textContent = t("configCopied");
+      } catch {
+        status.textContent = t("configCopyFailed");
+      }
+    });
+  });
   document.getElementById("copyEndpointButton").addEventListener("click", async (event) => {
     const status = document.getElementById("endpointCopyStatus");
     try {
@@ -351,13 +464,9 @@ function renderInstallExample(token = "YOUR_TOKEN") {
   const config = {
     mcpServers: {
       criptoversus: {
-        transport: {
-          type: "streamable-http",
-          url: state.access?.endpoint ?? `${window.location.origin}/mcp`,
-          headers: {
-            Authorization: `Bearer ${token}`
-          }
-        }
+        type: "http",
+        url: state.access?.endpoint ?? document.getElementById("endpointUrl").textContent,
+        headers: { Authorization: `Bearer ${token}` }
       }
     }
   };
@@ -375,7 +484,7 @@ function renderWalletStatus() {
 
 function showWalletStatus(message, isError = false) {
   elements.walletStatus.textContent = message;
-  elements.walletStatus.style.color = isError ? "var(--danger)" : "var(--blue)";
+  elements.walletStatus.style.color = isError ? "var(--danger)" : "var(--accent)";
 }
 
 function showAuthMessage(message, isError = false) {
@@ -538,8 +647,7 @@ function renderAccess() {
     document.getElementById("publicAccessStatus").textContent = defaultPublicAccess;
     document.getElementById("developerAccessStatus").textContent = defaultDeveloperAccess;
   }
-  example.hidden = !access?.public.enabled;
-  example.textContent = example.hidden ? "" : JSON.stringify({
+  example.textContent = JSON.stringify({
     mcpServers: { criptoversus: { type: "http", url: access.endpoint } }
   }, null, 2);
 }
@@ -568,6 +676,10 @@ function applyTranslations() {
     }
 
     element.setAttribute("placeholder", locale[key]);
+  });
+
+  document.querySelectorAll("[data-i18n-aria]").forEach((element) => {
+    element.setAttribute("aria-label", t(element.dataset.i18nAria));
   });
 
   elements.langPtButton.classList.toggle("is-active", state.language === "pt");

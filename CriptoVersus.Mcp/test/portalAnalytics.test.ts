@@ -20,10 +20,12 @@ function browser(options: { preference?: string; gpc?: boolean; dnt?: string; st
     handlers.set(`${target}:${type}`, listener);
   };
   const selectors = [...actions.map((action) => `[data-portal-event="${action}"]`), "analyticsPreferences",
-    "analyticsAllow", "analyticsDecline", "analyticsStatus"];
+    "analyticsAllow", "analyticsDecline", "analyticsStatus", "analyticsOpen", "analyticsClose"];
   const elements = new Map(selectors.map((name) => [name, {
     addEventListener: bind(name),
     setAttribute: () => {},
+    contains: () => false,
+    focus: () => {},
     hidden: true,
     disabled: false,
     textContent: ""
@@ -110,6 +112,13 @@ test("only an enabled portal receives its public Measurement ID and narrow CSP",
 
 test("consent gates Google, emits a single sanitized page view and tracks actual portal interactions", () => {
   const page = browser();
+  assert.equal(page.elements.get("analyticsPreferences")?.hidden, false);
+  assert.equal(page.elements.get("analyticsOpen")?.hidden, false);
+  page.dispatch("analyticsClose", "click");
+  assert.equal(page.elements.get("analyticsPreferences")?.hidden, true);
+  assert.equal(page.storage.has(preferenceKey), false);
+  page.dispatch("analyticsOpen", "click");
+  assert.equal(page.elements.get("analyticsPreferences")?.hidden, false);
   const connect = '[data-portal-event="connect"]';
   page.dispatch(connect, "click");
   page.dispatch("analyticsAllow", "click", { isTrusted: false });
@@ -117,6 +126,7 @@ test("consent gates Google, emits a single sanitized page view and tracks actual
   assert.deepEqual(page.events(), []);
 
   page.dispatch("analyticsAllow", "click");
+  assert.equal(page.elements.get("analyticsPreferences")?.hidden, true);
   assert.equal(page.inserted[0].src, `https://www.googletagmanager.com/gtag/js?id=${measurementId}`);
   assert.equal(page.inserted[0].referrerPolicy, "no-referrer");
   const commands = JSON.parse(JSON.stringify(page.commands()));
@@ -156,6 +166,7 @@ test("declining, withdrawing or a browser privacy preference keeps collection of
   assert.deepEqual(freshPage.inserted, []);
 
   const page = browser({ preference: "granted" });
+  assert.equal(page.elements.get("analyticsPreferences")?.hidden, true);
   assert.deepEqual(page.events(), ["page_view"]);
   page.storage.set(preferenceKey, "denied");
   page.dispatch("window", "storage", { key: preferenceKey });

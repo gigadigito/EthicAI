@@ -25,152 +25,269 @@
         "publisher": { "@type": "Organization", "name": "CriptoVersus", "url": "https://www.criptoversus.com/" }
       }
     </script>
+    <link rel="icon" type="image/svg+xml" href="/brand/criptoversus-mark.svg" />
+    <meta name="theme-color" content="#171c26" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <div class="page-shell">
-      <header class="hero">
-        <div class="hero__copy">
-          <div class="hero__topbar">
-            <p class="eyebrow" data-i18n="developerAccess">Developer Access</p>
-            <div class="language-switch" aria-label="Language switch">
-              <button id="langEnButton" class="language-switch__button" type="button" aria-pressed="false">English</button>
-              <button id="langPtButton" class="language-switch__button" type="button" aria-pressed="false">Português</button>
-            </div>
-          </div>
-          <h1 data-i18n="title">CriptoVersus MCP</h1>
-          <p class="hero__lead" data-i18n="subtitle">
-            Connect AI agents to live crypto battles, rankings and match stats.
-          </p>
-          <p class="hero__support" data-i18n="description">
-            CriptoVersus presents cryptocurrency market performance as head-to-head matches.
-            Its MCP server lets agents read scores, trending matchups and team standings.
-          </p>
-          <p lang="en"><a href="https://www.criptoversus.com/" data-portal-event="website">Visit CriptoVersus</a></p>
-          <div class="hero__actions" lang="en">
-            <a class="button button--primary" href="#connect" data-portal-event="connect">Connect an MCP client</a>
-            <a class="button button--ghost" href="#authentication">Manage a personal token</a>
-          </div>
+      <header class="site-header">
+        <a class="site-brand" href="https://www.criptoversus.com/" data-portal-event="website">
+          <img src="/brand/criptoversus-mark.svg" width="34" height="27" alt="" />
+          <span>CriptoVersus <small>MCP</small></span>
+        </a>
+        <nav class="site-nav" aria-label="Portal navigation">
+          <a href="#tools" data-portal-event="documentation" data-i18n="tools">Tools</a>
+          <a href="/llms.txt" data-portal-event="documentation" data-i18n="docs">Docs</a>
+          <a class="nav-home" href="https://www.criptoversus.com/" data-portal-event="website"><span data-i18n="mainSite">Main site</span> <span class="icon icon--arrow-up-right" aria-hidden="true"></span></a>
+          <span class="badge badge--live" id="serviceBadge" hidden><span class="live-dot" aria-hidden="true"></span><span data-i18n="serviceOnline">Online</span></span>
+        </nav>
+        <div class="language-switch" aria-label="Language">
+          <button id="langEnButton" type="button" aria-pressed="true" aria-label="English">EN</button>
+          <button id="langPtButton" type="button" aria-pressed="false" aria-label="Português">PT</button>
         </div>
-        <aside class="hero__panel" lang="en">
-          <h2 class="hero__panel-title">Read-only tools</h2>
-          <h3>Public when enabled</h3>
-          <ul class="tool-list">
-            <li><code>get_live_matches</code></li>
-            <li><code>get_hot_matches</code></li>
-          </ul>
-          <h3>Additional tools with a personal token</h3>
-          <ul class="tool-list">
-            <li><code>get_match_stats</code></li>
-            <li><code>get_rankings</code></li>
-          </ul>
-          <p><a href="#tools" data-portal-event="documentation">Parameters and examples</a></p>
-        </aside>
       </header>
 
-      <section class="card analytics-preferences" id="analyticsPreferences" hidden aria-labelledby="analyticsTitle">
-        <h2 id="analyticsTitle" data-i18n="analyticsTitle">Analytics preferences</h2>
-        <p data-i18n="analyticsDescription">Allow Google Analytics to measure visits and interactions on this portal. You can change your choice here at any time.</p>
-        <div class="hero__actions">
-          <button id="analyticsAllow" type="button" class="button button--ghost" data-i18n="analyticsAllow">Allow analytics</button>
-          <button id="analyticsDecline" type="button" class="button button--ghost" data-i18n="analyticsDecline">Disable analytics</button>
-        </div>
-        <p id="analyticsStatus" class="status" role="status"></p>
-      </section>
-
-      <main class="content-grid">
-        <section class="card" id="connect">
-          <h2 lang="en">Connect over Streamable HTTP</h2>
-          <p lang="en">Add a remote server in your MCP client and paste this endpoint.</p>
-          <p><code id="endpointUrl">https://mcp.criptoversus.com/mcp</code></p>
-          <button id="copyEndpointButton" type="button" class="button button--ghost" data-i18n="copyEndpoint">Copy endpoint</button>
-          <p id="endpointCopyStatus" role="status"></p>
-          <p lang="en">Initialize the connection and refresh the tool list. Public access, when enabled, requires no wallet or bearer token.
-            For all four tools, set the Authorization header to Bearer followed by your personal token in your client's secure settings.</p>
-          <p id="publicAccessStatus">{{publicLimits}}</p>
-          <p id="developerAccessStatus">{{developerLimits}}</p>
-          <pre id="publicInstallExample" class="code-block" hidden></pre>
-        </section>
-
-        <section class="card" id="tools" lang="en">
-          <h2>Tool parameters and example questions</h2>
-          <dl>
-            <dt><code>get_live_matches</code></dt>
-            <dd>Ongoing battles and scores. Optional positive integer <code>limit</code>, default 10 or the access cap if lower.
-              Example: “Which cryptocurrency battles are currently live?” <code>{}</code></dd>
-            <dt><code>get_hot_matches</code></dt>
-            <dd>Trending matchups and hot scores. Optional positive integer <code>limit</code>, default 5 or the access cap if lower, and numeric <code>minHotScore</code> from 0 to 100, default 50.
-              Example: “What are the hottest crypto matchups right now?” <code>{"minHotScore":60}</code></dd>
-            <dt><code>get_match_stats</code></dt>
-            <dd>Match score, statistics and summarized scoring events. Pass a positive integer <code>matchId</code> from a match result.
-              Example: “What is the current score of a crypto battle?” <code>{"matchId":42}</code></dd>
-            <dt><code>get_rankings</code></dt>
-            <dd>Cryptocurrency team standings. <code>type</code> supports only <code>teams</code> (the default). Optional integer <code>limit</code> from 1 to 100, default 20.
-              Example: “Which cryptocurrencies are outperforming their opponents in the standings?” <code>{"type":"teams","limit":10}</code></dd>
-          </dl>
-          <p>Authenticated live and hot match queries have a result cap of 50. These tools describe match performance. They do not provide financial forecasts.</p>
-        </section>
-
-        <section class="card" id="authentication">
-          <div class="card__head">
-            <span data-i18n="authentication">Authentication</span>
-            <h2 data-i18n="generateToken">Generate MCP Token</h2>
-          </div>
-          <p data-i18n="authDescription">
-            Connect your Solana wallet and generate a Bearer Token for your AI agent.
-            Tokens are hashed server-side and shown only once.
-          </p>
-          <div class="hero__actions">
-            <button id="connectWalletButton" class="button button--primary" type="button" data-i18n="connectWallet">Connect Phantom Wallet</button>
-            <button id="clearSessionButton" class="button button--ghost" type="button" data-i18n="disconnectWallet">Disconnect Wallet</button>
-          </div>
-          <p id="walletStatus" class="status" data-i18n="walletNotConnected">Wallet not connected.</p>
-          <form id="tokenForm" class="token-form">
-            <label for="tokenName" data-i18n="tokenName">Token name</label>
-            <input id="tokenName" name="tokenName" type="text" maxlength="80" placeholder="Claude Desktop" data-i18n-placeholder="tokenPlaceholder" />
-            <button id="generateTokenButton" class="button button--primary" type="submit" data-i18n="generateToken">Generate MCP Token</button>
-          </form>
-          <div id="tokenOutput" class="token-output hidden">
-            <span data-i18n="newToken">New token</span>
-            <code id="tokenValue"></code>
-            <div class="token-output__actions">
-              <button id="copyTokenButton" class="button button--ghost" type="button" data-i18n="copyToken">Copy token</button>
+      <main>
+        <section class="hero card" aria-labelledby="hero-title">
+          <div class="hero__copy">
+            <p class="eyebrow">Model Context Protocol</p>
+            <h1 id="hero-title" data-i18n="title">CriptoVersus MCP</h1>
+            <p class="hero__lead" data-i18n="subtitle">Real-time crypto market intelligence for AI agents.</p>
+            <p class="hero__support" data-i18n="description">Read live scores, trending matchups, match statistics and team rankings from the CriptoVersus arena.</p>
+            <div class="badge-row">
+              <span class="badge" data-i18n="{{publicAvailabilityKey}}">{{publicAvailability}}</span>
+              <span class="badge" data-i18n="readOnly">Read-only</span>
+              <span class="badge">Streamable HTTP</span>
             </div>
-            <p data-i18n="copyTokenNote">Copy and store this token now. It will not be shown again.</p>
           </div>
-          <p id="authMessage" class="status status--muted" data-i18n="authMessageIdle">
-            You need an active wallet session before creating or revoking tokens.
-          </p>
-        </section>
-
-        <section class="card">
-          <div class="card__head">
-            <span data-i18n="install">Install</span>
-            <h2 data-i18n="configurationExample">Configuration Example</h2>
+          <div class="hero__connection">
+            <div class="endpoint-panel">
+              <h2 class="eyebrow" data-i18n="mcpEndpoint">MCP server endpoint</h2>
+              <p><code id="endpointUrl">https://mcp.criptoversus.com/mcp</code></p>
+              <button id="copyEndpointButton" type="button" class="button button--primary"><span class="icon icon--copy" aria-hidden="true"></span> <span data-i18n="copyEndpoint">Copy endpoint</span></button>
+              <span id="endpointCopyStatus" class="status" role="status"></span>
+            </div>
+            <a class="registry-link" href="https://registry.modelcontextprotocol.io/v0.1/servers?search=com.criptoversus%2Fmcp" data-portal-event="documentation"><span class="icon icon--shield-check" aria-hidden="true"></span> <span><strong data-i18n="registryTitle">Official MCP Registry</strong><code>com.criptoversus/mcp</code></span> <span class="icon icon--arrow-up-right" aria-hidden="true"></span></a>
           </div>
-          <pre id="installExample" class="code-block"></pre>
-        </section>
-
-        <section class="card">
-          <div class="card__head">
-            <span data-i18n="tokens">Tokens</span>
-            <h2 data-i18n="yourIssuedTokens">Your Issued Tokens</h2>
-          </div>
-          <div id="tokenList" class="token-list empty-state" data-i18n="connectWalletToManageTokens">
-            Connect your wallet to list and revoke tokens.
+          <div class="hero__actions hero__navigation">
+            <a class="button button--primary" href="#connect" data-portal-event="connect"><span data-i18n="connectClient">Connect an MCP client</span> <span class="icon icon--arrow-up-right" aria-hidden="true"></span></a>
+            <a class="button button--ghost" href="#authentication" data-i18n="manageToken">Manage a personal token</a>
           </div>
         </section>
 
-        <section class="card" lang="en">
-          <div class="card__head">
-            <h2>Discovery documents</h2>
+        <dl class="scoreboard" aria-label="MCP server overview">
+          <div class="card score"><dt data-i18n="totalTools">MCP tools</dt><dd>04</dd></div>
+          <div class="card score"><dt data-i18n="publicTools">Public tools</dt><dd>{{publicToolCount}}</dd></div>
+          <div class="card score"><dt data-i18n="version">Server version</dt><dd id="serverVersion">{{serverVersion}}</dd></div>
+        </dl>
+
+        <section class="section" id="tools" aria-labelledby="tools-title">
+          <div class="section__head">
+            <p class="eyebrow" data-i18n="tools">Tools</p>
+            <h2 id="tools-title" data-i18n="toolsTitle">Explore the crypto arena</h2>
           </div>
-          <ul>
-            <li><a href="/llms.txt" data-portal-event="documentation">Agent guide</a></li>
-            <li><a href="/server.json" data-portal-event="documentation">MCP Registry manifest</a></li>
-          </ul>
+          <div class="tools-grid">
+          <article class="card tool-card">
+            <div class="tool-card__top"><span class="icon icon--activity" aria-hidden="true"></span><span class="badge badge--public"><span class="icon icon--globe2" aria-hidden="true"></span><span data-i18n="publicLabel">Public access</span></span></div>
+            <h3 data-i18n="liveToolTitle">Live Matches</h3>
+            <code class="tool-card__method">get_live_matches</code>
+            <p data-i18n="liveTool">Ongoing battles, current scores and public match links.</p>
+            <div class="tool-card__example">
+              <p data-i18n="liveExample">Which cryptocurrency battles are currently live?</p>
+              <code>{}</code>
+            </div>
+            <details class="tool-card__parameters">
+              <summary data-i18n="toolParameters">Parameters</summary>
+              <p data-i18n="liveParameters">limit: positive integer, default 10 or the access cap if lower.</p>
+            </details>
+          </article>
+          <article class="card tool-card">
+            <div class="tool-card__top"><span class="icon icon--fire" aria-hidden="true"></span><span class="badge badge--public"><span class="icon icon--globe2" aria-hidden="true"></span><span data-i18n="publicLabel">Public access</span></span></div>
+            <h3 data-i18n="hotToolTitle">Hot Matches</h3>
+            <code class="tool-card__method">get_hot_matches</code>
+            <p data-i18n="hotTool">Trending matchups, current scores and hot scores.</p>
+            <div class="tool-card__example">
+              <p data-i18n="hotExample">What are the hottest crypto matchups right now?</p>
+              <code>{"minHotScore":60}</code>
+            </div>
+            <details class="tool-card__parameters">
+              <summary data-i18n="toolParameters">Parameters</summary>
+              <p data-i18n="hotParameters">limit: positive integer, default 5 or the access cap if lower. minHotScore ranges from 0 to 100 and defaults to 50.</p>
+            </details>
+          </article>
+          <article class="card tool-card">
+            <div class="tool-card__top"><span class="icon icon--bar-chart-line" aria-hidden="true"></span><span class="badge badge--developer"><span class="icon icon--lock" aria-hidden="true"></span><span data-i18n="tokenRequired">Token required</span></span></div>
+            <h3 data-i18n="statsToolTitle">Match Statistics</h3>
+            <code class="tool-card__method">get_match_stats</code>
+            <p data-i18n="statsTool">Match score, statistics and summarized scoring events.</p>
+            <div class="tool-card__example">
+              <p data-i18n="statsExample">What is the current score of a crypto battle?</p>
+              <code>{"matchId":42}</code>
+            </div>
+            <details class="tool-card__parameters">
+              <summary data-i18n="toolParameters">Parameters</summary>
+              <p data-i18n="statsParameters">matchId: positive integer returned by a match tool.</p>
+            </details>
+          </article>
+          <article class="card tool-card">
+            <div class="tool-card__top"><span class="icon icon--trophy" aria-hidden="true"></span><span class="badge badge--developer"><span class="icon icon--lock" aria-hidden="true"></span><span data-i18n="tokenRequired">Token required</span></span></div>
+            <h3 data-i18n="rankingsToolTitle">Rankings</h3>
+            <code class="tool-card__method">get_rankings</code>
+            <p data-i18n="rankingsTool">Cryptocurrency team standings and performance.</p>
+            <div class="tool-card__example">
+              <p data-i18n="rankingsExample">Which cryptocurrencies are outperforming their opponents?</p>
+              <code>{"type":"teams","limit":10}</code>
+            </div>
+            <details class="tool-card__parameters">
+              <summary data-i18n="toolParameters">Parameters</summary>
+              <p data-i18n="rankingsParameters">type: teams (the default). limit: integer from 1 to 100, default 20.</p>
+            </details>
+          </article>
+          </div>
+          <p class="section-note" data-i18n="toolNotes">Read-only match data. Authenticated live and hot match queries return up to 50 results.</p>
+        </section>
+
+        <section class="section" id="access-plans" aria-labelledby="access-title">
+          <div class="section__head">
+            <p class="eyebrow" data-i18n="accessLabel">Access</p>
+            <h2 id="access-title" data-i18n="accessTitle">Choose your access</h2>
+          </div>
+          <div class="content-grid">
+            <article class="card access-card">
+              <h3 data-i18n="publicLabel">Public access</h3>
+              <p data-i18n="publicDescription">Use live and hot match tools when public access is enabled. No wallet or token required.</p>
+              <p id="publicAccessStatus">{{publicLimits}}</p>
+            </article>
+            <article class="card access-card access-card--developer">
+              <h3 data-i18n="developerAccess">Developer access</h3>
+              <p data-i18n="developerDescription">Use all four tools with a personal bearer token.</p>
+              <p id="developerAccessStatus">{{developerLimits}}</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" id="connect" aria-labelledby="connect-title">
+          <div class="section__head">
+            <p class="eyebrow">Streamable HTTP</p>
+            <h2 id="connect-title" data-i18n="connectTitle">Connect your agent</h2>
+            <p data-i18n="connectInstructions">Add a remote server using the endpoint above. Initialize the connection and run tools/list to discover your available tools. Use your client’s secure settings for any bearer token.</p>
+          </div>
+          <div class="content-grid">
+            <article class="card code-card">
+              <div class="card__head">
+                <h3 data-i18n="publicExampleTitle">Public configuration</h3>
+                <button class="button button--ghost" type="button" data-copy-target="publicInstallExample" aria-describedby="configurationCopyStatus"><span class="icon icon--copy" aria-hidden="true"></span> <span data-i18n="copyConfig">Copy</span></button>
+              </div>
+              <pre id="publicInstallExample" class="code-block"><code>{
+  "mcpServers": {
+    "criptoversus": {
+      "type": "http",
+      "url": "https://mcp.criptoversus.com/mcp"
+    }
+  }
+}</code></pre>
+            </article>
+            <article class="card code-card">
+              <div class="card__head">
+                <h3 data-i18n="developerExampleTitle">Bearer token configuration</h3>
+                <button class="button button--ghost" type="button" data-copy-target="installExample" aria-describedby="configurationCopyStatus"><span class="icon icon--copy" aria-hidden="true"></span> <span data-i18n="copyConfig">Copy</span></button>
+              </div>
+              <pre id="installExample" class="code-block"><code>{
+  "mcpServers": {
+    "criptoversus": {
+      "type": "http",
+      "url": "https://mcp.criptoversus.com/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}</code></pre>
+            </article>
+          </div>
+          <p class="section-note" data-i18n="configNote">Examples for clients that accept this JSON format. Replace YOUR_TOKEN locally and keep it private.</p>
+          <p id="configurationCopyStatus" class="status" role="status"></p>
+        </section>
+
+        <section class="section" id="authentication" aria-labelledby="authentication-title">
+          <div class="section__head">
+            <p class="eyebrow" data-i18n="authentication">Authentication</p>
+            <h2 id="authentication-title" data-i18n="manageToken">Manage a personal token</h2>
+          </div>
+          <div class="content-grid">
+            <article class="card auth-card">
+              <h3 data-i18n="generateToken">Generate MCP Token</h3>
+              <p data-i18n="authDescription">
+                Connect your Solana wallet and generate a Bearer Token for your AI agent.
+                Tokens are hashed server-side and shown only once.
+              </p>
+              <div class="hero__actions">
+                <button id="connectWalletButton" class="button button--primary" type="button" data-i18n="connectWallet">Connect Phantom Wallet</button>
+                <button id="clearSessionButton" class="button button--ghost" type="button" data-i18n="disconnectWallet">Disconnect Wallet</button>
+              </div>
+              <p id="walletStatus" class="status" data-i18n="walletNotConnected">Wallet not connected.</p>
+              <form id="tokenForm" class="token-form">
+                <label for="tokenName" data-i18n="tokenName">Token name</label>
+                <input id="tokenName" name="tokenName" type="text" maxlength="80" placeholder="Claude Desktop" data-i18n-placeholder="tokenPlaceholder" />
+                <button id="generateTokenButton" class="button button--primary" type="submit" data-i18n="generateToken">Generate MCP Token</button>
+              </form>
+              <div id="tokenOutput" class="token-output hidden">
+                <span data-i18n="newToken">New token</span>
+                <code id="tokenValue"></code>
+                <div class="token-output__actions">
+                  <button id="copyTokenButton" class="button button--ghost" type="button" data-i18n="copyToken">Copy token</button>
+                </div>
+                <p data-i18n="copyTokenNote">Copy and store this token now. It will not be shown again.</p>
+              </div>
+              <p id="authMessage" class="status status--muted" data-i18n="authMessageIdle">
+                You need an active wallet session before creating or revoking tokens.
+              </p>
+            </article>
+            <article class="card token-management">
+              <div class="card__head">
+                <p class="eyebrow" data-i18n="tokens">Tokens</p>
+                <h2 data-i18n="yourIssuedTokens">Your Issued Tokens</h2>
+              </div>
+              <div id="tokenList" class="token-list empty-state" data-i18n="connectWalletToManageTokens">
+                Connect your wallet to list and revoke tokens.
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="section" id="privacy" aria-labelledby="privacy-title">
+          <div class="card privacy-panel">
+            <h2 id="privacy-title" data-i18n="privacyTitle">Privacy preferences</h2>
+            <p data-i18n="privacySummary">Analytics is optional. The MCP portal and its tools work regardless of your choice.</p>
+            <button class="button button--ghost" id="analyticsOpen" type="button" hidden data-i18n="analyticsTitle">Analytics preferences</button>
+          </div>
         </section>
       </main>
+
+      <section class="card analytics-preferences" id="analyticsPreferences" hidden aria-labelledby="analyticsTitle">
+        <div>
+          <h2 id="analyticsTitle" data-i18n="analyticsTitle">Analytics preferences</h2>
+          <p data-i18n="analyticsDescription">Allow Google Analytics to measure visits and interactions on this portal. You can change your choice here at any time.</p>
+          <p id="analyticsStatus" class="status" role="status"></p>
+        </div>
+        <div class="hero__actions analytics-actions">
+          <button id="analyticsDecline" type="button" class="button button--consent" data-i18n="analyticsDecline">Reject analytics</button>
+          <button id="analyticsAllow" type="button" class="button button--consent" data-i18n="analyticsAllow">Allow analytics</button>
+        </div>
+        <button class="banner-close" id="analyticsClose" type="button" data-i18n-aria="analyticsClose" aria-label="Close analytics preferences"><span class="icon icon--x-lg" aria-hidden="true"></span></button>
+      </section>
+
+      <footer class="site-footer">
+        <a class="site-brand" href="https://www.criptoversus.com/" data-portal-event="website">
+          <img src="/brand/criptoversus-mark.svg" width="34" height="27" alt="" />
+          <span>CriptoVersus <small>MCP</small></span>
+        </a>
+        <nav aria-label="Footer navigation">
+          <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=com.criptoversus%2Fmcp" data-portal-event="documentation">MCP Registry</a>
+          <a href="/llms.txt" data-portal-event="documentation" data-i18n="agentGuide">Agent guide</a>
+          <a href="/server.json" data-portal-event="documentation">server.json</a>
+          <a href="#privacy" data-i18n="privacyTitle">Privacy preferences</a>
+        </nav>
+      </footer>
     </div>
 
     <script src="/app.js" defer></script>

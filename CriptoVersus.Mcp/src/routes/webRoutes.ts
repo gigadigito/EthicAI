@@ -26,7 +26,13 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
     .replace("{{publicLimits}}", publicLimits)
     .replace("{{developerLimits}}", developerLimits);
   const { portalAnalyticsId } = config;
-  const portal = render("index.html").replace("<!-- portal-analytics -->", portalAnalyticsId
+  const portal = render("index.html")
+    .replace("{{publicAvailabilityKey}}", enabled ? "publicLabel" : "publicOff")
+    .replace("{{publicAvailability}}", enabled ? "Public access" : "Public access disabled")
+    .replace("{{publicToolCount}}", enabled ? "02" : "00")
+    .replace("{{serverVersion}}", () => config.serverVersion.replace(/[&<>]/g, (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character] ?? character))
+    .replace("<!-- portal-analytics -->", portalAnalyticsId
     ? `<script src="/portalAnalytics.js" defer data-measurement-id="${portalAnalyticsId}"></script>`
     : "");
   const agentGuide = render("llms.txt");
