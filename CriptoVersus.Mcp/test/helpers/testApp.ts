@@ -6,6 +6,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { createApp } from "../../src/app.js";
+import type { AuditRecord } from "../../src/audit/audit.js";
 import { createAuditor } from "../../src/audit/audit.js";
 import { loadConfig, type AppConfig } from "../../src/config.js";
 import { DatabaseStore } from "../../src/db/database.js";
@@ -77,6 +78,7 @@ export async function startTestApp(options: {
   startIso?: string;
   dbPath?: string;
   preserveDatabase?: boolean;
+  onAudit?: (event: AuditRecord) => void;
 }): Promise<TestApp> {
   const clock = createTestClock(options.startIso);
   const logLines: string[] = [];
@@ -110,7 +112,7 @@ export async function startTestApp(options: {
   });
   const now = () => clock.now();
   const auditor = createAuditor({
-    store, logger, now,
+    store, logger, now, onRecord: options.onAudit,
     credentialRedaction: { tokenPrefix: config.tokenPrefix, adminToken: config.authToken }
   });
   const cache = new TtlCache(config.cache.maxEntries, () => clock.now().getTime());

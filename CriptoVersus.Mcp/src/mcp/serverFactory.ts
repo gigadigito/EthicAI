@@ -13,6 +13,10 @@ const toolCatalog = [
   { name: "get_rankings", access: "developer", register: registerGetRankingsTool }
 ] as const;
 
+export function isKnownTool(name: unknown): name is typeof toolCatalog[number]["name"] {
+  return toolCatalog.some((entry) => entry.name === name);
+}
+
 const planLevel = { public: 0, developer: 1, premium: 2 } as const;
 export type AccessPlan = keyof typeof planLevel;
 

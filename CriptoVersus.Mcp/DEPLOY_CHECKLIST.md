@@ -246,3 +246,13 @@ O rollback da imagem pode conservar o SQLite migrado. A coluna nullable `mcp_tok
 - Nenhuma variável nova é obrigatória: todos os valores têm defaults seguros.
 - Artefatos gerados (`CriptoVersus.Mcp/dist/`, `dist-test/`) não são mais versionados;
   a imagem Docker compila o TypeScript no estágio `build` a partir de um checkout limpo.
+
+## Telemetria GA4 opcional
+
+- [ ] Validar o esquema de um lote sintético com `/debug/mp/collect`, conforme [PHASE_2.md](PHASE_2.md).
+- [ ] Cadastrar dimensões e métricas na propriedade GA4 e conferir os filtros aplicáveis.
+- [ ] Se a exportação for aprovada, configurar o fluxo MCP no ambiente privado do
+  serviço e recriar o contêiner preservando suas duas redes.
+- [ ] Verificar `ga4_initialized`, os contadores locais de envio e descarte e,
+  depois do processamento, a presença de eventos nos relatórios.
+- [ ] Para desativar, definir `MCP_GA4_ENABLED=false` e recriar o contêiner.

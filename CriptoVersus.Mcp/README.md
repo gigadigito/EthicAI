@@ -590,3 +590,9 @@ docker compose logs -f --tail 100 criptoversus-mcp
 - Daily tool quotas and rate limits are enforced
 - Errors return clean messages without stack traces to clients
 - Logs never contain tokens, signatures, wallet addresses or request bodies
+
+## Telemetria GA4
+
+A Fase 2 oferece exportação opcional e assíncrona de eventos normalizados da auditoria
+do MCP para o GA4. A integração começa desabilitada. O SQLite é a fonte oficial
+da auditoria. Consulte [PHASE_2.md](PHASE_2.md) para configuração, validação e limites.

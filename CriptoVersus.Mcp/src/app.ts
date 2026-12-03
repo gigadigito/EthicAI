@@ -373,7 +373,8 @@ export function createApp(deps: AppDependencies): Express {
           credentialId,
           clientName,
           clientVersion,
-          uaCategory: classification.category
+          uaCategory: classification.category,
+          uaDeclared: classification.declaredIdentity
         });
       }
 
@@ -529,6 +530,8 @@ export function createApp(deps: AppDependencies): Express {
               authKind,
               credentialId,
               uaCategory: classification.category,
+              clientName,
+              uaDeclared: classification.declaredIdentity,
               mcpResult: "not_executed",
               durationMs
             });

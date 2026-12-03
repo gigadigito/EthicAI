@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import type { AuditEventInput, DatabaseStore } from "../db/database.js";
 import type { Logger } from "../utils/logger.js";
 
-export type AuditRecord = AuditEventInput;
+export type AuditRecord = AuditEventInput & { cacheHit?: boolean };
 
 export type Auditor = {
   record: (event: AuditRecord) => void;
@@ -26,6 +26,7 @@ export function createAuditor(dependencies: {
   store: DatabaseStore;
   logger: Logger;
   now: () => Date;
+  onRecord?: (event: AuditRecord) => void;
   credentialRedaction?: { tokenPrefix: string; adminToken: string };
 }): Auditor {
   const { store, logger, now, credentialRedaction } = dependencies;
@@ -80,6 +81,8 @@ export function createAuditor(dependencies: {
         errorCode: entry.errorCode,
         durationMs: entry.durationMs
       });
+
+      dependencies.onRecord?.(entry);
     }
   };
 }

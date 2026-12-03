@@ -117,6 +117,8 @@ export function registerInstrumentedTool(
           authKind: ctx.scope.authKind,
           credentialId: ctx.scope.credentialId,
           uaCategory: ctx.scope.classification.category,
+          clientName: ctx.scope.clientName,
+          uaDeclared: ctx.scope.classification.declaredIdentity,
           mcpResult: "error",
           errorCode: "tool_exception",
           durationMs
@@ -146,6 +148,9 @@ export function registerInstrumentedTool(
         uaCategory: ctx.scope.classification.category,
         uaDeclared: ctx.scope.classification.declaredIdentity,
         mcpResult: success ? "ok" : "tool_error",
+        ...(typeof result.structuredContent?.cacheHit === "boolean" && {
+          cacheHit: result.structuredContent.cacheHit
+        }),
         durationMs
       });
 
