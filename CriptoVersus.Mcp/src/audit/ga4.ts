@@ -1,3 +1,4 @@
+import { readGa4MeasurementId } from "../config.js";
 import type { AuditRecord } from "./audit.js";
 import { classifyClient } from "./botClassifier.js";
 import { isKnownTool } from "../mcp/serverFactory.js";
@@ -69,7 +70,8 @@ export function mapGa4Event(event: AuditRecord, trafficType: TrafficType): Ga4Ev
     access_mode: accessModes.get(event.authKind ?? "") ?? "unknown",
     client_category: clientCategory(event),
     result,
-    traffic_type: trafficType
+    traffic_type: trafficType,
+    traffic_source_type: "mcp_protocol"
   };
 
   if (isKnownTool(event.toolName)) params.tool_name = event.toolName;
@@ -102,7 +104,7 @@ export function startGa4Telemetry({
   const enabled = (env.MCP_GA4_ENABLED ?? "false").trim().toLowerCase();
   if (enabled === "false") return undefined;
 
-  const measurementId = env.MCP_GA4_MEASUREMENT_ID?.trim();
+  const measurementId = readGa4MeasurementId(env);
   const apiSecret = env.MCP_GA4_API_SECRET?.trim();
   const clientId = env.MCP_GA4_CLIENT_ID?.trim();
   const batchSize = boundedInteger(env.MCP_GA4_BATCH_SIZE, 20, 25);
@@ -110,7 +112,7 @@ export function startGa4Telemetry({
   const timeout = boundedInteger(env.MCP_GA4_TIMEOUT_MS, 3000, 10000);
   const maxQueueSize = boundedInteger(env.MCP_GA4_MAX_QUEUE_SIZE, 500, 10000);
 
-  if (enabled !== "true" || !measurementId || !/^G-[A-Z0-9]+$/.test(measurementId) ||
+  if (enabled !== "true" || !measurementId ||
       !apiSecret || !/^[A-Za-z0-9_-]{1,256}$/.test(apiSecret) ||
       !clientId || !/^[0-9]+\.[0-9]+$/.test(clientId) || clientId.length > 64 ||
       [batchSize, interval, timeout, maxQueueSize].some(Number.isNaN)) {

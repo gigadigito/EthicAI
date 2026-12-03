@@ -257,6 +257,10 @@ h2 {
   gap: 24px;
 }
 
+.analytics-preferences {
+  margin-bottom: 24px;
+}
+
 .card__head {
   margin-bottom: 16px;
 }

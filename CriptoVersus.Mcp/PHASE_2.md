@@ -63,6 +63,7 @@ Em **Administrador → Definições personalizadas**, cadastre dimensões de esc
 | `cache_status` | `hit`, `miss`, `unknown` em resultados de ferramentas |
 | `error_category` | `tool_error`, `tool_exception`, `protocol_rejected`, `authentication`, `forbidden`, `quota`, `rate_limit` |
 | `traffic_type` | `production` ou `test` conforme `NODE_ENV`, `unknown` nos demais casos |
+| `traffic_source_type` | `mcp_protocol` nos eventos do Measurement Protocol. O portal opcional usa `web_portal`. |
 
 Cadastre `duration_ms` como métrica personalizada de duração em milissegundos.
 Use a métrica nativa **Contagem de eventos** para volumes. Revise os filtros de

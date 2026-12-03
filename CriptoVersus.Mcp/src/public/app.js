@@ -24,6 +24,13 @@ const elements = {
 
 const translations = {
   en: {
+    analyticsTitle: "Analytics preferences",
+    analyticsDescription: "Allow Google Analytics to measure visits and interactions on this portal. You can change your choice here at any time.",
+    analyticsAllow: "Allow analytics",
+    analyticsDecline: "Disable analytics",
+    analyticsActive: "Analytics is enabled for this browser.",
+    analyticsInactive: "Analytics is off.",
+    analyticsBlocked: "Analytics is off because of your browser privacy settings.",
     copyEndpoint: "Copy endpoint",
     endpointCopied: "Endpoint copied.",
     endpointCopyFailed: "Could not copy the endpoint.",
@@ -83,6 +90,13 @@ const translations = {
     revokedAt: "Revoked at"
   },
   pt: {
+    analyticsTitle: "Preferências de Analytics",
+    analyticsDescription: "Permita que o Google Analytics meça visitas e interações neste portal. Você pode mudar sua escolha aqui a qualquer momento.",
+    analyticsAllow: "Permitir Analytics",
+    analyticsDecline: "Desativar Analytics",
+    analyticsActive: "Analytics está ativado neste navegador.",
+    analyticsInactive: "Analytics está desativado.",
+    analyticsBlocked: "Analytics está desativado pelas preferências de privacidade do navegador.",
     copyEndpoint: "Copiar endereço",
     endpointCopied: "Endereço copiado.",
     endpointCopyFailed: "Não foi possível copiar o endereço.",
@@ -171,11 +185,12 @@ function bindEvents() {
   elements.langEnButton.addEventListener("click", () => setLanguage("en"));
   elements.tokenForm.addEventListener("submit", handleCreateToken);
   elements.copyTokenButton.addEventListener("click", copyTokenToClipboard);
-  document.getElementById("copyEndpointButton").addEventListener("click", async () => {
+  document.getElementById("copyEndpointButton").addEventListener("click", async (event) => {
     const status = document.getElementById("endpointCopyStatus");
     try {
       await navigator.clipboard.writeText(document.getElementById("endpointUrl").textContent);
       status.textContent = t("endpointCopied");
+      if (event?.isTrusted) document.dispatchEvent(new Event("mcp:portal-endpoint-copied"));
     } catch {
       status.textContent = t("endpointCopyFailed");
     }

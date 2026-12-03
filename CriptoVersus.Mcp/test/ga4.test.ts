@@ -92,7 +92,7 @@ test("normalization excludes credentials, identifiers and consumer-supplied text
     name: "mcp_tool_error",
     params: {
       access_mode: "unknown", client_category: "unknown", result: "error",
-      traffic_type: "test", error_category: "tool_error", cache_status: "unknown"
+      traffic_type: "test", traffic_source_type: "mcp_protocol", error_category: "tool_error", cache_status: "unknown"
     }
   });
 

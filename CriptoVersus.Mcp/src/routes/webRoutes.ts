@@ -25,10 +25,23 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
   const render = (file: string): string => fs.readFileSync(path.join(publicDir, file), "utf8")
     .replace("{{publicLimits}}", publicLimits)
     .replace("{{developerLimits}}", developerLimits);
-  const portal = render("index.html");
+  const { portalAnalyticsId } = config;
+  const portal = render("index.html").replace("<!-- portal-analytics -->", portalAnalyticsId
+    ? `<script src="/portalAnalytics.js" defer data-measurement-id="${portalAnalyticsId}"></script>`
+    : "");
   const agentGuide = render("llms.txt");
 
-  app.get("/", (_req, res) => { res.type("html").send(portal); });
+  app.get("/", (_req, res) => {
+    if (portalAnalyticsId) {
+      res.append("Content-Security-Policy", [
+        "script-src 'self' https://www.googletagmanager.com/gtag/",
+        "connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://www.google.com",
+        "img-src 'self' https://www.googletagmanager.com https://*.google-analytics.com"
+      ].join("; "));
+      res.setHeader("Referrer-Policy", "no-referrer");
+    }
+    res.type("html").send(portal);
+  });
   app.get("/index.html", (_req, res) => { res.redirect(301, "/"); });
   app.get("/llms.txt", (_req, res) => { res.type("text/plain").send(agentGuide); });
 

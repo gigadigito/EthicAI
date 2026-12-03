@@ -80,6 +80,8 @@ flowchart LR
     Mcp -->|public HTTP GET| Api
     Mcp -->|better-sqlite3| Sqlite
     Mcp -.->|optional GA4 Measurement Protocol| Ga4[Google Analytics 4]
+    Browser -->|MCP portal| Mcp
+    Browser -.->|MCP portal analytics after consent| Ga4
 
     Legacy --> Bll
     Legacy --> Dal
@@ -1222,7 +1224,7 @@ sequenceDiagram
 
 MCP wallet authentication does not require a Solana RPC call.
 
-Phase 2 adds optional server-side GA4 telemetry from new server audit events. The exporter queues normalized events in memory and sends one bounded batch at a time. SQLite remains the official audit log. See [PHASE_2.md](CriptoVersus.Mcp/PHASE_2.md).
+Phase 2 adds optional server-side GA4 telemetry from new server audit events. The exporter queues normalized events in memory and sends one bounded batch at a time. SQLite remains the official audit log. See [PHASE_2.md](CriptoVersus.Mcp/PHASE_2.md). The public MCP portal can separately load the browser Google tag after explicit visitor consent. Both paths use the configured Measurement ID and set distinct values for `traffic_source_type`.
 
 Phase 0 hardening (MCP only, no API/Web/Worker changes): every `POST /mcp` is rate limited (global flood wall, per-origin budget for credential-less and failed-credential traffic, per-credential budget for authenticated callers — so shared-proxy users are never throttled by neighbours) and audited; JSON-RPC batch arrays are rejected (batching is not part of the current MCP specification and would bypass per-call accounting); tool calls consume an atomic per-credential daily quota (`tool_usage_daily`, UTC renewal, admin quota is finite via `MCP_ADMIN_DAILY_LIMIT`); upstream API reads are cached per data category with single-flight protection; audit events (including `wallet_auth_succeeded`/`wallet_auth_failed`, `token_created`/`token_revoked`, using internal `wallet:<hash12>`/`token:<id>` identifiers only) are stored in SQLite (`audit_events`, configurable retention plus a hard row cap via `MCP_AUDIT_MAX_ROWS`) and mirrored as structured JSON logs on stdout; Docker log rotation is bounded in `docker-compose.yml`. Client IP resolution ignores forwarding headers unless `MCP_TRUST_PROXY_HOPS` is explicitly configured after verifying the Cloudflare → Nginx Proxy Manager chain; the container publishes no host port, so the chain cannot be bypassed externally.
 

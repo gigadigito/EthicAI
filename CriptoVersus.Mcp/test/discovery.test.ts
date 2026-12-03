@@ -83,21 +83,43 @@ test("portal renders connection instructions, account controls and effective lim
   assert.ok(portal.includes('href="/server.json"'));
   const script = await app.request("/app.js");
   assert.equal(script.status, 200);
-  const listeners = new Map<string, () => void | Promise<void>>();
+  type Click = (event: { isTrusted: boolean }) => void | Promise<void>;
+  const listeners = new Map<string, Click>();
   const nodes = new Map([...portal.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id, {
     textContent: id === "endpointUrl" ? website + "mcp" : "",
-    addEventListener: (type: string, handler: () => void | Promise<void>) => listeners.set(`${id}:${type}`, handler)
+    addEventListener: (type: string, handler: Click) => listeners.set(`${id}:${type}`, handler)
   }]));
   let clipboard = "";
+  let failCopy = false;
+  const portalEvents: string[] = [];
   // Bind the shipped handlers without triggering wallet or network operations.
   runInNewContext(script.text + "\nbindEvents();", {
-    document: { getElementById: (id: string) => nodes.get(id), addEventListener: () => {} },
+    Event,
+    document: {
+      getElementById: (id: string) => nodes.get(id),
+      addEventListener: () => {},
+      dispatchEvent: (event: Event) => portalEvents.push(event.type)
+    },
     localStorage: { getItem: () => null },
-    navigator: { language: "en", clipboard: { writeText: async (value: string) => { clipboard = value; } } }
+    navigator: {
+      language: "en",
+      clipboard: {
+        writeText: async (value: string) => {
+          if (failCopy) throw new Error("Clipboard unavailable");
+          clipboard = value;
+        }
+      }
+    }
   });
-  await listeners.get("copyEndpointButton:click")?.();
+  const copy = listeners.get("copyEndpointButton:click");
+  assert.ok(copy);
+  await copy({ isTrusted: true });
   assert.equal(clipboard, website + "mcp");
   assert.equal(nodes.get("endpointCopyStatus")?.textContent, "Endpoint copied.");
+  await copy({ isTrusted: false });
+  failCopy = true;
+  await copy({ isTrusted: true });
+  assert.deepEqual(portalEvents, ["mcp:portal-endpoint-copied"]);
   const alias = await fetch(app.baseUrl + "/index.html", { redirect: "manual" });
   assert.equal(alias.status, 301);
   assert.equal(alias.headers.get("location"), "/");

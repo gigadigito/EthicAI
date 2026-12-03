@@ -597,6 +597,57 @@ A Fase 2 oferece exportação opcional e assíncrona de eventos normalizados da 
 do MCP para o GA4. A integração começa desabilitada. O SQLite é a fonte oficial
 da auditoria. Consulte [PHASE_2.md](PHASE_2.md) para configuração, validação e limites.
 
+### Analytics do portal
+
+A configuração independente `MCP_GA4_PORTAL_ENABLED` começa em `false`.
+Quando habilitada, o portal recebe somente o Measurement ID validado de
+`MCP_GA4_MEASUREMENT_ID`. A tag carrega após autorização no navegador.
+As preferências de Analytics permitem retirar a autorização a qualquer momento.
+Global Privacy Control e Do Not Track mantêm a coleta desligada. O portal não
+encaminha estado da carteira, nome de token, conteúdo de formulários,
+credenciais, URLs de consulta ou fragmentos à tag.
+
+Os eventos de navegador recebem `traffic_source_type=web_portal`. A dimensão
+separa esses eventos de `mcp_protocol`, usado pelo Measurement Protocol.
+O parâmetro `traffic_type` continua nos eventos do protocolo.
+
+| Evento de interação | Elemento |
+| --- | --- |
+| `mcp_portal_copy_endpoint` | Cópia bem-sucedida do endpoint |
+| `mcp_portal_website_click` | Link para o site principal |
+| `mcp_portal_documentation_click` | Link de parâmetros e exemplos, guia de agentes ou manifesto |
+| `mcp_portal_connect_click` | Link de instruções “Connect an MCP client” |
+
+#### Homologação
+
+1. No fluxo web MCP da propriedade GA4, desligue a medição otimizada, inclusive
+   as visualizações por mudanças no histórico, e confirme que a Google Tag do
+   fluxo tem somente a propriedade GA4 desejada como destino e não tem coleta
+   automática de dados fornecidos pelo usuário. Assim, formulários, cliques
+   automáticos e navegações por âncora ficam fora da coleta. Cadastre
+   `traffic_source_type` como dimensão personalizada de escopo **Evento**.
+   [Visualizações de página no GA4](https://developers.google.com/analytics/devguides/collection/ga4/views)
+2. No ambiente autorizado de homologação, habilite `MCP_GA4_PORTAL_ENABLED=true`
+   e confirme que `MCP_GA4_MEASUREMENT_ID` aponta para o fluxo MCP existente.
+   Confira os cabeçalhos efetivos no proxy. A aplicação acrescenta CSP somente
+   a `/` com fontes específicas para gtag.js e GA4, sem diretivas de execução
+   inline ou eval. Políticas adicionais do proxy continuam aplicáveis.
+3. Em um perfil limpo, abra a aba **Network** do navegador. Antes de aceitar,
+   e após desativar, confirme que não há novas requisições para gtag.js ou coleta GA4.
+   Repita com GPC ou DNT. Em outro perfil, aceite e confirme uma
+   `page_view` por carregamento autorizado, inclusive ao alternar âncoras e
+   preferências. Verifique os quatro eventos pelos controles reais e inspecione
+   o payload para confirmar a dimensão, a URL sem query/fragmento e a ausência
+   de dados sensíveis. Use apenas dados de teste.
+4. Retire a autorização e confirme que não há novos eventos e que recarregar
+   mantém a coleta desativada. Confirme a conexão da carteira e o
+   gerenciamento de tokens no mesmo ambiente. Compare as contagens filtradas
+   por `web_portal` e `mcp_protocol` no GA4. Os eventos MCP ainda podem ser
+   conferidos no SQLite de auditoria.
+5. Para desligar só a medição do navegador, volte
+   `MCP_GA4_PORTAL_ENABLED=false` e reinicie a aplicação com a configuração
+   atualizada. A opção `MCP_GA4_ENABLED` continua controlando o exportador MCP.
+
 ## Discovery
 
 The MCP portal serves an indexable connection guide and the effective public

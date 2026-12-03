@@ -44,7 +44,13 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production")
 });
 
+export function readGa4MeasurementId(env: NodeJS.ProcessEnv): string | undefined {
+  const measurementId = env.MCP_GA4_MEASUREMENT_ID?.trim();
+  return measurementId && /^G-[A-Z0-9]+$/.test(measurementId) ? measurementId : undefined;
+}
+
 export type AppConfig = {
+  portalAnalyticsId?: string;
   apiBaseUrl: string;
   webBaseUrl: string;
   serverName: string;
@@ -114,6 +120,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   return {
+    portalAnalyticsId: env.MCP_GA4_PORTAL_ENABLED?.trim().toLowerCase() === "true"
+      ? readGa4MeasurementId(env)
+      : undefined,
     publicAccess: {
       enabled: values.MCP_PUBLIC_ENABLED === "true",
       dailyLimit: values.MCP_PUBLIC_DAILY_LIMIT,

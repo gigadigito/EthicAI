@@ -46,9 +46,9 @@
             CriptoVersus presents cryptocurrency market performance as head-to-head matches.
             Its MCP server lets agents read scores, trending matchups and team standings.
           </p>
-          <p lang="en"><a href="https://www.criptoversus.com/">Visit CriptoVersus</a></p>
+          <p lang="en"><a href="https://www.criptoversus.com/" data-portal-event="website">Visit CriptoVersus</a></p>
           <div class="hero__actions" lang="en">
-            <a class="button button--primary" href="#connect">Connect an MCP client</a>
+            <a class="button button--primary" href="#connect" data-portal-event="connect">Connect an MCP client</a>
             <a class="button button--ghost" href="#authentication">Manage a personal token</a>
           </div>
         </div>
@@ -64,9 +64,19 @@
             <li><code>get_match_stats</code></li>
             <li><code>get_rankings</code></li>
           </ul>
-          <p><a href="#tools">Parameters and examples</a></p>
+          <p><a href="#tools" data-portal-event="documentation">Parameters and examples</a></p>
         </aside>
       </header>
+
+      <section class="card analytics-preferences" id="analyticsPreferences" hidden aria-labelledby="analyticsTitle">
+        <h2 id="analyticsTitle" data-i18n="analyticsTitle">Analytics preferences</h2>
+        <p data-i18n="analyticsDescription">Allow Google Analytics to measure visits and interactions on this portal. You can change your choice here at any time.</p>
+        <div class="hero__actions">
+          <button id="analyticsAllow" type="button" class="button button--ghost" data-i18n="analyticsAllow">Allow analytics</button>
+          <button id="analyticsDecline" type="button" class="button button--ghost" data-i18n="analyticsDecline">Disable analytics</button>
+        </div>
+        <p id="analyticsStatus" class="status" role="status"></p>
+      </section>
 
       <main class="content-grid">
         <section class="card" id="connect">
@@ -156,13 +166,14 @@
             <h2>Discovery documents</h2>
           </div>
           <ul>
-            <li><a href="/llms.txt">Agent guide</a></li>
-            <li><a href="/server.json">MCP Registry manifest</a></li>
+            <li><a href="/llms.txt" data-portal-event="documentation">Agent guide</a></li>
+            <li><a href="/server.json" data-portal-event="documentation">MCP Registry manifest</a></li>
           </ul>
         </section>
       </main>
     </div>
 
     <script src="/app.js" defer></script>
+    <!-- portal-analytics -->
   </body>
 </html>
