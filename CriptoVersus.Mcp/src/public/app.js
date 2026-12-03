@@ -32,12 +32,12 @@ const translations = {
     publicEnabled: "No wallet required. get_live_matches and get_hot_matches. Up to {maxResults} results, {dailyLimit} calls per UTC day, {toolRate} tool calls/min and {requestRate} requests/min per origin or shared budget. Global limit of {globalDailyLimit} calls per UTC day.",
     developerPlan: "All four tools with a personal token issued via Solana or by an administrator. Default: {limit} calls per UTC day.",
     premiumFuture: "Planned.",
-    pageTitle: "CriptoVersus MCP",
+    pageTitle: "CriptoVersus MCP | Live Crypto Market Battles",
     developerAccess: "Developer Access",
     title: "CriptoVersus MCP",
     subtitle: "Connect AI agents to live crypto battles, rankings and match statistics.",
     description:
-      "Authenticate with your Solana wallet, generate a personal Bearer Token, and plug it into Claude, Cursor or OpenHands without exposing any private key.",
+      "CriptoVersus presents cryptocurrency market performance as head-to-head matches. Its MCP server lets agents read scores, trending matchups and team standings.",
     connectWallet: "Connect Phantom Wallet",
     disconnectWallet: "Disconnect Wallet",
     walletNotConnected: "Wallet not connected.",
@@ -96,7 +96,7 @@ const translations = {
     title: "CriptoVersus MCP",
     subtitle: "Conecte agentes de IA a batalhas cripto ao vivo, rankings e estatisticas de partidas.",
     description:
-      "Autentique com sua carteira Solana, gere um Bearer Token pessoal e conecte ao Claude, Cursor ou OpenHands sem expor nenhuma chave privada.",
+      "O CriptoVersus apresenta o desempenho de criptomoedas em partidas. Seu servidor MCP permite consultar placares, partidas em destaque e classificações.",
     connectWallet: "Conectar Phantom",
     disconnectWallet: "Desconectar carteira",
     walletNotConnected: "Carteira nao conectada.",
@@ -505,17 +505,24 @@ function setLanguage(language) {
   renderTokenList(state.tokenList);
 }
 
+const defaultPublicAccess = document.getElementById("publicAccessStatus").textContent;
+const defaultDeveloperAccess = document.getElementById("developerAccessStatus").textContent;
+
 function renderAccess() {
   const access = state.access;
   const example = document.getElementById("publicInstallExample");
   const endpoint = document.getElementById("endpointUrl");
-  if (access) endpoint.textContent = access.endpoint;
-  document.getElementById("publicAccessStatus").textContent = !access
-    ? t("publicUnavailable")
-    : t(access.public.enabled ? "publicEnabled" : "publicDisabled", access.public);
-  document.getElementById("developerAccessStatus").textContent = access
-    ? t("developerPlan", { limit: access.developerDailyLimit })
-    : "";
+  if (!access) return;
+  endpoint.textContent = access.endpoint;
+  if (state.language === "pt") {
+    document.getElementById("publicAccessStatus").textContent =
+      t(access.public.enabled ? "publicEnabled" : "publicDisabled", access.public);
+    document.getElementById("developerAccessStatus").textContent =
+      t("developerPlan", { limit: access.developerDailyLimit });
+  } else {
+    document.getElementById("publicAccessStatus").textContent = defaultPublicAccess;
+    document.getElementById("developerAccessStatus").textContent = defaultDeveloperAccess;
+  }
   example.hidden = !access?.public.enabled;
   example.textContent = example.hidden ? "" : JSON.stringify({
     mcpServers: { criptoversus: { type: "http", url: access.endpoint } }
@@ -526,6 +533,8 @@ function applyTranslations() {
   renderAccess();
   const locale = translations[state.language] ?? translations.en;
   document.documentElement.lang = state.language;
+  document.getElementById("publicAccessStatus").lang = state.access ? state.language : "en";
+  document.getElementById("developerAccessStatus").lang = state.access ? state.language : "en";
   document.title = locale.pageTitle;
 
   document.querySelectorAll("[data-i18n]").forEach((element) => {

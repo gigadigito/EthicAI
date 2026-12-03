@@ -10,14 +10,29 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const publicDirCandidates = [
   path.resolve(currentDir, "..", "public"),
   path.resolve(currentDir, "..", "..", "src", "public"),
-  path.resolve(currentDir, "..", "..", "public")
+  path.resolve(currentDir, "..", "..", "public"),
+  path.resolve(currentDir, "..", "..", "..", "src", "public")
 ];
 
 const publicDir = publicDirCandidates.find((candidate) => fs.existsSync(candidate)) ?? publicDirCandidates[0];
 
 export function registerWebRoutes(app: Express, config: AppConfig): void {
+  const { enabled, dailyLimit, globalDailyLimit, toolRate, requestRate, maxResults } = config.publicAccess;
+  const publicLimits = enabled
+    ? `Public access is enabled. Per origin or shared budget: ${dailyLimit} tool calls per UTC day, ${toolRate} tool calls and ${requestRate} requests per minute. Global public quota: ${globalDailyLimit} tool calls per UTC day. Up to ${maxResults} results per public tool call.`
+    : "Public access is currently disabled.";
+  const developerLimits = `Personal tokens default to ${config.tokenDefaultDailyLimit} tool calls per UTC day. Authenticated MCP requests are limited to ${config.rateLimit.mcpPerToken} per credential per ${config.rateLimit.windowMs / 1000} seconds, subject to the global request limit.`;
+  const render = (file: string): string => fs.readFileSync(path.join(publicDir, file), "utf8")
+    .replace("{{publicLimits}}", publicLimits)
+    .replace("{{developerLimits}}", developerLimits);
+  const portal = render("index.html");
+  const agentGuide = render("llms.txt");
+
+  app.get("/", (_req, res) => { res.type("html").send(portal); });
+  app.get("/index.html", (_req, res) => { res.redirect(301, "/"); });
+  app.get("/llms.txt", (_req, res) => { res.type("text/plain").send(agentGuide); });
+
   app.get("/access", (_req, res) => {
-    const { enabled, dailyLimit, globalDailyLimit, toolRate, requestRate, maxResults } = config.publicAccess;
     res.setHeader("Cache-Control", "no-store").json({
       endpoint: `${config.publicBaseUrl}/mcp`,
       public: { enabled, dailyLimit, globalDailyLimit, toolRate, requestRate, maxResults },
@@ -26,7 +41,7 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
   });
   app.use(
     express.static(publicDir, {
-      index: "index.html"
+      index: false
     })
   );
 }

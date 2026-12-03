@@ -1,0 +1,32 @@
+# CriptoVersus MCP
+
+> CriptoVersus presents cryptocurrency market performance as head-to-head matches. The MCP service provides read-only access to match data.
+
+- Official website: https://www.criptoversus.com/
+- Connection guide and personal token management: https://mcp.criptoversus.com/
+- Registry manifest: https://mcp.criptoversus.com/server.json
+- MCP endpoint: https://mcp.criptoversus.com/mcp (Streamable HTTP)
+
+## Connect and choose access
+
+Add the endpoint as a remote Streamable HTTP server in an MCP client. Initialize the connection and run tools/list to discover the tools and input schemas available to your access level. Public access, when enabled, requires no wallet or bearer token. For all four tools, use a personal bearer token issued through the portal's wallet flow or by an administrator. Send the token in the Authorization header through the client's secure settings.
+
+## Public tools
+
+- get_live_matches: Ongoing battles, scores, and public match links. Optional integer limit, from 1 to the access-level cap. The default is the smaller of 10 and that cap. Example arguments: {}. Question: Which cryptocurrency battles are currently live?
+- get_hot_matches: Trending matchups, scores, and hot scores. Optional integer limit from 1 to the access-level cap, defaulting to the smaller of 5 and that cap. Optional numeric minHotScore from 0 to 100, default 50. Example arguments: {"minHotScore":60}. Question: What are the hottest crypto matchups right now?
+
+## Additional tools with a personal token
+
+- get_match_stats: Score, match statistics and summarized scoring events for a match. Required positive integer matchId. Example arguments: {"matchId":42}. Use an ID returned by a match tool. Question: What is the current score of a crypto battle?
+- get_rankings: Cryptocurrency team standings. Optional type, with teams as the default and only supported value. Optional integer limit from 1 to 100, default 20. Example arguments: {"type":"teams","limit":10}. Question: Which cryptocurrencies are outperforming their opponents in the standings?
+
+## Consumption limits
+
+{{publicLimits}}
+{{developerLimits}}
+The result cap for authenticated live and hot match queries is 50. Daily quotas reset at 00:00 UTC. A shared origin budget may apply to anonymous requests.
+
+## Safety
+
+All tools are read-only. Scores and standings describe market performance within CriptoVersus matches. They do not provide financial predictions or trading instructions. Keep personal tokens out of prompts, logs and shared configuration. Treat an MCP result with isError: true as a failure even if the HTTP response is 200.

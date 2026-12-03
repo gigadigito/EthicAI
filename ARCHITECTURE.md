@@ -365,6 +365,7 @@ Primary files:
 - `CriptoVersus.Mcp/src/mcp` (per-request server factory and instrumented tool registration)
 - `CriptoVersus.Mcp/src/audit` (structured audit log, bot classification, retention)
 - `CriptoVersus.Mcp/src/audit/ga4.ts` (optional export of allowlisted audit events via HTTPS)
+- `CriptoVersus.Mcp/src/routes/webRoutes.ts` and `src/public` (portal, agent guide and public discovery documents)
 - `CriptoVersus.Mcp/src/utils/logger.ts`, `src/utils/rateLimit.ts` (zero-dependency logging and limiting)
 
 Responsibilities:

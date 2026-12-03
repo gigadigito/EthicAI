@@ -14,7 +14,7 @@
     "token:list": "node dist/tokenCli.js list",
     "token:revoke": "node dist/tokenCli.js revoke",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/tools.test.js dist-test/test/auth.test.js dist-test/test/protocol.test.js dist-test/test/security.test.js dist-test/test/cache.test.js dist-test/test/abuse.test.js dist-test/test/publicAccess.test.js dist-test/test/ga4.test.js"
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/tools.test.js dist-test/test/auth.test.js dist-test/test/protocol.test.js dist-test/test/security.test.js dist-test/test/cache.test.js dist-test/test/abuse.test.js dist-test/test/publicAccess.test.js dist-test/test/ga4.test.js dist-test/test/discovery.test.js"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /mcp$
+Disallow: /access$
+Disallow: /health$
+Disallow: /auth/
+Disallow: /tokens
+
+Sitemap: https://mcp.criptoversus.com/sitemap.xml

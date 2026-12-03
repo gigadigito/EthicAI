@@ -30,6 +30,25 @@ body {
   background: var(--bg-accent);
 }
 
+a {
+  color: var(--accent-strong);
+}
+
+a.button {
+  display: inline-block;
+  text-decoration: none;
+}
+
+#tools dd {
+  margin: 4px 0 16px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+#endpointUrl {
+  overflow-wrap: anywhere;
+}
+
 button,
 input {
   font: inherit;

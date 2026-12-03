@@ -3,7 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title data-i18n="pageTitle">CriptoVersus MCP</title>
+    <title>CriptoVersus MCP | Live Crypto Market Battles</title>
+    <meta name="description" content="Connect AI agents to read-only live crypto battles, trending matchups, scores, and rankings through CriptoVersus MCP." />
+    <link rel="canonical" href="https://mcp.criptoversus.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CriptoVersus" />
+    <meta property="og:title" content="CriptoVersus MCP | Live Crypto Market Battles" />
+    <meta property="og:description" content="Read-only live crypto battles, trending matchups, match statistics, and team rankings for MCP clients." />
+    <meta property="og:url" content="https://mcp.criptoversus.com/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="CriptoVersus MCP | Live Crypto Market Battles" />
+    <meta name="twitter:description" content="Read-only live crypto battles, trending matchups, match statistics, and team rankings." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "CriptoVersus MCP",
+        "url": "https://mcp.criptoversus.com/",
+        "description": "Connection guide for the read-only CriptoVersus MCP service.",
+        "inLanguage": "en",
+        "publisher": { "@type": "Organization", "name": "CriptoVersus", "url": "https://www.criptoversus.com/" }
+      }
+    </script>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -22,29 +43,65 @@
             Connect AI agents to live crypto battles, rankings and match stats.
           </p>
           <p class="hero__support" data-i18n="description">
-            Authenticate with your Solana wallet, generate a personal Bearer Token,
-            and plug it into Claude, Cursor or OpenHands without exposing any private key.
+            CriptoVersus presents cryptocurrency market performance as head-to-head matches.
+            Its MCP server lets agents read scores, trending matchups and team standings.
           </p>
-          <div class="hero__actions">
-            <button id="connectWalletButton" class="button button--primary" data-i18n="connectWallet">Connect Phantom Wallet</button>
-            <button id="clearSessionButton" class="button button--ghost" type="button" data-i18n="disconnectWallet">Disconnect Wallet</button>
+          <p lang="en"><a href="https://www.criptoversus.com/">Visit CriptoVersus</a></p>
+          <div class="hero__actions" lang="en">
+            <a class="button button--primary" href="#connect">Connect an MCP client</a>
+            <a class="button button--ghost" href="#authentication">Manage a personal token</a>
           </div>
-          <p id="walletStatus" class="status" data-i18n="walletNotConnected">Wallet not connected.</p>
         </div>
-        <aside class="hero__panel">
-          <span data-i18n="tools">Tools</span>
-          <h2 class="hero__panel-title" data-i18n="features">Features</h2>
+        <aside class="hero__panel" lang="en">
+          <h2 class="hero__panel-title">Read-only tools</h2>
+          <h3>Public when enabled</h3>
           <ul class="tool-list">
-            <li>get_live_matches</li>
-            <li>get_hot_matches</li>
-            <li>get_match_stats</li>
-            <li>get_rankings</li>
+            <li><code>get_live_matches</code></li>
+            <li><code>get_hot_matches</code></li>
           </ul>
+          <h3>Additional tools with a personal token</h3>
+          <ul class="tool-list">
+            <li><code>get_match_stats</code></li>
+            <li><code>get_rankings</code></li>
+          </ul>
+          <p><a href="#tools">Parameters and examples</a></p>
         </aside>
       </header>
 
       <main class="content-grid">
-        <section class="card">
+        <section class="card" id="connect">
+          <h2 lang="en">Connect over Streamable HTTP</h2>
+          <p lang="en">Add a remote server in your MCP client and paste this endpoint.</p>
+          <p><code id="endpointUrl">https://mcp.criptoversus.com/mcp</code></p>
+          <button id="copyEndpointButton" type="button" class="button button--ghost" data-i18n="copyEndpoint">Copy endpoint</button>
+          <p id="endpointCopyStatus" role="status"></p>
+          <p lang="en">Initialize the connection and refresh the tool list. Public access, when enabled, requires no wallet or bearer token.
+            For all four tools, set the Authorization header to Bearer followed by your personal token in your client's secure settings.</p>
+          <p id="publicAccessStatus">{{publicLimits}}</p>
+          <p id="developerAccessStatus">{{developerLimits}}</p>
+          <pre id="publicInstallExample" class="code-block" hidden></pre>
+        </section>
+
+        <section class="card" id="tools" lang="en">
+          <h2>Tool parameters and example questions</h2>
+          <dl>
+            <dt><code>get_live_matches</code></dt>
+            <dd>Ongoing battles and scores. Optional positive integer <code>limit</code>, default 10 or the access cap if lower.
+              Example: “Which cryptocurrency battles are currently live?” <code>{}</code></dd>
+            <dt><code>get_hot_matches</code></dt>
+            <dd>Trending matchups and hot scores. Optional positive integer <code>limit</code>, default 5 or the access cap if lower, and numeric <code>minHotScore</code> from 0 to 100, default 50.
+              Example: “What are the hottest crypto matchups right now?” <code>{"minHotScore":60}</code></dd>
+            <dt><code>get_match_stats</code></dt>
+            <dd>Match score, statistics and summarized scoring events. Pass a positive integer <code>matchId</code> from a match result.
+              Example: “What is the current score of a crypto battle?” <code>{"matchId":42}</code></dd>
+            <dt><code>get_rankings</code></dt>
+            <dd>Cryptocurrency team standings. <code>type</code> supports only <code>teams</code> (the default). Optional integer <code>limit</code> from 1 to 100, default 20.
+              Example: “Which cryptocurrencies are outperforming their opponents in the standings?” <code>{"type":"teams","limit":10}</code></dd>
+          </dl>
+          <p>Authenticated live and hot match queries have a result cap of 50. These tools describe match performance. They do not provide financial forecasts.</p>
+        </section>
+
+        <section class="card" id="authentication">
           <div class="card__head">
             <span data-i18n="authentication">Authentication</span>
             <h2 data-i18n="generateToken">Generate MCP Token</h2>
@@ -53,6 +110,11 @@
             Connect your Solana wallet and generate a Bearer Token for your AI agent.
             Tokens are hashed server-side and shown only once.
           </p>
+          <div class="hero__actions">
+            <button id="connectWalletButton" class="button button--primary" type="button" data-i18n="connectWallet">Connect Phantom Wallet</button>
+            <button id="clearSessionButton" class="button button--ghost" type="button" data-i18n="disconnectWallet">Disconnect Wallet</button>
+          </div>
+          <p id="walletStatus" class="status" data-i18n="walletNotConnected">Wallet not connected.</p>
           <form id="tokenForm" class="token-form">
             <label for="tokenName" data-i18n="tokenName">Token name</label>
             <input id="tokenName" name="tokenName" type="text" maxlength="80" placeholder="Claude Desktop" data-i18n-placeholder="tokenPlaceholder" />
@@ -89,26 +151,14 @@
           </div>
         </section>
 
-        <section class="card">
+        <section class="card" lang="en">
           <div class="card__head">
-            <span data-i18n="securityNotes">Security notes</span>
-            <h2 data-i18n="mcpEndpoint">MCP Endpoint</h2>
+            <h2>Discovery documents</h2>
           </div>
-          <p><code id="endpointUrl">https://mcp.criptoversus.com/mcp</code></p>
-          <button id="copyEndpointButton" type="button" class="button button--ghost" data-i18n="copyEndpoint">Copy endpoint</button>
-          <p id="endpointCopyStatus" role="status"></p>
-          <p><strong>Public</strong> <span id="publicAccessStatus" role="status"></span></p>
-          <pre id="publicInstallExample" hidden></pre>
-          <p><strong>Developer</strong> <span id="developerAccessStatus"></span></p>
-          <p><strong>Premium</strong> <span data-i18n="premiumFuture">Planned.</span></p>
-          <p class="usage-copy" data-i18n="endpointDescription">
-            Streamable HTTP endpoint: <code>/mcp</code><br />
-            Health check: <code>/health</code>
-          </p>
-          <p class="usage-copy" data-i18n="securityDescription">
-            This developer access flow stays read-only. No balances, positions, custody,
-            ledger entries or financial actions are exposed here.
-          </p>
+          <ul>
+            <li><a href="/llms.txt">Agent guide</a></li>
+            <li><a href="/server.json">MCP Registry manifest</a></li>
+          </ul>
         </section>
       </main>
     </div>

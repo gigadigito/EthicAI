@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.criptoversus/mcp",
+  "title": "CriptoVersus MCP",
+  "description": "Read-only live crypto battles, trending matchups, match statistics, and team rankings.",
+  "websiteUrl": "https://mcp.criptoversus.com/",
+  "version": "0.1.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.criptoversus.com/mcp"
+    }
+  ]
+}

@@ -596,3 +596,12 @@ docker compose logs -f --tail 100 criptoversus-mcp
 A Fase 2 oferece exportação opcional e assíncrona de eventos normalizados da auditoria
 do MCP para o GA4. A integração começa desabilitada. O SQLite é a fonte oficial
 da auditoria. Consulte [PHASE_2.md](PHASE_2.md) para configuração, validação e limites.
+
+## Discovery
+
+The MCP portal serves an indexable connection guide and the effective public
+and personal-token limits. Client and directory integrations can use
+[/llms.txt](https://mcp.criptoversus.com/llms.txt) and the
+[Registry manifest](https://mcp.criptoversus.com/server.json) after deployment.
+See [PHASE_3.md](PHASE_3.md) for release verification, DNS authentication,
+directory submissions and analytics.
