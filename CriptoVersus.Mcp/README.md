@@ -36,6 +36,8 @@ Streamable HTTP (stateless, JSON responses)
 | `get_universe_distribution` (optional) | — | Yes | Yes |
 | `get_whale_activity` (optional) | Yes | Yes | Yes |
 | `get_money_flow` (optional) | — | Yes | Yes |
+| `get_arena_pressure` (optional) | Yes | Yes | Yes |
+| `get_market_dominance` (optional) | — | Yes | Yes |
 
 Public uses the same Streamable HTTP endpoint without a wallet, account or bearer token. It is disabled by default. Developer requires an individual token issued via Solana at the portal or by an operator using the CLI. The default Developer quota is 1,000 calls per UTC day. Premium has a permission tier reserved in code for future use. The admin fallback is reserved for operations and has its own quota.
 
@@ -134,6 +136,60 @@ Set `MCP_WHALE_OCEAN_ENABLED=true` and inject `MCP_WHALE_OCEAN_INTERNAL_KEY` thr
 Both tools accept `{"matchId":42}` and share a 10-second snapshot. `get_whale_activity` summarizes observed aggregate trade events, Large/Shark/Whale counts, financial dominance when supported and visual Ocean Control. `get_money_flow` requires a validated bearer token and adds aggressor quote volume, net flow as an exact decimal string, buy/sell shares from 0 to 1, and counts by size and aggressor side. Values remain separate by asset. Coverage can be complete, partial or unavailable. Missing data is represented as null. A completed match uses its final historical window. Shark and Whale describe aggregate trade size. Observed flow does not predict future prices.
 
 When both optional features and public access are enabled, the portal and tool catalog report four public and eight authenticated tools.
+
+### Arena Pressure
+
+`get_arena_pressure` exposes visual pressure for a match. `get_market_dominance` is token-only and adds the calculation inputs and available per-asset ticker observations. Both accept `{"matchId":42}` and share a 10-second cache. Live results use the match-only fallback with ticker data and can differ from Web sessions with hot-match enrichment. Completed results are reconstructed using the last retained raw observation per asset at or before the end. A missing raw observation stays null.
+
+Pressure is in percent and its gap is in percentage points. Optional quote volume is the observed rolling 24-hour ticker amount in USDT, serialized as a decimal string. The legacy store can replace malformed values with zero. Nonpositive volumes are withheld, and an observation with neither nonzero variation nor positive volume counts as missing. Volume measures neither directional flow nor volume during the match. The endpoint does not provide global market share, win probability or price predictions.
+
+The flag `MCP_ARENA_PRESSURE_ENABLED` defaults to false. Enable the dedicated API reader and configure the matching `MCP_ARENA_PRESSURE_INTERNAL_KEY` first. With all optional tools and public access enabled, the catalog reports five public and ten authenticated tools. See [Arena Pressure operations](ARENA_PRESSURE_OPERATIONS.md).
+
+Both tools return `matchId`, `matchStatus`, `phase`, `coverage`, `generatedAtUtc`, `asOfUtc`, `marketObservedAtUtc`, `scoreUpdatedAtUtc`, `assetA`, `assetB`, `dominantSide`, `differencePercentagePoints`, `freshness`, `inputMode`, `interpretation`, localized `publicUrls`, `publicUrl`, `cachedAt` and `cacheHit`. Each public asset has `symbol`, `pressurePercent`, `observedAtUtc` and `marketSource`. The authenticated tool adds `variationPercent`, `quoteVolume24h` and `quoteCurrency` per asset, plus the root `components` object. `both_assets` means both assets have observed market inputs. It does not measure market-wide coverage. `marketObservedAtUtc` is the earlier market observation when both sides are available. Live observations older than 120 seconds are labeled stale. Completed results use the official end time as `asOfUtc`; the market observation can be earlier.
+
+Illustrative live `get_arena_pressure` excerpt:
+
+~~~json
+{
+  "matchId": 42,
+  "phase": "live",
+  "coverage": "both_assets",
+  "freshness": "current",
+  "inputMode": "match_only",
+  "assetA": {"symbol": "BTCUSDT", "pressurePercent": 60, "marketSource": "currency_ticker"},
+  "assetB": {"symbol": "ETHUSDT", "pressurePercent": 40, "marketSource": "currency_ticker"},
+  "dominantSide": "asset_a",
+  "differencePercentagePoints": 20
+}
+~~~
+
+Illustrative authenticated `get_market_dominance` excerpt for a completed match:
+
+~~~json
+{
+  "matchId": 42,
+  "phase": "reconstructed_final",
+  "coverage": "partial",
+  "freshness": "historical",
+  "asOfUtc": "2026-12-04T15:00:00Z",
+  "assetA": {
+    "symbol": "BTCUSDT", "pressurePercent": 65, "variationPercent": 2,
+    "marketSource": "match_metric_snapshot", "observedAtUtc": "2026-12-04T14:59:59Z",
+    "quoteVolume24h": "2000.0000000001", "quoteCurrency": "USDT"
+  },
+  "assetB": {
+    "symbol": "ETHUSDT", "pressurePercent": 35, "variationPercent": null,
+    "marketSource": null, "observedAtUtc": null, "quoteVolume24h": null, "quoteCurrency": null
+  },
+  "components": {
+    "scoreA": 2, "scoreB": 0, "leaderSymbol": "BTCUSDT", "momentumOwnerSymbol": "BTCUSDT",
+    "competitiveness": 48, "effectiveHotScore": 48
+  },
+  "differencePercentagePoints": 30
+}
+~~~
+
+The historical result uses the latest raw observation within the match interval for each side. Its `observedAtUtc` is the Worker capture time; the original exchange ticker timestamp is unavailable. For live values, it is the currency row's update time. `generatedAtUtc` is the API computation time and `cachedAt` is the MCP cache fill time. The historical response supplies no time series. Hourly averages and current asset values are omitted from the reconstruction.
 
 ## Current Scope
 

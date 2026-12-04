@@ -1,3 +1,4 @@
+using BLL.ArenaPressure;
 using DTOs;
 
 namespace CriptoVersus.Web.Services;
@@ -38,17 +39,7 @@ public static class ArenaPressureSource
     /// 100% split and fall back to 50/50 when both sides are empty.
     /// </summary>
     public static (int Left, int Right) NormalizePair(int possessionA, int possessionB)
-    {
-        var left = Math.Clamp(possessionA, 0, 100);
-        var right = Math.Clamp(possessionB, 0, 100);
-        var total = left + right;
-        if (total <= 0)
-            return (50, 50);
-
-        var normalizedLeft = (int)Math.Round((left / (double)total) * 100d, MidpointRounding.AwayFromZero);
-        normalizedLeft = Math.Clamp(normalizedLeft, 0, 100);
-        return (normalizedLeft, 100 - normalizedLeft);
-    }
+        => ArenaPressureCalculation.NormalizePair(possessionA, possessionB);
 
     /// <summary>
     /// Rebuilds the pressure evolution of a match from its real recorded history

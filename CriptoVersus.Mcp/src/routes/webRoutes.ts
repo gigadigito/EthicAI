@@ -29,6 +29,7 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
   const { portalAnalyticsId } = config;
   const multiverseEnabled = config.multiverse.enabled;
   const whaleOceanEnabled = config.whaleOcean.enabled;
+  const arenaPressureEnabled = config.arenaPressure.enabled;
   const totalTools = countTools("developer", config, "mcp-developer");
   const publicTools = enabled ? countTools("public", config, "mcp-public") : 0;
   const portal = render("index.html")
@@ -43,6 +44,11 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
       ? '<p class="section-note"><strong>Whale Ocean</strong><br>' +
         '<code>get_whale_activity</code> · <span data-i18n="whaleActivityDescription">Market activity and Ocean Control</span><br>' +
         '<code>get_money_flow</code> · <span data-i18n="whaleFlowDescription">Aggressor volume and flow (personal token required)</span></p>'
+      : "")
+    .replace("{{arenaPressureTools}}", arenaPressureEnabled
+      ? '<p class="section-note"><strong>Arena Pressure</strong><br>' +
+        '<code>get_arena_pressure</code> · <span data-i18n="arenaPressureDescription">Visual pressure and data coverage</span><br>' +
+        '<code>get_market_dominance</code> · <span data-i18n="arenaDominanceDescription">Visual dominance inputs (personal token required)</span></p>'
       : "")
     .replace("{{serverVersion}}", () => config.serverVersion.replace(/[&<>]/g, (character) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character] ?? character))
@@ -59,6 +65,11 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
       "- get_whale_activity: Aggregate trade counts, large trade categories, financial dominance when supported and visual Ocean Control. Public access is available when enabled.\n" +
       "- get_money_flow: Quote-denominated aggressor buy and sell volumes, net flow, participation, classified counts and data coverage by asset. Requires a personal token.\n\n" +
       "Both require an integer matchId and report a bounded window of up to 30 seconds. Final windows describe historical match activity. Shark and Whale classify aggregate trade size. Observed flow does not predict prices.\n\n"
+    : "").replace("{{arenaPressureTools}}", arenaPressureEnabled
+    ? "## Arena Pressure\n\n" +
+      "- get_arena_pressure: Visual pressure split, observed-input coverage and freshness. Available publicly when public access is enabled.\n" +
+      "- get_market_dominance: Visual dominance inputs and optional ticker observations. Requires a personal token.\n\n" +
+      "Both require a positive integer matchId. They use the Arena Pressure match-only fallback. Web sessions can include additional hot-match inputs.\n\n"
     : "");
 
   app.get("/", (_req, res) => {

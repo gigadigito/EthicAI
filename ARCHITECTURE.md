@@ -1038,15 +1038,27 @@ flowchart LR
 
 Pressure value ownership:
 
-1. `CriptoVersus/Services/TvFieldPositionService.cs` owns the possession composition
-   (`BuildPossessionInputs` -> `CalculatePossession`) that the TV field state is built from.
-2. `CriptoVersus/Services/ArenaPressureSource.cs` owns the exact 100% normalization shown by
-   the gauge (`GetPair`) and the historical reconstruction (`BuildHistory`).
+1. `CriptoVersus/Services/TvFieldPositionService.cs` resolves Web inputs and delegates
+   possession composition to the shared calculator.
+2. `CriptoVersus/Services/ArenaPressureSource.cs` delegates gauge normalization
+   (`GetPair`) and owns the Web replay reconstruction (`BuildHistory`).
 3. `TvStage.razor` and `ArenaPressureGameHost.razor` both resolve their value through
    `ArenaPressureSource`, so the game and the Match Arena cannot diverge for the same match
    and instant.
 4. `ArenaPressureGameHost.razor` is the only writer of pressure into the Phaser engine. The
    engine interpolates values and never recomputes them.
+
+`BLL.ArenaPressure.ArenaPressureCalculation` now owns the pure possession composition and
+normalization used by the Web methods above and the API. The optional hidden
+`GET /internal/arena-pressure/matches/{matchId}/summary` endpoint applies the same arithmetic to
+official score and explicitly available market inputs. Live inputs come from the current currency
+ticker. Completed inputs are the last raw metric snapshot within the match interval for each
+asset, using the existing match/team/capture index. No post-match currency values enter
+historical reconstruction. Web hot-feed enrichment, its last-known-good cache and replay
+interpolation are outside the API read, so the visual percentage can differ when the inputs differ.
+The API uses the early namespace guard, real socket peer allowlist and a separate dedicated
+credential. The MCP projects public pressure and authenticated visual dominance from one
+10-second single-flight cache, with neither direct database access nor a change to Worker or schema.
 
 Route and lifecycle:
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Collections.Concurrent;
+using BLL.ArenaPressure;
 using DTOs;
 
 namespace CriptoVersus.Web.Services;
@@ -127,25 +128,10 @@ public sealed class TvFieldPositionService
         decimal? variationB,
         TvHotMatchDto? hotMatch)
     {
-        var leader = ResolveLeader(teamA, teamB, scoreA, scoreB, variationA, variationB, hotMatch?.LeaderSymbol);
-        var competitiveness = CalculateCompetitiveness(scoreA, scoreB, variationA, variationB, hotMatch?.HotScore);
-        var momentumOwner = ResolveMomentumOwner(teamA, teamB, hotMatch?.MomentumLabel, hotMatch?.PressureSymbol, leader);
-        var effectiveHotScore = hotMatch?.HotScore ?? competitiveness;
-        var possessionA = CalculatePossession(scoreA, scoreB, variationA, variationB, teamA, momentumOwner, effectiveHotScore, competitiveness);
-
-        return new TvPossessionInputs(
-            teamA,
-            teamB,
-            scoreA,
-            scoreB,
-            variationA,
-            variationB,
-            leader,
-            momentumOwner,
-            competitiveness,
-            effectiveHotScore,
-            possessionA,
-            100 - possessionA);
+        var inputs = ArenaPressureCalculation.BuildInputs(teamA, teamB, scoreA, scoreB, variationA, variationB, hotMatch);
+        return new TvPossessionInputs(teamA, teamB, scoreA, scoreB, variationA, variationB,
+            inputs.Leader, inputs.MomentumOwner, inputs.Competitiveness, inputs.EffectiveHotScore,
+            inputs.PossessionA, inputs.PossessionB);
     }
 
     public static int CalculatePossession(
@@ -157,16 +143,7 @@ public sealed class TvFieldPositionService
         string momentumOwner,
         int hotScore,
         int competitiveness)
-    {
-        var scoreDelta = scoreA - scoreB;
-        var variationDelta = (double)((variationA ?? 0m) - (variationB ?? 0m));
-        var momentumBoost = string.Equals(momentumOwner, teamA, StringComparison.OrdinalIgnoreCase) ? 4d : -4d;
-        var heatBias = ((hotScore - 50d) / 50d) * 2d;
-        var competitivenessBias = ((competitiveness - 50d) / 50d) * -1.5d;
-        var raw = 50d + (scoreDelta * 4.4d) + (variationDelta * 3.2d) + momentumBoost + heatBias + competitivenessBias;
-
-        return (int)Math.Round(Math.Clamp(raw, 35d, 65d), MidpointRounding.AwayFromZero);
-    }
+        => ArenaPressureCalculation.CalculatePossession(scoreA, scoreB, variationA, variationB, teamA, momentumOwner, hotScore, competitiveness);
 
     public static double CalculateTeamPressure(int possession, decimal? variation, int score, int opponentScore)
     {
@@ -506,15 +483,7 @@ public sealed class TvFieldPositionService
         decimal? variationA,
         decimal? variationB,
         string? hotLeader)
-    {
-        if (!string.IsNullOrWhiteSpace(hotLeader))
-            return hotLeader;
-
-        if (scoreA != scoreB)
-            return scoreA > scoreB ? teamA : teamB;
-
-        return (variationA ?? 0m) >= (variationB ?? 0m) ? teamA : teamB;
-    }
+        => ArenaPressureCalculation.ResolveLeader(teamA, teamB, scoreA, scoreB, variationA, variationB, hotLeader);
 
     public static string ResolveMomentumOwner(
         string teamA,
@@ -522,21 +491,7 @@ public sealed class TvFieldPositionService
         string? momentumLabel,
         string? pressureSymbol,
         string leader)
-    {
-        if (!string.IsNullOrWhiteSpace(momentumLabel))
-        {
-            if (momentumLabel.Contains(teamA, StringComparison.OrdinalIgnoreCase))
-                return teamA;
-
-            if (momentumLabel.Contains(teamB, StringComparison.OrdinalIgnoreCase))
-                return teamB;
-        }
-
-        if (!string.IsNullOrWhiteSpace(pressureSymbol))
-            return pressureSymbol;
-
-        return leader;
-    }
+        => ArenaPressureCalculation.ResolveMomentumOwner(teamA, teamB, momentumLabel, pressureSymbol, leader);
 
     public static int CalculateCompetitiveness(
         int scoreA,
@@ -544,15 +499,7 @@ public sealed class TvFieldPositionService
         decimal? variationA,
         decimal? variationB,
         int? hotScore)
-    {
-        if (hotScore.HasValue && hotScore.Value > 0)
-            return hotScore.Value;
-
-        var scoreGap = Math.Abs(scoreA - scoreB);
-        var variationGap = Math.Abs((variationA ?? 0m) - (variationB ?? 0m));
-
-        return Math.Clamp(92 - (scoreGap * 14) - (int)(variationGap * 8m), 38, 96);
-    }
+        => ArenaPressureCalculation.CalculateCompetitiveness(scoreA, scoreB, variationA, variationB, hotScore);
 
     private string BuildEventDescription(MatchScoreEventDto scoreEvent, string culture)
     {

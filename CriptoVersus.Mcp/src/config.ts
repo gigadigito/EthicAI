@@ -16,6 +16,8 @@ const envSchema = z.object({
   MCP_FUTURES_MULTIVERSE_STALE_AFTER_SECONDS: z.coerce.number().int().positive().default(180),
   MCP_WHALE_OCEAN_ENABLED: z.enum(["true", "false"]).default("false"),
   MCP_WHALE_OCEAN_INTERNAL_KEY: z.string().trim().default(""),
+  MCP_ARENA_PRESSURE_ENABLED: z.enum(["true", "false"]).default("false"),
+  MCP_ARENA_PRESSURE_INTERNAL_KEY: z.string().trim().default(""),
   MCP_PUBLIC_DAILY_LIMIT: z.coerce.number().int().positive().default(20),
   MCP_PUBLIC_TOOL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(6),
   MCP_PUBLIC_REQUEST_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
@@ -65,6 +67,7 @@ export type AppConfig = {
   publicBaseUrl: string;
   multiverse: { enabled: boolean; internalKey: string; staleAfterSeconds: number };
   whaleOcean: { enabled: boolean; internalKey: string };
+  arenaPressure: { enabled: boolean; internalKey: string };
   tokenPrefix: string;
   tokenDefaultDailyLimit: number;
   adminDailyLimit: number;
@@ -120,6 +123,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const values = parsed.data;
   const authToken = values.MCP_AUTH_TOKEN.trim();
   const isOpenMode = authToken.length === 0 && values.NODE_ENV !== "production";
+  if (values.MCP_ARENA_PRESSURE_ENABLED === "true" && (!values.MCP_ARENA_PRESSURE_INTERNAL_KEY ||
+      [values.MCP_WHALE_OCEAN_INTERNAL_KEY, values.MCP_FUTURES_MULTIVERSE_INTERNAL_KEY]
+        .includes(values.MCP_ARENA_PRESSURE_INTERNAL_KEY))) {
+    throw new ConfigurationError("Arena Pressure requires a dedicated internal API credential.");
+  }
   if (values.MCP_FUTURES_MULTIVERSE_ENABLED === "true" && !values.MCP_FUTURES_MULTIVERSE_INTERNAL_KEY) {
     throw new ConfigurationError("Futures Multiverse requires an internal API credential.");
   }
@@ -152,6 +160,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     serverName: values.MCP_SERVER_NAME,
     serverVersion: values.MCP_SERVER_VERSION,
     authToken,
+    arenaPressure: {
+      enabled: values.MCP_ARENA_PRESSURE_ENABLED === "true",
+      internalKey: values.MCP_ARENA_PRESSURE_INTERNAL_KEY
+    },
     whaleOcean: {
       enabled: values.MCP_WHALE_OCEAN_ENABLED === "true",
       internalKey: values.MCP_WHALE_OCEAN_INTERNAL_KEY
