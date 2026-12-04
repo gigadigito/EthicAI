@@ -109,6 +109,18 @@ With `MCP_TRUST_PROXY_HOPS=0`, Public uses one shared origin budget across all c
 - In-memory response cache with single-flight protection
 - Structured JSON audit logging (`docker logs`)
 
+### Futures Multiverse
+
+See [VPS activation, rollback and performance checks](FUTURES_MULTIVERSE_OPERATIONS.md).
+
+| Variable | Default | Effect |
+|---|---|---|
+| `MCP_FUTURES_MULTIVERSE_ENABLED` | `false` | Enables both Multiverse tools when the existing API feature is available |
+| `MCP_FUTURES_MULTIVERSE_INTERNAL_KEY` | unset | Required when enabled. Supply the credential accepted by the internal Futures Multiverse API through protected runtime configuration |
+| `MCP_FUTURES_MULTIVERSE_STALE_AFTER_SECONDS` | `180` | Age threshold for live forecasts, in addition to their target timestamp |
+
+Both tools accept `{"matchId":42}` and read the latest persisted forecast through the existing authenticated API route. `get_multiverse_forecast` returns win and draw probabilities as fractions from 0 to 1 and is also available when anonymous access is enabled. `get_universe_distribution` requires a bearer token and adds counts, P05/P50/P95 and up to 24 bins each for returns and spreads. Returns are in percent and spreads are in percentage points. Historical forecasts can have null charts. An existing match without a forecast returns null forecast data and an availability reason. The tools share a 10-second cache and never run simulations. These are statistical scenarios for visualization, not guarantees or investment advice.
+
 ---
 
 ## Current Scope

@@ -11,6 +11,9 @@ const envSchema = z.object({
   MCP_TOKEN_DB_PATH: z.string().min(1).default("/data/criptoversus-mcp.sqlite"),
   MCP_PUBLIC_BASE_URL: z.string().url().default("https://mcp.criptoversus.com"),
   MCP_PUBLIC_ENABLED: z.enum(["true", "false"]).default("false"),
+  MCP_FUTURES_MULTIVERSE_ENABLED: z.enum(["true", "false"]).default("false"),
+  MCP_FUTURES_MULTIVERSE_INTERNAL_KEY: z.string().trim().default(""),
+  MCP_FUTURES_MULTIVERSE_STALE_AFTER_SECONDS: z.coerce.number().int().positive().default(180),
   MCP_PUBLIC_DAILY_LIMIT: z.coerce.number().int().positive().default(20),
   MCP_PUBLIC_TOOL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(6),
   MCP_PUBLIC_REQUEST_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
@@ -58,6 +61,7 @@ export type AppConfig = {
   authToken: string;
   tokenDbPath: string;
   publicBaseUrl: string;
+  multiverse: { enabled: boolean; internalKey: string; staleAfterSeconds: number };
   tokenPrefix: string;
   tokenDefaultDailyLimit: number;
   adminDailyLimit: number;
@@ -113,6 +117,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const values = parsed.data;
   const authToken = values.MCP_AUTH_TOKEN.trim();
   const isOpenMode = authToken.length === 0 && values.NODE_ENV !== "production";
+  if (values.MCP_FUTURES_MULTIVERSE_ENABLED === "true" && !values.MCP_FUTURES_MULTIVERSE_INTERNAL_KEY) {
+    throw new ConfigurationError("Futures Multiverse requires an internal API credential.");
+  }
 
   if (values.MCP_PUBLIC_ENABLED === "true" && values.MCP_TRUST_PROXY_HOPS > 0 &&
       values.MCP_PUBLIC_ORIGIN_HMAC_SECRET.length < 32) {
@@ -138,6 +145,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     serverName: values.MCP_SERVER_NAME,
     serverVersion: values.MCP_SERVER_VERSION,
     authToken,
+    multiverse: {
+      enabled: values.MCP_FUTURES_MULTIVERSE_ENABLED === "true",
+      internalKey: values.MCP_FUTURES_MULTIVERSE_INTERNAL_KEY,
+      staleAfterSeconds: values.MCP_FUTURES_MULTIVERSE_STALE_AFTER_SECONDS
+    },
     tokenDbPath: values.MCP_TOKEN_DB_PATH,
     publicBaseUrl: values.MCP_PUBLIC_BASE_URL.replace(/\/+$/, ""),
     tokenPrefix: values.MCP_TOKEN_PREFIX,

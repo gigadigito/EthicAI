@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import express, { type Express } from "express";
 
 import type { AppConfig } from "../config.js";
+import { countTools } from "../mcp/serverFactory.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const publicDirCandidates = [
@@ -26,16 +27,28 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
     .replace("{{publicLimits}}", publicLimits)
     .replace("{{developerLimits}}", developerLimits);
   const { portalAnalyticsId } = config;
+  const multiverseEnabled = config.multiverse.enabled;
+  const totalTools = countTools("developer", multiverseEnabled, "mcp-developer");
+  const publicTools = enabled ? countTools("public", multiverseEnabled, "mcp-public") : 0;
   const portal = render("index.html")
     .replace("{{publicAvailabilityKey}}", enabled ? "publicLabel" : "publicOff")
     .replace("{{publicAvailability}}", enabled ? "Public access" : "Public access disabled")
-    .replace("{{publicToolCount}}", enabled ? "02" : "00")
+    .replace("{{publicToolCount}}", String(publicTools).padStart(2, "0"))
+    .replace("{{totalToolCount}}", String(totalTools).padStart(2, "0"))
+    .replace("{{multiverseGuideLink}}", multiverseEnabled
+      ? '<p class="section-note"><a href="/llms.txt">Futures Multiverse</a> · <code>get_multiverse_forecast</code> · <code>get_universe_distribution</code></p>'
+      : "")
     .replace("{{serverVersion}}", () => config.serverVersion.replace(/[&<>]/g, (character) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character] ?? character))
     .replace("<!-- portal-analytics -->", portalAnalyticsId
     ? `<script src="/portalAnalytics.js" defer data-measurement-id="${portalAnalyticsId}"></script>`
     : "");
-  const agentGuide = render("llms.txt");
+  const agentGuide = render("llms.txt").replace("{{multiverseTools}}", multiverseEnabled
+    ? "## Futures Multiverse\n\n" +
+      "- get_multiverse_forecast: Persisted Monte Carlo win and draw probabilities (0 to 1), horizon and freshness. Available with anonymous access enabled or a personal token.\n" +
+      "- get_universe_distribution: Outcome counts, terminal return and spread histograms and percentiles when available. Requires a personal token.\n\n" +
+      "Both require a positive integer matchId. These are simulated statistical scenarios, not guarantees of future performance or investment advice.\n\n"
+    : "");
 
   app.get("/", (_req, res) => {
     if (portalAnalyticsId) {

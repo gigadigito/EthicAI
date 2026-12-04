@@ -77,7 +77,7 @@
         </section>
 
         <dl class="scoreboard" aria-label="MCP server overview">
-          <div class="card score"><dt data-i18n="totalTools">MCP tools</dt><dd>04</dd></div>
+          <div class="card score"><dt data-i18n="totalTools">MCP tools</dt><dd>{{totalToolCount}}</dd></div>
           <div class="card score"><dt data-i18n="publicTools">Public tools</dt><dd>{{publicToolCount}}</dd></div>
           <div class="card score"><dt data-i18n="version">Server version</dt><dd id="serverVersion">{{serverVersion}}</dd></div>
         </dl>
@@ -146,6 +146,7 @@
           </article>
           </div>
           <p class="section-note" data-i18n="toolNotes">Read-only match data. Authenticated live and hot match queries return up to 50 results.</p>
+          {{multiverseGuideLink}}
         </section>
 
         <section class="section" id="access-plans" aria-labelledby="access-title">
@@ -161,7 +162,7 @@
             </article>
             <article class="card access-card access-card--developer">
               <h3 data-i18n="developerAccess">Developer access</h3>
-              <p data-i18n="developerDescription">Use all four tools with a personal bearer token.</p>
+              <p data-i18n="developerDescription">Use all enabled tools with a personal bearer token.</p>
               <p id="developerAccessStatus">{{developerLimits}}</p>
             </article>
           </div>

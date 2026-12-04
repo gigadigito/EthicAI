@@ -288,8 +288,8 @@ export function createApp(deps: AppDependencies): Express {
 
       // Preserve Phase 0 quota accounting for authenticated name variants.
       const toolAccess = isPublic
-        ? getToolAccess(plan, body.method === "tools/call" ? body.params?.name : undefined)
-        : getToolAccess(plan, toolName);
+        ? getToolAccess(plan, body.method === "tools/call" ? body.params?.name : undefined, config.multiverse.enabled, authKind)
+        : getToolAccess(plan, toolName, config.multiverse.enabled, authKind);
 
       // The transport is stateless: client info is captured only when the
       // current request carries it (initialize params or _meta hints).
