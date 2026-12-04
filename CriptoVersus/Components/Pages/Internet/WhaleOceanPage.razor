@@ -178,22 +178,17 @@
                     </div>
                 </div>
             </section>
-            <div class="whale-ocean__topbar">
-                <div class="whale-ocean__status" aria-live="polite">
-                    <div class="whale-ocean__status-main"><i></i><span>@DisplayedStatusLabel</span></div>
-                    @if (OfficialEndTimeText is not null)
-                    {
-                        <small class="whale-ocean__status-ended">@OfficialEndTimeText</small>
-                    }
-                    @if (FinalResultText is not null)
-                    {
-                        <strong class="whale-ocean__final-result" aria-live="polite">@FinalResultText</strong>
-                    }
-                    <span class="whale-ocean__renderer-status" data-whale-ocean="renderer-status" aria-hidden="true"></span>
-                    <span class="whale-ocean__renderer-error" data-whale-ocean="renderer-error" role="alert" hidden></span>
+            @if (!IsOfficialMatchFinished)
+            {
+                <div class="whale-ocean__topbar">
+                    <div class="whale-ocean__status" aria-live="polite">
+                        <div class="whale-ocean__status-main"><i></i><span>@DisplayedStatusLabel</span></div>
+                        <span class="whale-ocean__renderer-status" data-whale-ocean="renderer-status" aria-hidden="true"></span>
+                        <span class="whale-ocean__renderer-error" data-whale-ocean="renderer-error" role="alert" hidden></span>
+                    </div>
+                    <div class="whale-ocean__state-note">@T("demoModeOff")</div>
                 </div>
-                <div class="whale-ocean__state-note">@T("demoModeOff")</div>
-            </div>
+            }
             <div class="whale-ocean__direction" aria-label="@T("direction")"><span class="sell">← @T("sell")</span><strong>@DisplayTeamA vs @DisplayTeamB</strong><span class="buy">@T("buy") →</span></div>
             <section class="whale-ocean__score-control" aria-label="@T("oceanControl")">
                 <div class="whale-ocean__score-values">
@@ -242,6 +237,29 @@
                     .whale-ocean__diagnostics { position:absolute; z-index:2; right:1rem; bottom:1rem; display:grid; gap:.28rem; max-width:min(760px,calc(100% - 2rem)); padding:.62rem .7rem; border:1px solid #6f9fb866; border-radius:.55rem; background:#031221e8; color:#cde4ef; font:600 .62rem/1.3 ui-monospace,SFMono-Regular,Consolas,monospace; pointer-events:none; }
                     .whale-ocean__diagnostics>strong { color:#ffe38a; font-size:.68rem; letter-spacing:.05em; } .whale-ocean__diagnostics>small { color:#8ab1c7; } .whale-ocean__diagnostic-row { display:grid; grid-template-columns:minmax(110px,1fr) minmax(185px,1.6fr) minmax(110px,1fr) minmax(90px,.8fr) auto; gap:.6rem; align-items:center; border-top:1px solid #28516a66; padding-top:.25rem; } .whale-ocean__diagnostic-row b { color:#9ab9cf; } .whale-ocean__diagnostic-row[data-origin=LIVE] b { color:#67f4a5; } .whale-ocean__diagnostic-row[data-origin=REPLAY] b { color:#ffd166; }
                 </style>
+            }
+            @if (IsOfficialMatchFinished)
+            {
+                <div class="whale-ocean__state-layer" data-whale-ocean="match-ended-layer">
+                    <section class="whale-ocean__status whale-ocean__ended-card" data-whale-ocean="match-ended-card" role="status" aria-live="polite" aria-label="@T("matchEnded")">
+                        <div class="whale-ocean__status-main whale-ocean__ended-title"><i></i><span>@T("matchEnded")</span></div>
+                        <div class="whale-ocean__ended-match">
+                            <span class="whale-ocean__ended-team whale-ocean__ended-team--left">@DisplayTeamA</span>
+                            <span class="whale-ocean__ended-vs">vs</span>
+                            <span class="whale-ocean__ended-team whale-ocean__ended-team--right">@DisplayTeamB</span>
+                        </div>
+                        @if (FinalResultText is not null)
+                        {
+                            <strong class="whale-ocean__final-result" aria-live="polite">@FinalResultText</strong>
+                        }
+                        @if (OfficialEndTimeText is not null)
+                        {
+                            <small class="whale-ocean__status-ended">@OfficialEndTimeText</small>
+                        }
+                        <span class="whale-ocean__renderer-status" data-whale-ocean="renderer-status" aria-hidden="true"></span>
+                        <span class="whale-ocean__renderer-error" data-whale-ocean="renderer-error" role="alert" hidden></span>
+                    </section>
+                </div>
             }
         </section>
     }

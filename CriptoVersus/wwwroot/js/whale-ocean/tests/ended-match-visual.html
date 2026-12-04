@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Whale Ocean ended-match fixture</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/tests/whale-ocean-page.css">
+<style>
+    html, body { margin: 0; background: #020a14; }
+    .app-shell { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
+    .app-sidebar { height: 100vh; position: sticky; top: 0; background: #111318; color: #666; padding: 1rem; box-sizing: border-box; }
+    .app-main { min-width: 0; }
+    .app-topbar { min-height: 4.75rem; padding: 1rem 1.5rem; background: #1e2430; color: #b8c7d8; box-sizing: border-box; }
+    .app-content { padding: 1.25rem !important; min-width: 0; }
+    @media (max-width: 1366px) {
+        .app-shell { grid-template-columns: 1fr; }
+        .app-sidebar { height: 4.75rem; position: relative; }
+        .app-topbar { min-height: 6.75rem; }
+    }
+    @media (max-width: 768px) {
+        .app-sidebar { height: 3.4rem; padding: .75rem 1rem; }
+        .app-topbar { display: none; }
+        .app-content { padding: 4px !important; }
+    }
+</style>
+</head>
+<body>
+<div class="app-shell">
+    <aside class="app-sidebar">sidebar stub</aside>
+    <main class="app-main">
+        <header class="app-topbar">topbar stub</header>
+        <article class="app-content">
+            <main class="whale-ocean" data-match-state="FINALIZED" data-flow-state="FINALIZED">
+                <header class="whale-ocean__header">
+                    <div>
+                        <h1>Whale Ocean 3D</h1>
+                        <p>Fluxo de mercado em tempo real, representado a partir do fluxo de trades oficial da partida.</p>
+                    </div>
+                    <div class="whale-ocean__actions">
+                        <a href="#home">Voltar para a página inicial</a>
+                        <button type="button">Pausar</button>
+                    </div>
+                </header>
+                <section class="whale-ocean__stage" aria-label="Visualização 3D do Whale Ocean">
+                    <canvas class="whale-ocean__canvas"></canvas>
+                    <div class="whale-ocean__divider" data-whale-ocean="territory-divider" aria-hidden="true"></div>
+                    <div class="whale-ocean__labels" data-whale-ocean="labels" aria-hidden="true"></div>
+                    <section class="whale-ocean__scoreboard" aria-label="Placar da batalha oceânica">
+                        <div class="whale-ocean__scoreboard-topcard whale-ocean__scoreboard-topcard--left">
+                            <div class="whale-ocean__score-team whale-ocean__score-team--left">
+                                <div class="whale-ocean__score-heading"><strong>SNDKBUSDT</strong></div>
+                                <div class="whale-ocean__score-meta"><span>Total da partida <b data-whale-ocean="left-total-trades">420</b></span><span>Últimos 30 segundos <b data-whale-ocean="left-window-trades">12</b></span></div>
+                                <div class="whale-ocean__score-side"><span>COMPRA <b data-whale-ocean="left-buy-points">310</b></span><span>VENDA <b data-whale-ocean="left-sell-points">110</b></span></div>
+                            </div>
+                        </div>
+                        <div class="whale-ocean__scoreboard-topcard whale-ocean__scoreboard-topcard--right">
+                            <div class="whale-ocean__score-team whale-ocean__score-team--right">
+                                <div class="whale-ocean__score-heading"><strong>SOXLBUSDT</strong></div>
+                                <div class="whale-ocean__score-meta"><span>Últimos 30 segundos <b data-whale-ocean="right-window-trades">9</b></span><span>Total da partida <b data-whale-ocean="right-total-trades">280</b></span></div>
+                                <div class="whale-ocean__score-side"><span>COMPRA <b data-whale-ocean="right-buy-points">130</b></span><span>VENDA <b data-whale-ocean="right-sell-points">150</b></span></div>
+                            </div>
+                        </div>
+                        <div class="whale-ocean__scoreboard-band">
+                            <div class="whale-ocean__score-species-team whale-ocean__score-species-team--left">
+                                <div class="whale-ocean__species-grid">
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-small.png" alt="" /><b data-whale-ocean="left-small">380</b><em>Pequeno</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-medium.png" alt="" /><b data-whale-ocean="left-medium">34</b><em>Médio</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-large.png" alt="" /><b data-whale-ocean="left-large">4</b><em>Grande</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-shark.png" alt="" /><b data-whale-ocean="left-shark">1</b><em>Tubarão</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-whale.png" alt="" /><b data-whale-ocean="left-whale">1</b><em>Baleia</em></span>
+                                </div>
+                                <small class="whale-ocean__score-window">Últimos 30 segundos: <b data-whale-ocean="left-window-score">18</b> pontos</small>
+                            </div>
+                            <div class="whale-ocean__score-species-team whale-ocean__score-species-team--right">
+                                <div class="whale-ocean__species-grid">
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-whale.png" alt="" /><b data-whale-ocean="right-whale">0</b><em>Baleia</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-shark.png" alt="" /><b data-whale-ocean="right-shark">1</b><em>Tubarão</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-large.png" alt="" /><b data-whale-ocean="right-large">3</b><em>Grande</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-medium.png" alt="" /><b data-whale-ocean="right-medium">21</b><em>Médio</em></span>
+                                    <span><img class="whale-ocean__species-icon" src="/images/whale-ocean/hud/whale-hud-small.png" alt="" /><b data-whale-ocean="right-small">255</b><em>Pequeno</em></span>
+                                </div>
+                                <small class="whale-ocean__score-window">Últimos 30 segundos: <b data-whale-ocean="right-window-score">11</b> pontos</small>
+                            </div>
+                            <div class="whale-ocean__species-compare" role="group" aria-label="Comparação de espécies por time">
+                                <span class="whale-ocean__species-compare-row"><span class="whale-ocean__species-count whale-ocean__species-count--left"><b>380</b></span><img class="whale-ocean__species-compare-icon" src="/images/whale-ocean/hud/whale-hud-small.png" alt="Pequeno" /><span class="whale-ocean__species-count whale-ocean__species-count--right"><b>255</b></span></span>
+                                <span class="whale-ocean__species-compare-row"><span class="whale-ocean__species-count whale-ocean__species-count--left"><b>34</b></span><img class="whale-ocean__species-compare-icon" src="/images/whale-ocean/hud/whale-hud-medium.png" alt="Médio" /><span class="whale-ocean__species-count whale-ocean__species-count--right"><b>21</b></span></span>
+                                <span class="whale-ocean__species-compare-row"><span class="whale-ocean__species-count whale-ocean__species-count--left"><b>4</b></span><img class="whale-ocean__species-compare-icon" src="/images/whale-ocean/hud/whale-hud-large.png" alt="Grande" /><span class="whale-ocean__species-count whale-ocean__species-count--right"><b>3</b></span></span>
+                                <span class="whale-ocean__species-compare-row"><span class="whale-ocean__species-count whale-ocean__species-count--left"><b>1</b></span><img class="whale-ocean__species-compare-icon" src="/images/whale-ocean/hud/whale-hud-shark.png" alt="Tubarão" /><span class="whale-ocean__species-count whale-ocean__species-count--right"><b>1</b></span></span>
+                                <span class="whale-ocean__species-compare-row"><span class="whale-ocean__species-count whale-ocean__species-count--left"><b>1</b></span><img class="whale-ocean__species-compare-icon" src="/images/whale-ocean/hud/whale-hud-whale.png" alt="Baleia" /><span class="whale-ocean__species-count whale-ocean__species-count--right"><b>0</b></span></span>
+                            </div>
+                        </div>
+                    </section>
+                    <div id="fixture-topbar-host"></div>
+                    <div class="whale-ocean__direction" aria-label="Direção do fluxo"><span class="sell">← VENDA</span><strong>SNDKBUSDT vs SOXLBUSDT</strong><span class="buy">COMPRA →</span></div>
+                    <section class="whale-ocean__score-control" aria-label="Controle do Oceano">
+                        <div class="whale-ocean__score-values"><b><span data-whale-ocean="left-score">520</span> <small>pontos</small></b><strong>VS</strong><b><span data-whale-ocean="right-score">340</span> <small>pontos</small></b></div>
+                        <span>Controle do Oceano</span>
+                        <div class="whale-ocean__control-bar"><i data-whale-ocean="control-left-bar" style="width:60.5%"></i><i data-whale-ocean="control-right-bar" style="width:39.5%"></i></div>
+                        <div class="whale-ocean__control-labels"><b data-whale-ocean="control-left">60.5%</b><b data-whale-ocean="control-right">39.5%</b></div>
+                    </section>
+                    <div class="whale-ocean__territory whale-ocean__territory--left">
+                        <div class="whale-ocean__coin">
+                            <span class="whale-ocean__coin-fallback" style="display:grid">SND</span>
+                            <strong>SNDKBUSDT</strong>
+                        </div>
+                        <small data-whale-ocean="left-price">1.234</small>
+                        <div><span>COMPRA</span><b data-whale-ocean="left-buy">12.4K</b></div>
+                        <div><span>VENDA</span><b data-whale-ocean="left-sell">4.2K</b></div>
+                        <em data-whale-ocean="left-change">+1.84%</em>
+                        <small>30s volume <span data-whale-ocean="left-volume">16.6K</span> <span data-whale-ocean="left-currency">USDT</span></small>
+                    </div>
+                    <div class="whale-ocean__territory whale-ocean__territory--right">
+                        <div class="whale-ocean__coin">
+                            <span class="whale-ocean__coin-fallback" style="display:grid">SOX</span>
+                            <strong>SOXLBUSDT</strong>
+                        </div>
+                        <small data-whale-ocean="right-price">0.456</small>
+                        <div><span>COMPRA</span><b data-whale-ocean="right-buy">5.1K</b></div>
+                        <div><span>VENDA</span><b data-whale-ocean="right-sell">6.3K</b></div>
+                        <em data-whale-ocean="right-change">-0.92%</em>
+                        <small>30s volume <span data-whale-ocean="right-volume">11.4K</span> <span data-whale-ocean="right-currency">USDT</span></small>
+                    </div>
+                    <div id="fixture-state-layer-host"></div>
+                </section>
+            </main>
+        </article>
+    </main>
+</div>
+<script type="module">
+import * as bootstrap from "/js/dist/whale-ocean/whale-ocean-bootstrap.js";
+
+const params = new URLSearchParams(window.location.search);
+const isLive = params.get("state") === "live";
+const root = document.querySelector(".whale-ocean");
+
+if (isLive) {
+    root.setAttribute("data-match-state", "LIVE");
+    root.setAttribute("data-flow-state", "LIVE");
+    document.getElementById("fixture-topbar-host").outerHTML = `
+        <div class="whale-ocean__topbar">
+            <div class="whale-ocean__status" aria-live="polite">
+                <div class="whale-ocean__status-main"><i></i><span>LIVE</span></div>
+                <span class="whale-ocean__renderer-status" data-whale-ocean="renderer-status" aria-hidden="true"></span>
+                <span class="whale-ocean__renderer-error" data-whale-ocean="renderer-error" role="alert" hidden></span>
+            </div>
+            <div class="whale-ocean__state-note">Sem dados de mercado simulados · modo DEMO desativado</div>
+        </div>`;
+    document.getElementById("fixture-state-layer-host").remove();
+} else {
+    document.getElementById("fixture-topbar-host").remove();
+    document.getElementById("fixture-state-layer-host").outerHTML = `
+        <div class="whale-ocean__state-layer" data-whale-ocean="match-ended-layer">
+            <section class="whale-ocean__status whale-ocean__ended-card" data-whale-ocean="match-ended-card" role="status" aria-live="polite" aria-label="PARTIDA ENCERRADA">
+                <div class="whale-ocean__status-main whale-ocean__ended-title"><i></i><span>PARTIDA ENCERRADA</span></div>
+                <div class="whale-ocean__ended-match">
+                    <span class="whale-ocean__ended-team whale-ocean__ended-team--left">SNDKBUSDT</span>
+                    <span class="whale-ocean__ended-vs">vs</span>
+                    <span class="whale-ocean__ended-team whale-ocean__ended-team--right">SOXLBUSDT</span>
+                </div>
+                <strong class="whale-ocean__final-result" aria-live="polite">Vencedor: SNDKBUSDT</strong>
+                <small class="whale-ocean__status-ended">Encerrada em 04/12/2026 às 16:30:00 UTC</small>
+                <span class="whale-ocean__renderer-status" data-whale-ocean="renderer-status" aria-hidden="true"></span>
+                <span class="whale-ocean__renderer-error" data-whale-ocean="renderer-error" role="alert" hidden></span>
+            </section>
+        </div>`;
+}
+
+const matchId = isLive ? 102 : 101;
+await bootstrap.initialize({
+    canvas: document.querySelector(".whale-ocean__canvas"),
+    matchId,
+    leftSymbol: "SNDKBUSDT",
+    rightSymbol: "SOXLBUSDT",
+    leftPrice: 1.234,
+    rightPrice: 0.456,
+    leftChange: 1.84,
+    rightChange: -0.92,
+    leftColor: "#ff9100",
+    rightColor: "#18d8d2",
+    quality: "Medium",
+    developmentDiagnostics: false,
+    debugWhaleOcean: false,
+    matchFinished: !isLive,
+    officialStatus: isLive ? "LIVE" : "FINALIZED",
+    geometryProfile: "reference"
+});
+window.woReady = true;
+</script>
+</body>
+</html>

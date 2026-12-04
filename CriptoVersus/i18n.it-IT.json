@@ -3227,6 +3227,7 @@
     "bootstrapPending": "BOOTSTRAP_PENDING",
     "statusUnavailable": "STATO NON DISPONIBILE",
     "finalized": "TERMINATA",
+    "matchEnded": "PARTITA TERMINATA",
     "endedAt": "Terminata il {0} alle {1} UTC",
     "winnerAnnouncement": "Vincitore: {0}",
     "drawAnnouncement": "Pareggio",

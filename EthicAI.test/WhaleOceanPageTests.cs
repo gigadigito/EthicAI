@@ -54,7 +54,7 @@ public sealed class WhaleOceanPageTests
             "bootstrapPending", "live", "finalized", "statusUnavailable",
             "stageAria", "demoModeOff", "direction", "buy", "sell",
             "buyAggressor", "sellAggressor", "events", "alertWhale", "alertShark",
-            "windowVolume", "endedAt", "winnerAnnouncement", "drawAnnouncement", "battleScoreboard", "points", "creatures", "oceanControl",
+            "windowVolume", "endedAt", "matchEnded", "winnerAnnouncement", "drawAnnouncement", "battleScoreboard", "points", "creatures", "oceanControl",
             "small", "medium", "large", "shark", "whale", "total", "last30Seconds", "matchTotal"
         };
 
@@ -71,5 +71,29 @@ public sealed class WhaleOceanPageTests
             foreach (var key in keys)
                 Assert.False(string.IsNullOrWhiteSpace(block[key]?.GetValue<string>()), $"{culture}: whaleOcean.{key}");
         }
+    }
+
+    [Fact]
+    public void WhaleOceanPage_FinalizedMessageUsesDedicatedCenteredStateLayer()
+    {
+        var internetDir = Path.Combine(
+            RazorRouteScanner.FindCriptoVersusRoot(),
+            "CriptoVersus", "Components", "Pages", "Internet");
+        var razor = File.ReadAllText(Path.Combine(internetDir, "WhaleOceanPage.razor"));
+        var css = File.ReadAllText(Path.Combine(internetDir, "WhaleOceanPage.razor.css"));
+
+        var stateLayerIndex = razor.IndexOf("whale-ocean__state-layer", StringComparison.Ordinal);
+        var rightTerritoryIndex = razor.IndexOf("whale-ocean__territory--right", StringComparison.Ordinal);
+
+        Assert.True(stateLayerIndex > rightTerritoryIndex, "Finalized state layer must render after stage HUD cards.");
+        Assert.Contains("whale-ocean__ended-card", razor);
+        Assert.Contains("@T(\"matchEnded\")", razor);
+        Assert.Contains("@if (!IsOfficialMatchFinished)", razor);
+        Assert.Contains("@if (IsOfficialMatchFinished)", razor);
+
+        Assert.Contains(".whale-ocean__state-layer", css);
+        Assert.Contains("z-index: 5;", css);
+        Assert.Contains("inset: 0;", css);
+        Assert.Contains("place-items: center;", css);
     }
 }
