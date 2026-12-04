@@ -10,7 +10,7 @@ namespace CriptoVersus.API.Controllers;
 [ApiExplorerSettings(IgnoreApi = true)]
 [Authorize(Policy = WhaleOceanInternalAuthentication.SchemeName)]
 [EnableRateLimiting(WhaleOceanInternalAuthentication.SchemeName)]
-[Route("internal/whale-ocean/matches/{matchId:int}/summary")]
+[Route(WhaleOceanInternalRouteMiddleware.RoutePrefix + "/matches/{matchId:int}/summary")]
 public sealed class WhaleOceanSummaryController(WhaleOceanSummaryQuery query) : ControllerBase
 {
     [HttpGet]

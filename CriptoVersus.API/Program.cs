@@ -357,12 +357,7 @@ var fwdOptions = new ForwardedHeadersOptions
 fwdOptions.KnownNetworks.Clear();
 fwdOptions.KnownProxies.Clear();
 
-app.Use(async (context, next) =>
-{
-    // Preserve the transport peer for internal authentication. Forwarded headers are client input.
-    context.Items[WhaleOceanInternalAuthentication.SocketPeerKey] = context.Connection.RemoteIpAddress;
-    await next(context);
-});
+app.UseMiddleware<WhaleOceanInternalRouteMiddleware>();
 app.UseForwardedHeaders(fwdOptions);
 
 // Se você usa HTTPS só no NPM (terminação TLS), normalmente NÃO precisa
