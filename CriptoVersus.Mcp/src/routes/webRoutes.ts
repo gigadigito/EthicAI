@@ -28,8 +28,9 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
     .replace("{{developerLimits}}", developerLimits);
   const { portalAnalyticsId } = config;
   const multiverseEnabled = config.multiverse.enabled;
-  const totalTools = countTools("developer", multiverseEnabled, "mcp-developer");
-  const publicTools = enabled ? countTools("public", multiverseEnabled, "mcp-public") : 0;
+  const whaleOceanEnabled = config.whaleOcean.enabled;
+  const totalTools = countTools("developer", config, "mcp-developer");
+  const publicTools = enabled ? countTools("public", config, "mcp-public") : 0;
   const portal = render("index.html")
     .replace("{{publicAvailabilityKey}}", enabled ? "publicLabel" : "publicOff")
     .replace("{{publicAvailability}}", enabled ? "Public access" : "Public access disabled")
@@ -37,6 +38,11 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
     .replace("{{totalToolCount}}", String(totalTools).padStart(2, "0"))
     .replace("{{multiverseGuideLink}}", multiverseEnabled
       ? '<p class="section-note"><a href="/llms.txt">Futures Multiverse</a> · <code>get_multiverse_forecast</code> · <code>get_universe_distribution</code></p>'
+      : "")
+    .replace("{{whaleOceanTools}}", whaleOceanEnabled
+      ? '<p class="section-note"><strong>Whale Ocean</strong><br>' +
+        '<code>get_whale_activity</code> · <span data-i18n="whaleActivityDescription">Market activity and Ocean Control</span><br>' +
+        '<code>get_money_flow</code> · <span data-i18n="whaleFlowDescription">Aggressor volume and flow (personal token required)</span></p>'
       : "")
     .replace("{{serverVersion}}", () => config.serverVersion.replace(/[&<>]/g, (character) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character] ?? character))
@@ -48,6 +54,11 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
       "- get_multiverse_forecast: Persisted Monte Carlo win and draw probabilities (0 to 1), horizon and freshness. Available with anonymous access enabled or a personal token.\n" +
       "- get_universe_distribution: Outcome counts, terminal return and spread histograms and percentiles when available. Requires a personal token.\n\n" +
       "Both require a positive integer matchId. These are simulated statistical scenarios, not guarantees of future performance or investment advice.\n\n"
+    : "").replace("{{whaleOceanTools}}", whaleOceanEnabled
+    ? "## Whale Ocean\n\n" +
+      "- get_whale_activity: Aggregate trade counts, large trade categories, financial dominance when supported and visual Ocean Control. Public access is available when enabled.\n" +
+      "- get_money_flow: Quote-denominated aggressor buy and sell volumes, net flow, participation, classified counts and data coverage by asset. Requires a personal token.\n\n" +
+      "Both require an integer matchId and report a bounded window of up to 30 seconds. Final windows describe historical match activity. Shark and Whale classify aggregate trade size. Observed flow does not predict prices.\n\n"
     : "");
 
   app.get("/", (_req, res) => {

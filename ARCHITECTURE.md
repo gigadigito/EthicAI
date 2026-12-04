@@ -77,7 +77,7 @@ flowchart LR
     Dal -->|Npgsql| Pg
 
     McpClient -->|MCP Streamable HTTP| Mcp
-    Mcp -->|public HTTP GET| Api
+    Mcp -->|public and protected internal HTTP GET| Api
     Mcp -->|better-sqlite3| Sqlite
     Mcp -.->|optional GA4 Measurement Protocol| Ga4[Google Analytics 4]
     Browser -->|MCP portal| Mcp
@@ -1370,6 +1370,14 @@ Key architectural boundaries:
 The MCP server can reuse the existing protected latest-forecast route over its configured internal API origin. A server-side credential is sent only to that route. Set `MCP_FUTURES_MULTIVERSE_ENABLED` and supply `MCP_FUTURES_MULTIVERSE_INTERNAL_KEY` through protected runtime configuration. The API's `FuturesMultiverse:Enabled` flag still governs data availability. MCP's rollout flag defaults to disabled.
 
 `get_multiverse_forecast` exposes the probability summary to both access plans. `get_universe_distribution` requires a token and exposes only bounded aggregate histograms, percentiles and outcome counts. Both share a 10-second per-match cache with single-flight and use the existing concurrency, authorization, quota and audit paths. MCP drops illustrative trajectories before caching and uses localized public match links. `MCP_FUTURES_MULTIVERSE_STALE_AFTER_SECONDS` (default 180) governs freshness for live snapshots alongside the simulated target timestamp. Finished matches and backtests are labeled historical. An otherwise usable legacy forecast can have null chart aggregates.
+
+### Whale Ocean MCP
+
+The API exposes `GET /internal/whale-ocean/matches/{matchId}/summary` behind `WhaleOcean:InternalRead:Enabled`, disabled by default. It requires a dedicated read credential and an exact allowlist of MCP connection peers captured before forwarded headers. It returns private/no-store responses and is excluded from Swagger. The public reverse proxy must separately block the namespace. The staging procedure checks the deployed proxy from an external network. See [Whale Ocean operations](CriptoVersus.Mcp/WHALE_OCEAN_OPERATIONS.md).
+
+The query groups persisted `whale_ocean_activity_batch` rows in PostgreSQL and bounds the index scan by match and event time. The half-open analysis window is at most 30 seconds, aligned to the default Worker bucket size for live polling and anchored to the effective end time for completed matches. Candidate reads look ahead up to the maximum accepted bucket size to detect collisions at the final boundary. Overlapping batches for a symbol, including same-origin replays with a different sequence or simultaneous captures from different Worker origins, are excluded. The persisted rows lack individual aggregate trade IDs, so overlapping windows cannot be reconciled exactly. A cap of 4,096 candidates and a two-query concurrency limit bound database work. Volumes aggregate as PostgreSQL numeric and cross HTTP as decimal strings. Category counts and visual points use existing shared DTOs and product weights. Coverage is relative to observed batches. Null amounts and insufficient classification coverage are preserved.
+
+`MCP_WHALE_OCEAN_ENABLED` defaults to false. Both tools share a 10-second cache per match with single-flight and reuse quota, rate limiting, SQLite and GA4 infrastructure. `get_whale_activity` projects a public market activity summary while `get_money_flow` requires a validated token even in open development mode and includes quote-denominated flow per asset. MCP consumes only bounded API snapshots, with no connections to PostgreSQL, Binance or SignalR.
 
 ### Futures Multiverse DEV Sandbox
 

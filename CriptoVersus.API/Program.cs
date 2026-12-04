@@ -1,4 +1,4 @@
-﻿using BLL;
+using BLL;
 using BLL.Blockchain;
 using BLL.ArenaSentiment;
 using BLL.FuturesMultiverse;
@@ -11,6 +11,7 @@ using EthicAI.EntityModel;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -116,6 +117,20 @@ builder.Services.Configure<FuturesMultiverseOptions>(
 builder.Services.AddSingleton<FuturesMultiverseCache>();
 builder.Services.AddSingleton<IFuturesMultiverseCacheInvalidator>(sp => sp.GetRequiredService<FuturesMultiverseCache>());
 builder.Services.AddScoped<IFuturesMultiverseQueryService, FuturesMultiverseQueryService>();
+builder.Services.AddOptions<WhaleOceanReadOptions>()
+    .BindConfiguration(WhaleOceanReadOptions.SectionName)
+    .Validate(options => !options.Enabled ||
+        (!string.IsNullOrWhiteSpace(options.InternalApiKey) &&
+         options.AllowedPeerAddresses.Length > 0 &&
+         options.AllowedPeerAddresses.All(address => System.Net.IPAddress.TryParse(address, out var ip) &&
+             !ip.Equals(System.Net.IPAddress.Any) && !ip.Equals(System.Net.IPAddress.IPv6Any)) &&
+         !string.Equals(options.InternalApiKey.Trim(),
+             builder.Configuration[$"{MoneyFlowTransportOptions.SectionName}:WorkerApiKey"]?.Trim(), StringComparison.Ordinal) &&
+         !string.Equals(options.InternalApiKey.Trim(),
+             builder.Configuration[$"{FuturesMultiverseOptions.SectionName}:InternalApiKey"]?.Trim(), StringComparison.Ordinal)),
+        "Whale Ocean internal reads require a dedicated credential and explicit MCP peer addresses.")
+    .ValidateOnStart();
+builder.Services.AddScoped<WhaleOceanSummaryQuery>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient(nameof(SocialVsRenderService));
 builder.Services.AddHttpClient(nameof(SocialComposeFinalService));
@@ -206,7 +221,9 @@ builder.Services
         };
     })
     .AddSocialAutomationKeyAuthentication()
-    .AddFuturesMultiverseInternalAuthentication();
+    .AddFuturesMultiverseInternalAuthentication()
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, WhaleOceanInternalAuthentication>(
+        WhaleOceanInternalAuthentication.SchemeName, _ => { });
 
 builder.Services.AddAuthorization(options =>
 {
@@ -216,6 +233,8 @@ builder.Services.AddAuthorization(options =>
 
     options.AddSocialAutomationAccessPolicy();
     options.AddFuturesMultiverseInternalPolicy();
+    options.AddPolicy(WhaleOceanInternalAuthentication.SchemeName, policy =>
+        policy.AddAuthenticationSchemes(WhaleOceanInternalAuthentication.SchemeName).RequireAuthenticatedUser());
 });
 
 builder.Services.AddSwaggerGen(c =>
@@ -265,6 +284,11 @@ builder.Services.AddRateLimiter(options =>
 {
     options.AddTvBroadcastRateLimiting();
     options.AddFuturesMultiverseRateLimiting(multiverseOptions.ClampedRateLimitPermitLimitPerMinute);
+    options.AddConcurrencyLimiter(WhaleOceanInternalAuthentication.SchemeName, limiter =>
+    {
+        limiter.PermitLimit = 2;
+        limiter.QueueLimit = 0;
+    });
 });
 
 builder.Services.AddHostedService<PostgresChangeListener>();
@@ -333,6 +357,12 @@ var fwdOptions = new ForwardedHeadersOptions
 fwdOptions.KnownNetworks.Clear();
 fwdOptions.KnownProxies.Clear();
 
+app.Use(async (context, next) =>
+{
+    // Preserve the transport peer for internal authentication. Forwarded headers are client input.
+    context.Items[WhaleOceanInternalAuthentication.SocketPeerKey] = context.Connection.RemoteIpAddress;
+    await next(context);
+});
 app.UseForwardedHeaders(fwdOptions);
 
 // Se você usa HTTPS só no NPM (terminação TLS), normalmente NÃO precisa

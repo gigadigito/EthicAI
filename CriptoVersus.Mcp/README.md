@@ -32,6 +32,10 @@ Streamable HTTP (stateless, JSON responses)
 | `get_hot_matches` | Yes | Yes | Yes |
 | `get_match_stats` | — | Yes | Yes |
 | `get_rankings` | — | Yes | Yes |
+| `get_multiverse_forecast` (optional) | Yes | Yes | Yes |
+| `get_universe_distribution` (optional) | — | Yes | Yes |
+| `get_whale_activity` (optional) | Yes | Yes | Yes |
+| `get_money_flow` (optional) | — | Yes | Yes |
 
 Public uses the same Streamable HTTP endpoint without a wallet, account or bearer token. It is disabled by default. Developer requires an individual token issued via Solana at the portal or by an operator using the CLI. The default Developer quota is 1,000 calls per UTC day. Premium has a permission tier reserved in code for future use. The admin fallback is reserved for operations and has its own quota.
 
@@ -122,6 +126,14 @@ See [VPS activation, rollback and performance checks](FUTURES_MULTIVERSE_OPERATI
 Both tools accept `{"matchId":42}` and read the latest persisted forecast through the existing authenticated API route. `get_multiverse_forecast` returns win and draw probabilities as fractions from 0 to 1 and is also available when anonymous access is enabled. `get_universe_distribution` requires a bearer token and adds counts, P05/P50/P95 and up to 24 bins each for returns and spreads. Returns are in percent and spreads are in percentage points. Historical forecasts can have null charts. An existing match without a forecast returns null forecast data and an availability reason. The tools share a 10-second cache and never run simulations. These are statistical scenarios for visualization, not guarantees or investment advice.
 
 ---
+
+### Whale Ocean
+
+Set `MCP_WHALE_OCEAN_ENABLED=true` and inject `MCP_WHALE_OCEAN_INTERNAL_KEY` through protected runtime configuration. The option defaults to disabled. Enable the API's independent internal read flag, dedicated key and peer allowlist first. Follow the [publication, public-proxy verification and rollback guide](WHALE_OCEAN_OPERATIONS.md).
+
+Both tools accept `{"matchId":42}` and share a 10-second snapshot. `get_whale_activity` summarizes observed aggregate trade events, Large/Shark/Whale counts, financial dominance when supported and visual Ocean Control. `get_money_flow` requires a validated bearer token and adds aggressor quote volume, net flow as an exact decimal string, buy/sell shares from 0 to 1, and counts by size and aggressor side. Values remain separate by asset. Coverage can be complete, partial or unavailable. Missing data is represented as null. A completed match uses its final historical window. Shark and Whale describe aggregate trade size. Observed flow does not predict future prices.
+
+When both optional features and public access are enabled, the portal and tool catalog report four public and eight authenticated tools.
 
 ## Current Scope
 

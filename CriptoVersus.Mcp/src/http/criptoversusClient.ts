@@ -13,6 +13,8 @@ type RequestOptions = {
   publicAccess?: boolean;
   onUpstreamFailure?: () => void;
   headers?: Record<string, string>;
+  maxResponseBytes?: number;
+  redactUpstreamErrors?: boolean;
 };
 
 type CacheOptions = {
@@ -83,7 +85,7 @@ export class CriptoVersusClient {
             throw new EndpointUnavailableError(options.unavailableMessage);
           }
 
-          const message = options.publicAccess
+          const message = options.publicAccess || options.redactUpstreamErrors
             ? "CriptoVersus API returned an error."
             : await safeReadErrorMessage(response);
           logger?.log("api_error", {
@@ -94,7 +96,9 @@ export class CriptoVersusClient {
           throw new HttpError(response.status, message);
         }
 
-        return (await response.json()) as T;
+        return (options.maxResponseBytes === undefined
+          ? await response.json()
+          : await readBoundedJson(response, options.maxResponseBytes)) as T;
       } catch (error) {
         options.onUpstreamFailure?.();
         if (error instanceof EndpointUnavailableError || error instanceof HttpError) {
@@ -164,6 +168,28 @@ export class CriptoVersusClient {
     } catch {
       return "";
     }
+  }
+}
+
+async function readBoundedJson(response: Response, limit: number): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Missing upstream response.");
+  let bytes = 0;
+  const chunks: Uint8Array[] = [];
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > limit) {
+        await reader.cancel();
+        throw new Error("Upstream response exceeds its size limit.");
+      }
+      chunks.push(chunk.value);
+    }
+    return JSON.parse(Buffer.concat(chunks, bytes).toString("utf8"));
+  } finally {
+    reader.releaseLock();
   }
 }
 
