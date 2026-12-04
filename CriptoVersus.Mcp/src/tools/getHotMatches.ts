@@ -4,6 +4,7 @@ import { normalizeCacheKey } from "../http/ttlCache.js";
 import { toolUpstreamOptions, registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchPublicUrls } from "../publicUrls.js";
 import { formatToolErrorResult, toToolJsonResult } from "../utils/errors.js";
+import { cacheResultFields, matchLinkFields } from "./resultFields.js";
 
 type SocialHotMatchApiItem = {
   MatchId?: number;
@@ -26,17 +27,24 @@ type SocialHotMatchApiItem = {
   reason?: string;
 };
 
-const publicMatchSchema = z.object({
+const hotMatchSchema = z.object({
   matchId: z.number().int().positive(),
   homeSymbol: z.string(),
   awaySymbol: z.string(),
-  score: z.string(),
+  score: z.string().describe("Arena points displayed as home x away."),
   status: z.string(),
-  minute: z.number().finite(),
-  hotScore: z.number().finite(),
-  reason: z.string(),
-  publicUrl: z.string(),
-  publicUrls: z.object({ en: z.string(), pt: z.string(), zh: z.string() })
+  minute: z.number().finite().describe("Elapsed match minutes."),
+  hotScore: z.number().int().min(0).max(100).describe(
+    "Unitless arena activity index. The social feed adds points for goals, score closeness, bet count, " +
+    "pool balance, a goal in the last 10 match minutes and a comeback signal, then clamps the sum to 0–100."
+  ),
+  reason: z.string().describe("Summary from the upstream feed, typically in Portuguese."),
+  ...matchLinkFields
+});
+
+const outputSchema = z.object({
+  matches: z.array(hotMatchSchema),
+  ...cacheResultFields
 });
 
 export function registerGetHotMatchesTool(
@@ -52,14 +60,21 @@ export function registerGetHotMatchesTool(
     {
       title: "Get Hot Matches",
       description:
-        "Returns public hot matches from CriptoVersus for narrative analysis. Read-only.",
+        "Find ongoing cryptocurrency arena matches worth highlighting, ranked by the feed's 0–100 arena activity index. " +
+        "Use get_live_matches for an ongoing-match list without a hotness threshold. " +
+        "Returns scores, elapsed minutes, feed reasons and localized public pages. No matches may meet the threshold.",
       inputSchema: {
-        limit: z.number().int().positive().max(maxResults).default(defaultLimit),
+        limit: z.number().int().positive().max(maxResults).default(defaultLimit)
+          .describe("Maximum ranked matches to return after applying minHotScore."),
         minHotScore: z.number().min(0).max(100).default(50)
+          .describe("Inclusive minimum arena activity score. Lower it for a broader shortlist; 0 disables score filtering.")
       },
+      outputSchema,
       annotations: {
         readOnlyHint: true,
-        idempotentHint: true
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
       }
     },
     async ({ limit = defaultLimit, minHotScore = 50 }) => {
@@ -99,11 +114,11 @@ export function registerGetHotMatchesTool(
             };
           });
 
-        return toToolJsonResult({
-          matches: ctx.scope.plan === "public" ? publicMatchSchema.array().parse(matches) : matches,
+        return toToolJsonResult(outputSchema.parse({
+          matches,
           cachedAt,
           cacheHit
-        });
+        }));
       } catch (error) {
         return ctx.scope.plan === "public"
           ? { content: [{ type: "text", text: "Unable to read CriptoVersus matches." }], isError: true }

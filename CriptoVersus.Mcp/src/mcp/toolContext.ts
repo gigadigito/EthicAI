@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type { z } from "zod";
 
 import type { Auditor } from "../audit/audit.js";
 import type { ClientClassification } from "../audit/botClassifier.js";
@@ -66,15 +67,15 @@ export function registerInstrumentedTool(
   definition: {
     title: string;
     description: string;
-    /** Zod raw shape or JSON schema, as accepted by the MCP SDK. */
-    inputSchema: unknown;
-    annotations?: Record<string, unknown>;
+    inputSchema: z.ZodRawShape;
+    outputSchema: z.ZodObject<z.ZodRawShape>;
+    annotations?: ToolAnnotations;
   },
   handler: ToolHandler
 ): void {
   server.registerTool(
     name,
-    definition as unknown as Parameters<McpServer["registerTool"]>[1],
+    definition,
     async (args: Record<string, unknown>) => {
       const startedAtMs = Date.now();
       const { usageDate } = ctx.scope;

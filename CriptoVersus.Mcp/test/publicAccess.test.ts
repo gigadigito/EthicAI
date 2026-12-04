@@ -81,6 +81,32 @@ test("official SDK initializes, pings, lists and calls both anonymous tools", as
   assert.ok(events.some((e) => e.event === "public_global_quota_exceeded"));
 });
 
+test("anonymous tool schemas expose public limits and only public result fields", async (t) => {
+  const { app } = await fixture(t, { MCP_PUBLIC_MAX_RESULTS: "3" });
+  const client = await connect(app);
+  t.after(() => client.close());
+  const tools = (await client.listTools()).tools;
+  assert.deepEqual(tools.map(({ name }) => name).sort(), [hot, live]);
+  for (const tool of tools) {
+    const limit = tool.inputSchema.properties?.limit;
+    assert.ok(limit && typeof limit === "object" && "maximum" in limit && "default" in limit);
+    assert.equal(limit.maximum, 3);
+    assert.equal(limit.default, 3);
+    assert.ok(!tool.inputSchema.required?.includes("limit"));
+    assert.deepEqual(Object.keys(tool.outputSchema?.properties ?? {}).sort(), ["cacheHit", "cachedAt", "matches"]);
+  }
+  const tool = tools.find(({ name }) => name === hot);
+  const threshold = tool?.inputSchema.properties?.minHotScore;
+  assert.ok(threshold && typeof threshold === "object" &&
+    "minimum" in threshold && "maximum" in threshold && "default" in threshold);
+  assert.equal(threshold.minimum, 0);
+  assert.equal(threshold.maximum, 100);
+  assert.equal(threshold.default, 50);
+  const result = await client.callTool({ name: hot });
+  assert.notEqual(result.isError, true);
+  assert.doesNotMatch(JSON.stringify(result), /internal\.invalid|private|wallet|totalBets/i);
+});
+
 test("credential classes remain separate and invalid credentials never use Public", async (t) => {
   const { app } = await fixture(t);
   const wallet = app.createWalletToken();

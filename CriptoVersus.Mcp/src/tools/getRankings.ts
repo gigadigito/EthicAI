@@ -4,6 +4,7 @@ import { normalizeCacheKey } from "../http/ttlCache.js";
 import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { formatToolErrorResult, toToolJsonResult, ValidationError } from "../utils/errors.js";
 import { sanitizeText } from "../utils/logger.js";
+import { cacheResultFields } from "./resultFields.js";
 
 type StatsArenaTeamApiItem = {
   TeamId?: number;
@@ -45,6 +46,29 @@ type PagedResultApiItem = {
   totalItems?: number;
 };
 
+const outputSchema = z.object({
+  type: z.literal("teams"),
+  rankings: z.array(z.object({
+    rank: z.number().describe("Position in the CriptoVersus arena standings."),
+    teamId: z.number(),
+    symbol: z.string(),
+    displaySymbol: z.string(),
+    displayName: z.string(),
+    matches: z.number(),
+    wins: z.number(),
+    losses: z.number(),
+    draws: z.number().describe("Draw count when supplied by the API; defaults to 0."),
+    winRate: z.number().describe("Wins divided by matches, expressed as a percentage."),
+    averageScore: z.number().describe("Average arena points per match."),
+    totalScore: z.number().describe("Total arena points."),
+    currentStreak: z.string().describe("Streak label when supplied by the API; otherwise empty."),
+    momentum: z.string().describe("Arena performance label from the standings API."),
+    lastMatchUtc: z.string().nullable()
+  })),
+  totalItems: z.number().describe("Total teams in the upstream standings, before applying limit."),
+  ...cacheResultFields
+});
+
 /**
  * Contract change (documented in README): the `type` parameter now accepts
  * only "teams" (the asset arena ranking backed by GET /api/stats/teams).
@@ -63,14 +87,20 @@ export function registerGetRankingsTool(
     {
       title: "Get Rankings",
       description:
-        "Returns the public CriptoVersus arena ranking by asset (type 'teams'): rank, wins, losses, win rate and score statistics computed from completed matches. Read-only.",
+        "Compare cryptocurrency teams across completed CriptoVersus arena matches. " +
+        "Returns arena ranks, match records, win percentages, average and total points, and available form indicators. " +
+        "Use get_match_stats for the breakdown of one match. Requires a bearer token.",
       inputSchema: {
-        type: z.string().default("teams"),
+        type: z.string().default("teams").describe("Only teams is supported: cryptocurrency teams in the arena."),
         limit: z.number().int().positive().max(100).default(20)
+          .describe("Maximum top-ranked teams to return from the first page.")
       },
+      outputSchema,
       annotations: {
         readOnlyHint: true,
-        idempotentHint: true
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
       }
     },
     async ({ type = "teams", limit = 20 }) => {
@@ -118,13 +148,13 @@ export function registerGetRankingsTool(
           lastMatchUtc: item.lastMatchUtc ?? item.LastMatchUtc ?? null
         }));
 
-        return toToolJsonResult({
+        return toToolJsonResult(outputSchema.parse({
           type: "teams",
           rankings,
           totalItems: value?.totalItems ?? value?.TotalItems ?? rankings.length,
           cachedAt,
           cacheHit
-        });
+        }));
       } catch (error) {
         return formatToolErrorResult(error);
       }

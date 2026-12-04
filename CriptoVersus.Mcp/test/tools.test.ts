@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
 import { MockApiServer } from "./helpers/mockApi.js";
 import { mcpRequest, startTestApp, type TestApp } from "./helpers/testApp.js";
 
@@ -154,6 +157,19 @@ describe("MCP tools", () => {
 
     api.route("/api/matches/999", { status: 404, json: { error: "Not found" } });
     api.route("/api/matches/999/score-events", { status: 404, json: { error: "Not found" } });
+    api.route("/api/matches/11", {
+      json: {
+        matchId: 11,
+        status: "Ongoing",
+        teamA: "BTCUSDT",
+        teamB: "ETHUSDT",
+        startTime: null,
+        pctA: null,
+        quoteVolumeB: null,
+        winnerTeamId: null
+      }
+    });
+    api.route("/api/matches/11/score-events", { json: [{ eventSequence: 1, eventTimeUtc: null }] });
 
     api.route("/api/stats/teams", {
       json: {
@@ -172,7 +188,7 @@ describe("MCP tools", () => {
           totalScore: 25,
           currentStreak: "W2",
           momentum: "up",
-          lastMatchUtc: "2026-12-01T10:00:00Z"
+          lastMatchUtc: index === 1 ? null : "2026-12-01T10:00:00Z"
         })),
         page: 1,
         pageSize: 25,
@@ -188,6 +204,80 @@ describe("MCP tools", () => {
   after(async () => {
     await app.close();
     await api.stop();
+  });
+
+  it("publishes schemas and preserves equivalent text and structured results for all four SDK calls", async () => {
+    const client = new Client({ name: "tool-contract-test", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL("/mcp", app.baseUrl), {
+      requestInit: { headers: { Authorization: `Bearer ${app.createWalletToken()}` } }
+    });
+    try {
+      await client.connect(transport);
+      const tools = (await client.listTools()).tools;
+      assert.deepEqual(tools.map(({ name }) => name).sort(), [
+        "get_hot_matches", "get_live_matches", "get_match_stats", "get_rankings"
+      ]);
+      for (const tool of tools) {
+        assert.equal(tool.outputSchema?.type, "object");
+        assert.ok(tool.outputSchema.required?.includes("cachedAt"));
+        assert.equal(tool.annotations?.readOnlyHint, true);
+        assert.equal(tool.annotations?.destructiveHint, false);
+        assert.equal(tool.annotations?.idempotentHint, true);
+        assert.equal(tool.annotations?.openWorldHint, true);
+        for (const property of Object.values(tool.inputSchema.properties ?? {})) {
+          assert.ok(property && typeof property === "object" && "description" in property);
+        }
+
+        const args = tool.name === "get_match_stats" ? { matchId: 10 } : {};
+        const result = await client.callTool({ name: tool.name, arguments: args });
+        assert.notEqual(result.isError, true);
+        assert.ok(Array.isArray(result.content));
+        const block = result.content[0];
+        assert.equal(block.type, "text");
+        assert.deepEqual(JSON.parse(block.text), result.structuredContent);
+        if (tool.name === "get_match_stats") {
+          assert.deepEqual(tool.inputSchema.required, ["matchId"]);
+        } else if (tool.name === "get_rankings") {
+          assert.equal(JSON.parse(block.text).rankings[1].lastMatchUtc, null);
+        }
+      }
+
+      const sparse = await client.callTool({ name: "get_match_stats", arguments: { matchId: 11 } });
+      assert.notEqual(sparse.isError, true);
+      assert.ok(Array.isArray(sparse.content));
+      const block = sparse.content[0];
+      assert.equal(block.type, "text");
+      const payload = JSON.parse(block.text);
+      assert.equal(payload.match.startTimeUtc, null);
+      assert.equal(payload.match.endTimeUtc, null);
+      assert.equal(payload.match.pctA, null);
+      assert.equal(payload.match.pctB, null);
+      assert.equal(payload.match.quoteVolumeB, null);
+      assert.equal(payload.match.winnerTeamId, null);
+      assert.equal(payload.match.winnerTeamSymbol, null);
+      assert.equal(payload.pool.totalPoolAmount, 0);
+      assert.equal(payload.scoreEvents.recent[0].eventTimeUtc, null);
+      assert.deepEqual(payload, sparse.structuredContent);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("rejects invalid hot match thresholds and accepts both inclusive bounds", async () => {
+    const token = app.createWalletToken();
+    for (const minHotScore of [-1, 101, "50", 0, 100]) {
+      const { json } = await app.request("/mcp", {
+        token,
+        body: mcpRequest("tools/call", { name: "get_hot_matches", arguments: { minHotScore } })
+      });
+      if (typeof minHotScore === "string" || minHotScore < 0 || minHotScore > 100) {
+        assertToolFailure(json);
+        assert.equal(json.result?.structuredContent, undefined);
+      } else {
+        assert.notEqual(json.result.isError, true);
+        assert.equal(json.result.structuredContent.matches.length, minHotScore === 0 ? 2 : 0);
+      }
+    }
   });
 
   it("get_live_matches returns only ongoing matches with public URLs and respects limit", async () => {

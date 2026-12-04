@@ -4,6 +4,7 @@ import { normalizeCacheKey } from "../http/ttlCache.js";
 import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchPublicUrls } from "../publicUrls.js";
 import { formatToolErrorResult, HttpError, NotFoundError, toToolJsonResult } from "../utils/errors.js";
+import { cacheResultFields, matchLinkFields } from "./resultFields.js";
 
 type MatchApiItem = {
   MatchId?: number;
@@ -91,6 +92,62 @@ type ScoreEventApiItem = {
 
 const MAX_RECENT_EVENTS = 20;
 
+const outputSchema = z.object({
+  match: z.object({
+    matchId: z.number().int().positive(),
+    homeSymbol: z.string(),
+    awaySymbol: z.string(),
+    homeTeamId: z.number().nullable(),
+    awayTeamId: z.number().nullable(),
+    score: z.string().describe("Arena points displayed as home x away."),
+    scoreA: z.number(),
+    scoreB: z.number(),
+    status: z.string(),
+    isFinished: z.boolean(),
+    startTimeUtc: z.string().nullable(),
+    endTimeUtc: z.string().nullable(),
+    scheduledEndTimeUtc: z.string().nullable(),
+    scoreUpdatedAtUtc: z.string().nullable(),
+    elapsedMinutes: z.number(),
+    remainingMinutes: z.number(),
+    pctA: z.number().nullable().describe("Home asset market change in percent, or null."),
+    pctB: z.number().nullable().describe("Away asset market change in percent, or null."),
+    quoteVolumeA: z.number().nullable().describe("Home asset trading volume in its market's quote currency, or null."),
+    quoteVolumeB: z.number().nullable().describe("Away asset trading volume in its market's quote currency, or null."),
+    scoringRuleType: z.string(),
+    candleBattleLeftWins: z.number(),
+    candleBattleRightWins: z.number(),
+    winnerTeamId: z.number().nullable(),
+    winnerTeamSymbol: z.string().nullable(),
+    endReasonCode: z.string().nullable(),
+    ...matchLinkFields
+  }),
+  pool: z.object({
+    totalPoolAmount: z.number(),
+    totalWalletCount: z.number(),
+    totalAmountTeamA: z.number(),
+    totalAmountTeamB: z.number(),
+    walletCountTeamA: z.number(),
+    walletCountTeamB: z.number(),
+    hasBetsOnBothSides: z.boolean()
+  }).describe("Aggregate arena pool amounts in SOL and wallet counts for the match."),
+  scoreEvents: z.object({
+    total: z.number().int().nonnegative(),
+    byRuleType: z.record(z.number().int().nonnegative()),
+    byTeam: z.record(z.number().int().nonnegative()),
+    recent: z.array(z.object({
+      eventSequence: z.number(),
+      teamSymbol: z.string(),
+      ruleType: z.string(),
+      eventType: z.string(),
+      points: z.number().describe("Arena points awarded by the event."),
+      eventTimeUtc: z.string().nullable(),
+      description: z.string()
+    })).max(MAX_RECENT_EVENTS)
+  }).describe("Counts include all returned scoring events; recent contains only the latest entries."),
+  ...cacheResultFields
+});
+
 type CombinedPayload = {
   match: MatchApiItem;
   events: ScoreEventApiItem[];
@@ -107,13 +164,19 @@ export function registerGetMatchStatsTool(
     {
       title: "Get Match Stats",
       description:
-        "Returns consolidated public statistics for a CriptoVersus match: assets, score, status, percentage performance, scoring-event summary and available indicators. Read-only.",
+        "Inspect one cryptocurrency arena match by ID, including its score, status, asset percentage changes and available market indicators. " +
+        "Use it to explain how the score developed: event totals cover the available history and up to 20 recent events are included. " +
+        "Returns aggregate pool figures and localized match links. A missing match returns a tool error. Requires a bearer token.",
       inputSchema: {
         matchId: z.number().int().positive()
+          .describe("Numeric match ID returned by get_live_matches or get_hot_matches, or shown in a public match URL.")
       },
+      outputSchema,
       annotations: {
         readOnlyHint: true,
-        idempotentHint: true
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
       }
     },
     async ({ matchId }) => {
@@ -174,7 +237,7 @@ export function registerGetMatchStatsTool(
           description: event.description ?? event.Description ?? ""
         }));
 
-        return toToolJsonResult({
+        return toToolJsonResult(outputSchema.parse({
           match: {
             matchId: id,
             homeSymbol,
@@ -222,7 +285,7 @@ export function registerGetMatchStatsTool(
           },
           cachedAt,
           cacheHit
-        });
+        }));
       } catch (error) {
         if (error instanceof HttpError && error.statusCode === 404) {
           return formatToolErrorResult(new NotFoundError(`Match ${id} was not found.`));

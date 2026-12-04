@@ -4,6 +4,7 @@ import { normalizeCacheKey } from "../http/ttlCache.js";
 import { toolUpstreamOptions, registerInstrumentedTool, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchPublicUrls } from "../publicUrls.js";
 import { formatToolErrorResult, toToolJsonResult } from "../utils/errors.js";
+import { cacheResultFields, matchLinkFields } from "./resultFields.js";
 
 /**
  * Shape returned by `GET /api/matches` (DTOs/MatchDto.cs, camelCase JSON).
@@ -39,22 +40,26 @@ type MatchApiItem = {
   pctB?: number | null;
 };
 
-const publicMatchSchema = z.object({
+const liveMatchSchema = z.object({
   matchId: z.number().int().positive(),
   homeSymbol: z.string(),
   awaySymbol: z.string(),
-  score: z.string(),
+  score: z.string().describe("Arena points displayed as home x away."),
   status: z.literal("Ongoing"),
-  minute: z.number().finite(),
+  minute: z.number().finite().describe("Legacy alias for elapsedMinutes."),
   elapsedMinutes: z.number().finite(),
   remainingMinutes: z.number().finite(),
-  startTimeUtc: z.string().nullable(),
-  scheduledEndTimeUtc: z.string().nullable(),
-  scoreUpdatedAtUtc: z.string().nullable(),
-  pctA: z.number().finite().nullable(),
-  pctB: z.number().finite().nullable(),
-  publicUrl: z.string(),
-  publicUrls: z.record(z.string())
+  startTimeUtc: z.string().nullable().describe("UTC match start, or null when unavailable."),
+  scheduledEndTimeUtc: z.string().nullable().describe("Scheduled UTC end, or null when unavailable."),
+  scoreUpdatedAtUtc: z.string().nullable().describe("UTC time of the last score update, or null."),
+  pctA: z.number().finite().nullable().describe("Home asset market change in percent, or null."),
+  pctB: z.number().finite().nullable().describe("Away asset market change in percent, or null."),
+  ...matchLinkFields
+});
+
+const outputSchema = z.object({
+  matches: z.array(liveMatchSchema),
+  ...cacheResultFields
 });
 
 export function registerGetLiveMatchesTool(
@@ -70,13 +75,19 @@ export function registerGetLiveMatchesTool(
     {
       title: "Get Live Matches",
       description:
-        "Returns matches currently in progress at CriptoVersus (status Ongoing). Includes assets, score, elapsed time and public URLs. Read-only.",
+        "Find cryptocurrency arena matches currently in progress and compare their live scores, " +
+        "asset percentage changes and elapsed or remaining minutes. Use get_hot_matches for a shortlist ranked by arena activity. " +
+        "Returns match IDs and localized public pages; an empty list means no ongoing matches were returned.",
       inputSchema: {
         limit: z.number().int().positive().max(maxResults).default(defaultLimit)
+          .describe("Maximum ongoing matches to return. This is a single list, without pagination.")
       },
+      outputSchema,
       annotations: {
         readOnlyHint: true,
-        idempotentHint: true
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
       }
     },
     async ({ limit = defaultLimit }) => {
@@ -124,11 +135,11 @@ export function registerGetLiveMatchesTool(
             };
           });
 
-        return toToolJsonResult({
-          matches: ctx.scope.plan === "public" ? publicMatchSchema.array().parse(matches) : matches,
+        return toToolJsonResult(outputSchema.parse({
+          matches,
           cachedAt,
           cacheHit
-        });
+        }));
       } catch (error) {
         return ctx.scope.plan === "public"
           ? { content: [{ type: "text", text: "Unable to read CriptoVersus matches." }], isError: true }
