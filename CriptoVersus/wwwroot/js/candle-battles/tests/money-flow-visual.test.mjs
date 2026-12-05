@@ -379,3 +379,501 @@ test('spawn plans stay inside the safe region for both sides, scales and polarit
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// Unicode, asymmetric volume, side-inversion, pool-isolation & lifecycle tests
+// ---------------------------------------------------------------------------
+
+const hostSource = readFileSync(
+  fileURLToPath(new URL('../../../../Components/Shared/CandleBattlesHost.razor', import.meta.url)),
+  'utf-8',
+);
+const hostRevisionMatch = hostSource.match(/\/js\/dist\/candle-battles\/game\.([0-9a-z]+)\.js/);
+assert.ok(hostRevisionMatch, 'CandleBattlesHost.razor must reference a versioned Candle Battles bundle');
+const activeRevision = hostRevisionMatch[1];
+
+const {
+  receiveMoneyFlowBatch: receiveLiveBatch,
+  resetMoneyFlowBuffer: resetLiveBuffer,
+} = await import(`../../dist/candle-battles/money-flow.${activeRevision}.js`);
+const {
+  MoneyFlowController,
+  moneyFlowSidesForBatch: liveSidesForBatch,
+} = await import(`../../dist/candle-battles/money-flow-visual.${activeRevision}.js`);
+const {
+  MoneyFlowTerminalFx: LiveMoneyFlowTerminalFx,
+} = await import(`../../dist/candle-battles/money-flow-effects-renderer.${activeRevision}.js`);
+const {
+  buildMoneyFlowAnchors: buildLiveAnchors,
+} = await import(`../../dist/candle-battles/money-flow-collectors.${activeRevision}.js`);
+const {
+  BattleClock,
+  TerritoryManager,
+  PERIOD,
+} = await import(`../../dist/candle-battles/model.${activeRevision}.js`);
+
+const CHINESE_SYMBOL = '币安人生USDT';
+const SECOND_UNICODE_SYMBOL = '悟空USDT';
+
+globalThis.performance ??= { now: () => 0 };
+globalThis.document ??= { dispatchEvent() {} };
+globalThis.CustomEvent ??= class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } };
+
+function createMockPhaserScene({ enableAtlases = true } = {}) {
+  const animations = new Set();
+  const textures = new Set(enableAtlases ? ['money-flow-effects', 'money-flow-collectors'] : []);
+  const sprites = [];
+  const texts = [];
+  const graphics = [];
+
+  return {
+    scale: { width: 1280, height: 800 },
+    textures: {
+      exists: key => textures.has(key),
+      get: () => ({ setFilter() {}, has: () => true }),
+    },
+    anims: {
+      exists: key => animations.has(key),
+      create: ({ key }) => { animations.add(key); },
+    },
+    add: {
+      graphics() {
+        const g = {
+          depth: 0,
+          visible: true,
+          setDepth(d) { this.depth = d; return this; },
+          setVisible(v) { this.visible = v; return this; },
+          clear() { return this; },
+          fillStyle() { return this; },
+          fillRect() { return this; },
+          fillCircle() { return this; },
+          lineStyle() { return this; },
+          strokeRect() { return this; },
+          lineBetween() { return this; },
+          strokeEllipse() { return this; },
+          createGeometryMask() { return { destroy() {} }; },
+          destroy() { this.destroyed = true; this.visible = false; },
+        };
+        graphics.push(g);
+        return g;
+      },
+      sprite(x, y, texture, frameName) {
+        const s = {
+          x,
+          y,
+          textureKey: texture,
+          visible: true,
+          alpha: 1,
+          scaleX: 1,
+          scaleY: 1,
+          depth: 0,
+          frame: { name: String(frameName ?? ''), width: 112, height: 152, cutWidth: 112, cutHeight: 152 },
+          anims: {
+            isPlaying: false,
+            play() { this.isPlaying = true; return s; },
+            stop() { this.isPlaying = false; return s; },
+            pause() { return this; },
+            resume() { return this; },
+          },
+          setOrigin() { return this; },
+          setDepth(d) { this.depth = d; return this; },
+          setVisible(v) { this.visible = v; return this; },
+          setPosition(nx, ny) { this.x = nx; this.y = ny; return this; },
+          setScale(sx, sy = sx) { this.scaleX = sx; this.scaleY = sy; return this; },
+          setAlpha(a) { this.alpha = a; return this; },
+          setFrame(f) { this.frame = { ...this.frame, name: String(f) }; return this; },
+          setTexture(t, f) {
+            this.textureKey = t;
+            if (f != null) this.frame = { ...this.frame, name: String(f) };
+            return this;
+          },
+          setMask() { return this; },
+          clearMask() { return this; },
+          getBounds() {
+            const w = 112 * this.scaleX;
+            const h = 152 * this.scaleY;
+            return { x: this.x - w / 2, y: this.y - h, width: w, height: h };
+          },
+          destroy() { this.destroyed = true; this.visible = false; },
+        };
+        sprites.push(s);
+        return s;
+      },
+      text(x, y, text) {
+        const t = {
+          x,
+          y,
+          text: String(text ?? ''),
+          visible: true,
+          alpha: 1,
+          depth: 0,
+          color: '#ffffff',
+          setOrigin() { return this; },
+          setDepth(d) { this.depth = d; return this; },
+          setVisible(v) { this.visible = v; return this; },
+          setText(next) { this.text = String(next ?? ''); return this; },
+          setColor(c) { this.color = c; return this; },
+          setPosition(nx, ny) { this.x = nx; this.y = ny; return this; },
+          setAlpha(a) { this.alpha = a; return this; },
+          setScale() { return this; },
+          getBounds() {
+            const width = Math.max(16, this.text.length * 8);
+            return { x: this.x - width / 2, y: this.y - 8, width, height: 16 };
+          },
+          destroy() { this.destroyed = true; this.visible = false; },
+        };
+        texts.push(t);
+        return t;
+      },
+    },
+    sprites,
+    texts,
+    graphics,
+  };
+}
+
+function makeRoundWindow(matchId = 48131, offsetRounds = 0) {
+  const startMs = Date.UTC(2026, 11, 5, 13, 0, 0) + offsetRounds * PERIOD;
+  return { id: `${matchId}:5m:${startMs}`, startMs, endMs: startMs + PERIOD };
+}
+
+function makeLiveBatch(matchId, symbol, sequence, buyQuote, sellQuote, eventMs, overrides = {}) {
+  const iso = new Date(eventMs).toISOString();
+  return {
+    matchId,
+    symbol,
+    sequence,
+    windowStartUtc: new Date(eventMs - 250).toISOString(),
+    windowEndUtc: iso,
+    eventTimeUtc: iso,
+    receivedAtUtc: iso,
+    publishedAtUtc: iso,
+    tradeCount: 2,
+    totalBaseQuantity: '10',
+    takerBuyBaseQuantity: '5',
+    takerSellBaseQuantity: '5',
+    takerBuyQuote: String(buyQuote),
+    takerSellQuote: String(sellQuote),
+    netQuote: String(Number(buyQuote) - Number(sellQuote)),
+    firstPrice: '1',
+    lastPrice: '1',
+    highPrice: '1.01',
+    lowPrice: '0.99',
+    isPartial: false,
+    ...overrides,
+  };
+}
+
+function sideAnchors(side) {
+  return buildLiveAnchors({
+    side,
+    centreX: side === 'left' ? 330 : 950,
+    groundY: 449,
+    fighterScale: 0.8,
+    laneLeft: side === 'left' ? 80 : 720,
+    laneRight: side === 'left' ? 560 : 1200,
+  });
+}
+
+function collectVisualTrace(controller, scene, leftAnchors, rightAnchors, ticks, stepMs = 50, allowCollectors = true, onTick) {
+  const seenBags = new Map();
+  const seenSigns = new Map();
+  let peakTerminalFx = 0;
+  let initialSnapshot = null;
+
+  for (let tick = 0; tick < ticks; tick++) {
+    onTick?.(tick);
+    controller.update(stepMs, leftAnchors, rightAnchors, allowCollectors);
+    const snap = controller.inspect();
+    if (tick === 2) initialSnapshot = snap;
+    peakTerminalFx = Math.max(peakTerminalFx, snap.terminalFx);
+    for (const bag of snap.bagStates) {
+      if (!seenBags.has(bag.id)) seenBags.set(bag.id, bag);
+    }
+    for (const sign of snap.signStates) {
+      if (sign.visible && !seenSigns.has(sign.bagId)) {
+        seenSigns.set(sign.bagId, { ...sign, side: seenBags.get(sign.bagId)?.side });
+      }
+    }
+  }
+
+  return {
+    initialSnapshot,
+    finalSnapshot: controller.inspect(),
+    seenBags: [...seenBags.values()],
+    seenSigns: [...seenSigns.values()],
+    peakTerminalFx,
+    renderedLabels: scene.texts.filter(t => t.text).map(t => t.text),
+  };
+}
+
+test('symbol routing and formatting support Unicode and numeric-prefixed pairs in either side order without slugs', () => {
+  const normalizer = new MoneyFlowVolumeNormalizer();
+  for (const [leftSymbol, rightSymbol] of [
+    ['CKBUSDT', CHINESE_SYMBOL],
+    [CHINESE_SYMBOL, 'CKBUSDT'],
+    [CHINESE_SYMBOL, SECOND_UNICODE_SYMBOL],
+    ['ALGOUSDT', 'SOXSBUSDT'],
+    ['1000PEPEUSDT', CHINESE_SYMBOL],
+  ]) {
+    const pair = { left: leftSymbol, right: rightSymbol };
+    assert.deepEqual(moneyFlowSidesForBatch(batch({ symbol: leftSymbol }), pair), ['left']);
+    assert.deepEqual(moneyFlowSidesForBatch(batch({ symbol: rightSymbol }), pair), ['right']);
+    assert.deepEqual(moneyFlowSidesForBatch(batch({ symbol: leftSymbol.toLowerCase() }), pair), ['left']);
+    assert.deepEqual(moneyFlowSidesForBatch(batch({ symbol: rightSymbol.toLowerCase() }), pair), ['right']);
+    assert.deepEqual(liveSidesForBatch(batch({ symbol: rightSymbol }), pair), ['right']);
+
+    const obsLeft = normalizer.observe(leftSymbol, 'buy', '1362');
+    const obsRight = normalizer.observe(rightSymbol, 'sell', '1160.63');
+    assert.equal(obsLeft.amount, 1362);
+    assert.equal(obsRight.amount, 1160.63);
+  }
+
+  assert.deepEqual(moneyFlowSidesForBatch(batch({ symbol: 'ckb-vs-币安人生' }), { left: 'CKBUSDT', right: CHINESE_SYMBOL }), []);
+  assert.deepEqual(moneyFlowSidesForBatch(batch({ symbol: '' }), { left: 'CKBUSDT', right: CHINESE_SYMBOL }), []);
+  assert.equal(moneyFlowEventKey('48131:5m:1', 'right', 'buy', batch({ matchId: 48131, symbol: '币安人生usdt', sequence: 7 })),
+    `48131:48131:5m:1:right:buy:${CHINESE_SYMBOL}:7`);
+  assert.equal(formatMoneyFlowAmount(1362, CHINESE_SYMBOL), '1.4K USDT');
+  assert.equal(formatMoneyFlowAmount(506, 'SOXSBUSDT'), '506 USDT');
+  assert.equal(formatMoneyFlowAmount(2700, 'SOXSBUSDT'), '2.7K USDT');
+});
+
+test('CKBUSDT vs 币安人生USDT and inverted pairs update accumulators, bags, labels, and collectors on both sides', () => {
+  for (const [matchId, leftSymbol, rightSymbol, unicodeSide] of [
+    [48131, 'CKBUSDT', CHINESE_SYMBOL, 'right'],
+    [48132, CHINESE_SYMBOL, 'CKBUSDT', 'left'],
+    [48133, CHINESE_SYMBOL, SECOND_UNICODE_SYMBOL, 'right'],
+    [48134, '1000PEPEUSDT', CHINESE_SYMBOL, 'right'],
+  ]) {
+    resetLiveBuffer();
+    const scene = createMockPhaserScene({ enableAtlases: true });
+    const collectors = { left: [], right: [] };
+    const controller = new MoneyFlowController(scene, {
+      collectorsEnabled: true,
+      collectorQuality: 'high',
+      onVisualEvent(ev) {
+        if (ev.kind === 'collector_lifecycle' && ev.collector.kind === 'started') {
+          collectors[ev.collector.side].push(ev.collector);
+        }
+      },
+    });
+    const round = makeRoundWindow(matchId);
+    controller.setLiveMatch(matchId, leftSymbol, rightSymbol, true);
+    controller.setLiveRound(round);
+
+    const t0 = round.startMs + 10_000;
+    const busySide = unicodeSide === 'left' ? 'right' : 'left';
+    const busySymbol = busySide === 'left' ? leftSymbol : rightSymbol;
+    const lowSymbol = unicodeSide === 'left' ? leftSymbol : rightSymbol;
+    for (let seq = 1; seq <= 10; seq++) {
+      assert.equal(receiveLiveBatch(makeLiveBatch(matchId, busySymbol, seq, 1000, 900, t0 + seq * 250)), true);
+    }
+    assert.equal(receiveLiveBatch(makeLiveBatch(matchId, lowSymbol, 1, 1362, 0, t0 + 500)), true);
+    assert.equal(receiveLiveBatch(makeLiveBatch(matchId, lowSymbol, 2, 0, 1160.63, t0 + 1000)), true);
+
+    const trace = collectVisualTrace(controller, scene, sideAnchors('left'), sideAnchors('right'), 220, 50, true);
+    const snapshot = trace.initialSnapshot;
+
+    assert.ok(Math.abs(snapshot.counters[busySide].buy - 10000) < 1e-6, `${busySide} buy accumulator matches for ${busySymbol}`);
+    assert.ok(Math.abs(snapshot.counters[busySide].sell - 9000) < 1e-6, `${busySide} sell accumulator matches for ${busySymbol}`);
+    assert.ok(Math.abs(snapshot.counters[unicodeSide].buy - 1362) < 1e-6, `${unicodeSide} buy accumulator matches for ${lowSymbol}`);
+    assert.ok(Math.abs(snapshot.counters[unicodeSide].sell - 1160.63) < 1e-6, `${unicodeSide} sell accumulator matches for ${lowSymbol}`);
+    assert.ok(snapshot.left.positiveEnergy > 0 && snapshot.left.negativeEnergy > 0, `${leftSymbol} energy updates`);
+    assert.ok(snapshot.right.positiveEnergy > 0 && snapshot.right.negativeEnergy > 0, `${rightSymbol} energy updates`);
+
+    const unicodeBags = trace.seenBags.filter(b => b.side === unicodeSide);
+    const otherBags = trace.seenBags.filter(b => b.side === busySide);
+    const unicodeLabels = trace.seenSigns.filter(s => s.side === unicodeSide).map(s => s.frame);
+    assert.ok(otherBags.length > 0, `${leftSymbol} vs ${rightSymbol}: opponent side spawned bags`);
+    assert.ok(unicodeBags.some(b => b.polarity === 'positive') && unicodeBags.some(b => b.polarity === 'negative'),
+      `${leftSymbol} vs ${rightSymbol}: Unicode side spawned both buy and sell bags`);
+    assert.ok(unicodeLabels.some(text => text.includes('USDT')),
+      `${leftSymbol} vs ${rightSymbol}: Unicode side rendered financial USDT labels`);
+    assert.ok(collectors[unicodeSide].some(c => c.polarity === 'positive') && collectors[unicodeSide].some(c => c.polarity === 'negative'),
+      `${leftSymbol} vs ${rightSymbol}: Unicode side spawned both angel and demon collectors`);
+    assert.ok(trace.peakTerminalFx > 0, `${leftSymbol} vs ${rightSymbol}: terminal FX executed`);
+
+    controller.destroy();
+  }
+});
+
+test('extreme volume asymmetry (ALGOUSDT vs SOXSBUSDT, both orders) never starves low-volume accumulators or sprites', () => {
+  for (const [matchId, highSymbol, lowSymbol, lowSide] of [
+    [60001, 'ALGOUSDT', 'SOXSBUSDT', 'right'],
+    [60002, 'SOXSBUSDT', 'ALGOUSDT', 'left'],
+  ]) {
+    resetLiveBuffer();
+    const leftSymbol = lowSide === 'left' ? lowSymbol : highSymbol;
+    const rightSymbol = lowSide === 'right' ? lowSymbol : highSymbol;
+    const scene = createMockPhaserScene({ enableAtlases: true });
+    const collectorEvents = [];
+    const controller = new MoneyFlowController(scene, {
+      collectorsEnabled: true,
+      collectorQuality: 'high',
+      onVisualEvent(ev) { collectorEvents.push(ev); },
+    });
+    const round = makeRoundWindow(matchId);
+    controller.setLiveMatch(matchId, leftSymbol, rightSymbol, true);
+    controller.setLiveRound(round);
+
+    const leftAnchors = sideAnchors('left');
+    const rightAnchors = sideAnchors('right');
+    const t0 = round.startMs + 20_000;
+
+    // Seed sparse real trades totaling 506 USDT buy and 2700 USDT sell on lowSymbol,
+    // plus an overwhelming initial flood on highSymbol.
+    assert.equal(receiveLiveBatch(makeLiveBatch(matchId, lowSymbol, 1, 506, 1200, t0 + 100)), true);
+    assert.equal(receiveLiveBatch(makeLiveBatch(matchId, lowSymbol, 2, 0, 1500, t0 + 350)), true);
+    for (let seq = 1; seq <= 80; seq++) {
+      assert.equal(receiveLiveBatch(makeLiveBatch(matchId, highSymbol, seq, 4000, 3500, t0 + seq * 25)), true);
+    }
+
+    let highSeq = 81;
+    const trace = collectVisualTrace(controller, scene, leftAnchors, rightAnchors, 220, 50, true, tick => {
+      if (tick % 3 === 0) {
+        receiveLiveBatch(makeLiveBatch(matchId, highSymbol, highSeq++, 4000, 3500, t0 + 2500 + tick * 50));
+      }
+    });
+
+    const finalState = trace.finalSnapshot;
+    assert.equal(finalState.counters[lowSide].buy, 506, `${lowSide} buy accumulator retains exact 506 USDT`);
+    assert.equal(finalState.counters[lowSide].sell, 2700, `${lowSide} sell accumulator retains exact 2700 USDT`);
+    assert.ok(finalState.counters[lowSide === 'left' ? 'right' : 'left'].buy > 100_000);
+
+    const lowSideBags = trace.seenBags.filter(b => b.side === lowSide);
+    const lowSideLabels = trace.seenSigns.filter(s => s.side === lowSide).map(s => s.frame);
+    assert.ok(lowSideBags.some(b => b.polarity === 'positive') && lowSideBags.some(b => b.polarity === 'negative'),
+      `${lowSide} spawned both positive and negative bags while opponent saturated its pools`);
+    assert.ok(lowSideLabels.includes('506 USDT') && lowSideLabels.includes('2.7K USDT'),
+      `${lowSide} rendered both 506 USDT buy and 2.7K USDT sell financial labels despite opponent saturation`);
+
+    const lowCollectors = collectorEvents.filter(e => e.kind === 'collector_lifecycle' && e.collector.side === lowSide && e.collector.kind === 'started');
+    assert.ok(lowCollectors.some(e => e.collector.polarity === 'positive'), `${lowSide} spawned angel collector`);
+    assert.ok(lowCollectors.some(e => e.collector.polarity === 'negative'), `${lowSide} spawned demon collector`);
+
+    controller.destroy();
+  }
+});
+
+test('MoneyFlowTerminalFx enforces per-side quotas so one saturated side cannot starve the other', () => {
+  const scene = createMockPhaserScene({ enableAtlases: true });
+  const fx = new LiveMoneyFlowTerminalFx(scene, { reducedMotion: false, maxActive: 6 });
+
+  // Saturate left side (quota = 3)
+  assert.equal(fx.spawn(300, 400, 1, 'burn', 'left'), true);
+  assert.equal(fx.spawn(310, 400, 1, 'sparkle', 'left'), true);
+  assert.equal(fx.spawn(320, 400, 1, 'burn', 'left'), true);
+  assert.equal(fx.spawn(330, 400, 1, 'burn', 'left'), false, 'left stops at its per-side quota of 3');
+  assert.equal(fx.activeCountForSide('left'), 3);
+
+  // Right side still has its full quota of 3!
+  assert.equal(fx.spawn(950, 400, 1, 'sparkle', 'right'), true);
+  assert.equal(fx.spawn(960, 400, 1, 'burn', 'right'), true);
+  assert.equal(fx.spawn(970, 400, 1, 'sparkle', 'right'), true);
+  assert.equal(fx.spawn(980, 400, 1, 'burn', 'right'), false, 'right stops at its own per-side quota');
+  assert.equal(fx.activeCountForSide('right'), 3);
+
+  // After advancing past expiration, both sides recover independently; saturate right first now
+  for (let i = 0; i < 10; i++) fx.update(100);
+  assert.equal(fx.activeCount, 0);
+  assert.equal(fx.spawn(950, 400, 1, 'burn', 'right'), true);
+  assert.equal(fx.spawn(960, 400, 1, 'burn', 'right'), true);
+  assert.equal(fx.spawn(970, 400, 1, 'burn', 'right'), true);
+  assert.equal(fx.spawn(980, 400, 1, 'burn', 'right'), false);
+  assert.equal(fx.spawn(300, 400, 1, 'sparkle', 'left'), true, 'saturated right never starves left');
+  fx.destroy();
+});
+
+test('controller handles duplicate receipts, SignalR reconnect replays, 5-minute windows, and round transitions', () => {
+  resetLiveBuffer();
+  const matchId = 48131;
+  const scene = createMockPhaserScene({ enableAtlases: true });
+  const controller = new MoneyFlowController(scene, { collectorsEnabled: false });
+  const round1 = makeRoundWindow(matchId, 0);
+  const round2 = makeRoundWindow(matchId, 1);
+
+  controller.setLiveMatch(matchId, 'CKBUSDT', CHINESE_SYMBOL, true);
+  controller.setLiveRound(round1);
+
+  const leftAnchors = sideAnchors('left');
+  const rightAnchors = sideAnchors('right');
+
+  // Round 1 batches + duplicate + early Round 2 batch arriving right before clock flips
+  receiveLiveBatch(makeLiveBatch(matchId, 'CKBUSDT', 1, 200, 50, round1.startMs + 10_000));
+  receiveLiveBatch(makeLiveBatch(matchId, CHINESE_SYMBOL, 1, 300, 100, round1.startMs + 10_000));
+  assert.equal(receiveLiveBatch(makeLiveBatch(matchId, CHINESE_SYMBOL, 1, 999, 999, round1.startMs + 10_500)), false, 'duplicate ignored');
+  receiveLiveBatch(makeLiveBatch(matchId, CHINESE_SYMBOL, 2, 700, 250, round2.startMs + 50));
+
+  controller.update(50, leftAnchors, rightAnchors, false);
+  let snap = controller.inspect();
+  assert.deepEqual(snap.counters, {
+    left: { buy: 200, sell: 50, partial: false },
+    right: { buy: 300, sell: 100, partial: false },
+  });
+
+  // Simulate SignalR reconnect replaying seq 1 for both symbols (marked isReplay) + new seq 2/3
+  assert.equal(receiveLiveBatch(makeLiveBatch(matchId, 'CKBUSDT', 1, 200, 50, round1.startMs + 10_000, { isReplay: true })), false);
+  assert.equal(receiveLiveBatch(makeLiveBatch(matchId, CHINESE_SYMBOL, 1, 300, 100, round1.startMs + 10_000, { isReplay: true })), false);
+  assert.equal(receiveLiveBatch(makeLiveBatch(matchId, 'CKBUSDT', 2, 150, 25, round1.startMs + 20_000)), true);
+
+  controller.update(50, leftAnchors, rightAnchors, false);
+  snap = controller.inspect();
+  assert.deepEqual(snap.counters, {
+    left: { buy: 350, sell: 75, partial: false },
+    right: { buy: 300, sell: 100, partial: false },
+  });
+
+  // Transition to Round 2: round 1 counters reset, and early Round 2 batch seq=2 (not burned!) enters cleanly
+  controller.setLiveRound(round2);
+  // Also send a delayed Round 1 batch (seq=3) that must be excluded from Round 2
+  receiveLiveBatch(makeLiveBatch(matchId, 'CKBUSDT', 3, 9999, 9999, round1.endMs - 100));
+  controller.update(50, leftAnchors, rightAnchors, false);
+
+  snap = controller.inspect();
+  assert.deepEqual(snap.counters, {
+    left: { buy: 0, sell: 0, partial: false },
+    right: { buy: 700, sell: 250, partial: false },
+  });
+
+  // Subsequent batch in Round 2 after reconnect
+  receiveLiveBatch(makeLiveBatch(matchId, CHINESE_SYMBOL, 3, 500, 50, round2.startMs + 1000));
+  controller.update(50, leftAnchors, rightAnchors, false);
+  assert.deepEqual(controller.inspect().counters, {
+    left: { buy: 0, sell: 0, partial: false },
+    right: { buy: 1200, sell: 300, partial: false },
+  });
+
+  controller.destroy();
+});
+
+test('Candle Battles official score and territory rules stay independent of Unicode and asymmetric Money Flow', () => {
+  for (const [matchId, leftSym, rightSym] of [
+    [48131, 'CKBUSDT', CHINESE_SYMBOL],
+    [48132, CHINESE_SYMBOL, 'CKBUSDT'],
+  ]) {
+    const open = Date.UTC(2026, 11, 5, 13, 0, 0);
+    const makeRound = (idx, winner) => {
+      const start = open + idx * PERIOD;
+      const close = start + PERIOD;
+      return {
+        id: `${matchId}:5m:${start}`,
+        matchId,
+        left: { symbol: leftSym, openTime: start, closeTime: close, updatedAt: close, open: 10, high: 11, low: 9, close: 10.5, volume: 100, confirmed: true },
+        right: { symbol: rightSym, openTime: start, closeTime: close, updatedAt: close, open: 1, high: 1.1, low: 0.9, close: 1.02, volume: 50, confirmed: true },
+        winner,
+        ruleVersion: 'v2',
+        leftStrength: winner === 'left' ? 80 : 40,
+        rightStrength: winner === 'right' ? 80 : 40,
+      };
+    };
+
+    const clock = new BattleClock();
+    const territory = new TerritoryManager();
+    const rounds = [makeRound(0, 'right'), makeRound(1, 'left'), makeRound(2, 'right'), makeRound(3, 'draw')];
+    for (const r of rounds) assert.equal(clock.enqueue(r), true);
+    while (clock.count > 0) territory.apply(clock.next());
+
+    assert.deepEqual(territory.score, { left: 1, right: 2 });
+    assert.equal(territory.history.length, 3);
+  }
+});

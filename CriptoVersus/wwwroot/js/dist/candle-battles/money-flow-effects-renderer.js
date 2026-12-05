@@ -109,20 +109,28 @@ export class MoneyFlowTerminalFx {
         this.items = [];
         this.reducedMotion = options.reducedMotion === true;
         this.maxActive = Math.max(2, Math.min(12, Math.round(options.maxActive ?? MAX_TERMINAL_FX)));
+        this.maxPerSide = Math.max(1, Math.ceil(this.maxActive / 2));
     }
     get available() { return moneyFlowEffectsAvailable(this.scene); }
     get activeCount() { return this.items.filter(item => item.active).length; }
+    activeCountForSide(side) {
+        return this.items.filter(item => item.active && item.side === side).length;
+    }
     get poolSize() { return this.items.length; }
     setReducedMotion(reduced) { this.reducedMotion = reduced === true; }
-    spawn(x, y, scale, kind) {
+    spawn(x, y, scale, kind, side) {
         if (!this.available)
             return false;
+        if (side && this.activeCountForSide(side) >= this.maxPerSide)
+            return false;
+        const limit = side ? this.maxPerSide * 2 : this.maxActive;
         let item = this.items.find(candidate => !candidate.active);
         if (!item) {
-            if (this.items.length >= this.maxActive)
+            if (this.items.length >= limit)
                 return false;
             item = {
                 active: false,
+                side,
                 sprite: this.scene.add.sprite(0, 0, MONEY_FLOW_EFFECTS_ATLAS, 'bag-burn-1')
                     .setOrigin(.5, 1).setDepth(12),
                 kind, age: 0, duration: 0, scale,
@@ -130,6 +138,7 @@ export class MoneyFlowTerminalFx {
             this.items.push(item);
         }
         item.active = true;
+        item.side = side;
         item.kind = kind;
         item.age = 0;
         item.duration = kind === 'burn' ? TERMINAL_BURN_MS
@@ -166,6 +175,7 @@ export class MoneyFlowTerminalFx {
                 .setScale(item.scale * (item.kind === 'sparkle' ? 1 + progress * .25 : 1));
             if (item.age >= item.duration) {
                 item.active = false;
+                item.side = undefined;
                 item.sprite.setVisible(false);
             }
         }
@@ -173,6 +183,7 @@ export class MoneyFlowTerminalFx {
     clear() {
         for (const item of this.items) {
             item.active = false;
+            item.side = undefined;
             item.sprite.setVisible(false);
         }
     }

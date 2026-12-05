@@ -149,6 +149,21 @@ public sealed class WhaleOceanRouteSecurityTests
     }
 
     [Theory]
+    [InlineData("summary")]
+    [InlineData("rounds")]
+    public async Task CandleBattleRejectsDisallowedSocketPeerWithoutForwardingHeaders(string endpoint)
+    {
+        await using var app = await StartAsync(enabled: true, allowSocketPeer: false);
+        using var client = new HttpClient();
+        using var response = await SendAsync(client, app, $"/internal/candle-battle/matches/1/{endpoint}",
+            "candle-route-test-key", CandleBattleInternalAuthentication.Header, includeForwardedHeaders: false);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    [Theory]
     [InlineData(MatchStatus.Ongoing, "live", "left", "right", null, "partial")]
     [InlineData(MatchStatus.Ongoing, "waiting-confirmation", "left", null, null, "partial")]
     [InlineData(MatchStatus.Completed, "finished", "left", "right", "draw", "complete")]
@@ -319,13 +334,16 @@ public sealed class WhaleOceanRouteSecurityTests
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, WebApplication app, string path, string? key,
-        string header = WhaleOceanInternalAuthentication.Header)
+        string header = WhaleOceanInternalAuthentication.Header, bool includeForwardedHeaders = true)
     {
         var origin = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         var target = new Uri(origin + path, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
         using var request = new HttpRequestMessage(HttpMethod.Get, target);
-        request.Headers.Add("X-Forwarded-For", ForwardedPeer);
-        request.Headers.Add("Forwarded", $"for={ForwardedPeer}");
+        if (includeForwardedHeaders)
+        {
+            request.Headers.Add("X-Forwarded-For", ForwardedPeer);
+            request.Headers.Add("Forwarded", $"for={ForwardedPeer}");
+        }
         if (key is not null) request.Headers.Add(header, key);
         return await client.SendAsync(request);
     }

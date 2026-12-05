@@ -171,6 +171,7 @@ else
     private bool _baseline;
     private bool _finished;
     private bool _moneyFlowSubscribed;
+    private bool _moneyFlowSubscribing;
     private int _moneyFlowSubscribedMatchId;
     private string? _lastFailure;
     private string _status = string.Empty;
@@ -205,7 +206,7 @@ else
         var stage = "module_import";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261129b.js");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261205a.js");
             stage = "renderer_initialization";
             _engine ??= await _module.InvokeAsync<IJSObjectReference>("create", _canvas,
                 new
@@ -232,7 +233,7 @@ else
                         : new { round = CaptureRound, phase = CapturePhase }
                 });
             if (IsMoneyFlowEnabled && !SocialCapture && !IsCaptureChromeHidden)
-                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261129b.js");
+                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261205a.js");
             if (_disposed) return;
             _failed = false; _lastFailure = null;
             if (MatchId > 0)
@@ -294,7 +295,7 @@ else
 
     private void OnMoneyFlowBatch(MoneyFlowClientBatchDto batch)
     {
-        if (_disposed || !_moneyFlowSubscribed || batch.MatchId != MatchId || _moneyFlowModule is null) return;
+        if (_disposed || (!Volatile.Read(ref _moneyFlowSubscribed) && !Volatile.Read(ref _moneyFlowSubscribing)) || batch.MatchId != MatchId || _moneyFlowModule is null) return;
         _ = ForwardMoneyFlowAsync(batch);
     }
 
@@ -310,21 +311,37 @@ else
 
     private async Task EnsureMoneyFlowSubscriptionAsync()
     {
-        if (!IsMoneyFlowEnabled || _finished || _moneyFlowSubscribed) return;
+        if (!IsMoneyFlowEnabled || _finished || Volatile.Read(ref _moneyFlowSubscribed) || Volatile.Read(ref _moneyFlowSubscribing)) return;
+        Volatile.Write(ref _moneyFlowSubscribing, true);
         Hub.MoneyFlowBatchReceived -= OnMoneyFlowBatch;
         Hub.MoneyFlowBatchReceived += OnMoneyFlowBatch;
-        _moneyFlowSubscribed = await Hub.SubscribeToMoneyFlowAsync(MatchId, _lifetime.Token);
-        if (_moneyFlowSubscribed) _moneyFlowSubscribedMatchId = MatchId;
+        try
+        {
+            var subscribed = await Hub.SubscribeToMoneyFlowAsync(MatchId, _lifetime.Token);
+            Volatile.Write(ref _moneyFlowSubscribed, subscribed);
+            if (subscribed) _moneyFlowSubscribedMatchId = MatchId;
+            else Hub.MoneyFlowBatchReceived -= OnMoneyFlowBatch;
+        }
+        catch
+        {
+            Hub.MoneyFlowBatchReceived -= OnMoneyFlowBatch;
+            throw;
+        }
+        finally
+        {
+            Volatile.Write(ref _moneyFlowSubscribing, false);
+        }
     }
 
     private async Task StopMoneyFlowAsync()
     {
-        if (!_moneyFlowSubscribed && !IsMoneyFlowEnabled) return;
+        if (!Volatile.Read(ref _moneyFlowSubscribed) && !Volatile.Read(ref _moneyFlowSubscribing) && !IsMoneyFlowEnabled) return;
         Hub.MoneyFlowBatchReceived -= OnMoneyFlowBatch;
         var subscribedMatchId = _moneyFlowSubscribedMatchId;
-        if (_moneyFlowSubscribed && subscribedMatchId > 0)
+        if (Volatile.Read(ref _moneyFlowSubscribed) && subscribedMatchId > 0)
             await Hub.UnsubscribeFromMoneyFlowAsync(subscribedMatchId, _lifetime.Token);
-        _moneyFlowSubscribed = false;
+        Volatile.Write(ref _moneyFlowSubscribed, false);
+        Volatile.Write(ref _moneyFlowSubscribing, false);
         _moneyFlowSubscribedMatchId = 0;
         if (_moneyFlowModule is not null)
         {

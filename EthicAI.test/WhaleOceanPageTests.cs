@@ -48,7 +48,7 @@ public sealed class WhaleOceanPageTests
     {
         var keys = new[]
         {
-            "pageTitle", "title", "tagline", "backToHome", "pause", "resume",
+            "pageTitle", "title", "tagline", "backToHome", "watchOnTv", "pause", "resume",
             "quality", "qualityLow", "qualityMedium", "qualityHigh",
             "loading", "loadFailed", "matchNotFound", "rendererFailed",
             "bootstrapPending", "live", "finalized", "statusUnavailable",
@@ -84,16 +84,24 @@ public sealed class WhaleOceanPageTests
 
         var stateLayerIndex = razor.IndexOf("whale-ocean__state-layer", StringComparison.Ordinal);
         var rightTerritoryIndex = razor.IndexOf("whale-ocean__territory--right", StringComparison.Ordinal);
+        var hudStyleStart = razor.IndexOf("<style id=\"whale-ocean-hud-styles\">", StringComparison.Ordinal);
+        var hudStyleEnd = razor.IndexOf("</style>", hudStyleStart, StringComparison.Ordinal);
+        var inlineHudCss = razor[hudStyleStart..hudStyleEnd];
 
         Assert.True(stateLayerIndex > rightTerritoryIndex, "Finalized state layer must render after stage HUD cards.");
         Assert.Contains("whale-ocean__ended-card", razor);
         Assert.Contains("@T(\"matchEnded\")", razor);
         Assert.Contains("@if (!IsOfficialMatchFinished)", razor);
         Assert.Contains("@if (IsOfficialMatchFinished)", razor);
+        Assert.Contains("if (_officialStateResolved && !_initialMatchStateLogged)", razor);
 
-        Assert.Contains(".whale-ocean__state-layer", css);
-        Assert.Contains("z-index: 5;", css);
-        Assert.Contains("inset: 0;", css);
-        Assert.Contains("place-items: center;", css);
+        // Critical overlay positioning must live inline in #whale-ocean-hud-styles so cached
+        // external stylesheets cannot hide the ended-match card behind the canvas.
+        Assert.Contains(".whale-ocean__state-layer", inlineHudCss);
+        Assert.Contains("z-index: 5;", inlineHudCss);
+        Assert.Contains("inset: 0;", inlineHudCss);
+        Assert.Contains("place-items: center;", inlineHudCss);
+        Assert.DoesNotContain(".whale-ocean__state-layer", css);
+        Assert.DoesNotContain(".whale-ocean__ended-card", css);
     }
 }

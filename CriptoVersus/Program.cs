@@ -63,6 +63,7 @@ builder.Services.AddSingleton<AppCultureService>();
 builder.Services.AddSingleton<LocalizationService>();
 builder.Services.AddSingleton<LocalizedMediaPathResolver>();
 builder.Services.AddSingleton<PublishedVersionService>();
+builder.Services.AddSingleton<StaticAssetVersionService>();
 builder.Services.AddScoped<DashboardHubClient>();
 builder.Services.AddScoped<WalletSessionState>();
 builder.Services.AddScoped<BrowserTimeZoneService>();

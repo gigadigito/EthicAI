@@ -59,7 +59,7 @@ export interface CaptureTarget { round?: number; phase?: string; }
 export interface VideoCaptureSegmentSettings { videoStartSeconds:number; videoEndSeconds?:number; speed?:number; roundWindowSeconds?:number; finaleWindowSeconds?:number; captureFps?:number; }
 export interface Options { mode: 'live' | 'demo'; culture?: string; labels: Record<string,string>; reducedMotion?: boolean; battleDurationMs?: number; crushingDifference?: number; finaleFreezeTimeoutMs?: number; socialCapture?: boolean; videoCapture?: boolean; arcadeTurboCapture?: boolean; arcadeTurboPreview?: boolean; arcadeTurboDensity?: Partial<ArcadeTurboDensityConfig>; shell?: boolean; autoplay?: boolean; localLogos?: Record<string,string>; captureTarget?: CaptureTarget; moneyFlowVisualEffects?: boolean; moneyFlowCollectorsEnabled?: boolean; moneyFlowCollectorQuality?: 'low' | 'medium' | 'high'; diagnostics?: boolean; }
 type RoundFreezeStatus = 'none' | 'pending' | 'finale' | 'resuming';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261129b';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261205a';
 const emptyCollectorThird = (): CollectorThirdMetrics => ({
     angelsStarted: 0,
     angelsCompleted: 0,

@@ -1,4 +1,5 @@
 import type PhaserTypes from 'phaser';
+import type { Side } from './model.js';
 
 /** Shared owner of the money-flow-effects atlas identity and its frame vocabulary. */
 export const MONEY_FLOW_EFFECTS_ATLAS = 'money-flow-effects';
@@ -135,6 +136,7 @@ export type TerminalFxKind = 'burn' | 'sparkle' | 'absorb';
 
 interface TerminalFxSprite {
     active: boolean;
+    side?: Side;
     sprite: PhaserTypes.GameObjects.Sprite;
     kind: TerminalFxKind;
     age: number;
@@ -152,27 +154,36 @@ export class MoneyFlowTerminalFx {
     private readonly items: TerminalFxSprite[] = [];
     private reducedMotion: boolean;
     private readonly maxActive: number;
+    private readonly maxPerSide: number;
 
     constructor(private readonly scene: PhaserTypes.Scene, options: { reducedMotion: boolean; maxActive?: number }) {
         this.reducedMotion = options.reducedMotion === true;
         this.maxActive = Math.max(2, Math.min(12, Math.round(options.maxActive ?? MAX_TERMINAL_FX)));
+        this.maxPerSide = Math.max(1, Math.ceil(this.maxActive / 2));
     }
 
     get available(): boolean { return moneyFlowEffectsAvailable(this.scene); }
 
     get activeCount(): number { return this.items.filter(item => item.active).length; }
 
+    activeCountForSide(side: Side): number {
+        return this.items.filter(item => item.active && item.side === side).length;
+    }
+
     get poolSize(): number { return this.items.length; }
 
     setReducedMotion(reduced: boolean): void { this.reducedMotion = reduced === true; }
 
-    spawn(x: number, y: number, scale: number, kind: TerminalFxKind): boolean {
+    spawn(x: number, y: number, scale: number, kind: TerminalFxKind, side?: Side): boolean {
         if (!this.available) return false;
+        if (side && this.activeCountForSide(side) >= this.maxPerSide) return false;
+        const limit = side ? this.maxPerSide * 2 : this.maxActive;
         let item = this.items.find(candidate => !candidate.active);
         if (!item) {
-            if (this.items.length >= this.maxActive) return false;
+            if (this.items.length >= limit) return false;
             item = {
                 active: false,
+                side,
                 sprite: this.scene.add.sprite(0, 0, MONEY_FLOW_EFFECTS_ATLAS, 'bag-burn-1')
                     .setOrigin(.5, 1).setDepth(12),
                 kind, age: 0, duration: 0, scale,
@@ -180,6 +191,7 @@ export class MoneyFlowTerminalFx {
             this.items.push(item);
         }
         item.active = true;
+        item.side = side;
         item.kind = kind;
         item.age = 0;
         item.duration = kind === 'burn' ? TERMINAL_BURN_MS
@@ -214,12 +226,12 @@ export class MoneyFlowTerminalFx {
             item.sprite.setFrame(this.frameFor(item.kind, progress))
                 .setAlpha(Math.max(0, fade))
                 .setScale(item.scale * (item.kind === 'sparkle' ? 1 + progress * .25 : 1));
-            if (item.age >= item.duration) { item.active = false; item.sprite.setVisible(false); }
+            if (item.age >= item.duration) { item.active = false; item.side = undefined; item.sprite.setVisible(false); }
         }
     }
 
     clear(): void {
-        for (const item of this.items) { item.active = false; item.sprite.setVisible(false); }
+        for (const item of this.items) { item.active = false; item.side = undefined; item.sprite.setVisible(false); }
     }
 
     destroy(): void {

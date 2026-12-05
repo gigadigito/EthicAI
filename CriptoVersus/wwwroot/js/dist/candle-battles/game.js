@@ -1,16 +1,16 @@
-import { MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js?v=20261129b';
-import { impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js?v=20261129b';
-import { CandleRenderer } from './renderer.js?v=20261129b';
-import { AudioManager } from './audio.js?v=20261129b';
-import { DialogueClock, lineDuration } from './dialogue.js?v=20261129b';
-import { CandleBattleDialogueEngine } from './dialogue-engine.js?v=20261129b';
-import { MoneyFlowController, formatMoneyFlowAmount } from './money-flow-visual.js?v=20261129b';
-import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261129b';
-import { CandleCharacterBehaviorController } from './character-behavior-controller.js?v=20261129b';
-import { MonotonicCaptureClock } from './capture-clock.js?v=20261129b';
-import { HistoricalMoneyFlowStream, historyBatchToMoneyFlowBatch, normalizeArcadeTurboDensity, } from './arcade-turbo-money-flow.js?v=20261129b';
-import { ArcadeTurboAudioTimeline, ArcadeTurboWebAudioPreview, } from './arcade-turbo-audio.js?v=20261129b';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261129b';
+import { MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js?v=20261205a';
+import { impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js?v=20261205a';
+import { CandleRenderer } from './renderer.js?v=20261205a';
+import { AudioManager } from './audio.js?v=20261205a';
+import { DialogueClock, lineDuration } from './dialogue.js?v=20261205a';
+import { CandleBattleDialogueEngine } from './dialogue-engine.js?v=20261205a';
+import { MoneyFlowController, formatMoneyFlowAmount } from './money-flow-visual.js?v=20261205a';
+import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261205a';
+import { CandleCharacterBehaviorController } from './character-behavior-controller.js?v=20261205a';
+import { MonotonicCaptureClock } from './capture-clock.js?v=20261205a';
+import { HistoricalMoneyFlowStream, historyBatchToMoneyFlowBatch, normalizeArcadeTurboDensity, } from './arcade-turbo-money-flow.js?v=20261205a';
+import { ArcadeTurboAudioTimeline, ArcadeTurboWebAudioPreview, } from './arcade-turbo-audio.js?v=20261205a';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261205a';
 const emptyCollectorThird = () => ({
     angelsStarted: 0,
     angelsCompleted: 0,

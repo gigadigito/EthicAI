@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Whale Ocean ended-match fixture</title>
 <link rel="stylesheet" href="/app.css">
-<link rel="stylesheet" href="/tests/whale-ocean-page.css">
+<link rel="stylesheet" href="/tests/whale-ocean-scoped.css">
+<link rel="stylesheet" href="/tests/whale-ocean-hud.css">
 <style>
     html, body { margin: 0; background: #020a14; }
     .app-shell { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
@@ -132,7 +133,25 @@ import * as bootstrap from "/js/dist/whale-ocean/whale-ocean-bootstrap.js";
 
 const params = new URLSearchParams(window.location.search);
 const isLive = params.get("state") === "live";
+const is47730 = params.get("match") === "47730";
 const root = document.querySelector(".whale-ocean");
+
+const leftSymbol = is47730 ? "MARSCOINUSDT" : "SNDKBUSDT";
+const rightSymbol = is47730 ? "BARDUSDT" : "SOXLBUSDT";
+const winnerText = is47730 ? "Vencedor: MARSCOINUSDT" : "Vencedor: SNDKBUSDT";
+const endedAtText = is47730 ? "Encerrada em 02/12/2026 às 21:04:58 UTC" : "Encerrada em 04/12/2026 às 16:30:00 UTC";
+
+if (is47730) {
+    document.querySelector(".whale-ocean__score-team--left strong").textContent = leftSymbol;
+    document.querySelector(".whale-ocean__score-team--right strong").textContent = rightSymbol;
+    document.querySelector(".whale-ocean__direction strong").textContent = `${leftSymbol} vs ${rightSymbol}`;
+    document.querySelector('[data-whale-ocean="left-score"]').textContent = "7.745";
+    document.querySelector('[data-whale-ocean="right-score"]').textContent = "263";
+    document.querySelector('[data-whale-ocean="left-total-trades"]').textContent = "7.006";
+    document.querySelector('[data-whale-ocean="right-total-trades"]').textContent = "245";
+    document.querySelector(".whale-ocean__territory--left strong").textContent = leftSymbol;
+    document.querySelector(".whale-ocean__territory--right strong").textContent = rightSymbol;
+}
 
 if (isLive) {
     root.setAttribute("data-match-state", "LIVE");
@@ -154,24 +173,24 @@ if (isLive) {
             <section class="whale-ocean__status whale-ocean__ended-card" data-whale-ocean="match-ended-card" role="status" aria-live="polite" aria-label="PARTIDA ENCERRADA">
                 <div class="whale-ocean__status-main whale-ocean__ended-title"><i></i><span>PARTIDA ENCERRADA</span></div>
                 <div class="whale-ocean__ended-match">
-                    <span class="whale-ocean__ended-team whale-ocean__ended-team--left">SNDKBUSDT</span>
+                    <span class="whale-ocean__ended-team whale-ocean__ended-team--left">${leftSymbol}</span>
                     <span class="whale-ocean__ended-vs">vs</span>
-                    <span class="whale-ocean__ended-team whale-ocean__ended-team--right">SOXLBUSDT</span>
+                    <span class="whale-ocean__ended-team whale-ocean__ended-team--right">${rightSymbol}</span>
                 </div>
-                <strong class="whale-ocean__final-result" aria-live="polite">Vencedor: SNDKBUSDT</strong>
-                <small class="whale-ocean__status-ended">Encerrada em 04/12/2026 às 16:30:00 UTC</small>
+                <strong class="whale-ocean__final-result" aria-live="polite">${winnerText}</strong>
+                <small class="whale-ocean__status-ended">${endedAtText}</small>
                 <span class="whale-ocean__renderer-status" data-whale-ocean="renderer-status" aria-hidden="true"></span>
                 <span class="whale-ocean__renderer-error" data-whale-ocean="renderer-error" role="alert" hidden></span>
             </section>
         </div>`;
 }
 
-const matchId = isLive ? 102 : 101;
+const matchId = isLive ? 102 : (is47730 ? 47730 : 101);
 await bootstrap.initialize({
     canvas: document.querySelector(".whale-ocean__canvas"),
     matchId,
-    leftSymbol: "SNDKBUSDT",
-    rightSymbol: "SOXLBUSDT",
+    leftSymbol,
+    rightSymbol,
     leftPrice: 1.234,
     rightPrice: 0.456,
     leftChange: 1.84,

@@ -141,3 +141,39 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 
         await page.screenshot({ path: testInfo.outputPath(`whale-ocean-live-${viewport.width}x${viewport.height}.png`) });
     });
 }
+
+for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    test(`match 47730 ended-match card stays centered and above canvas even with stale cached external CSS at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+        const errors = [];
+        page.on('pageerror', err => errors.push(String(err)));
+        page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+
+        // Simulate browser/CDN serving an older cached external scoped stylesheet without state-layer rules
+        // while the HTML + inline #whale-ocean-hud-styles are updated.
+        await page.route('**/tests/whale-ocean-scoped.css', async route => {
+            const response = await route.fetch();
+            let css = await response.text();
+            css = css
+                .replace(/\.whale-ocean__state-layer[\s\S]*?\}/g, '')
+                .replace(/\.whale-ocean__ended-card[\s\S]*?\}/g, '');
+            await route.fulfill({ response, body: css, headers: { ...response.headers(), 'cache-control': 'public, max-age=14400' } });
+        });
+
+        await page.setViewportSize(viewport);
+        await page.goto(`${fixture}?match=47730`);
+        await page.waitForFunction(() => window.woReady === true);
+
+        const state = await inspectLayout(page);
+        expect(state.layer).not.toBeNull();
+        expect(state.card).not.toBeNull();
+        expect(state.layer.zIndex).toBe(5);
+        expect(Math.abs(state.card.centerX - state.stage.centerX)).toBeLessThanOrEqual(1.5);
+        expect(Math.abs(state.card.centerY - state.stage.centerY)).toBeLessThanOrEqual(1.5);
+        for (const hit of state.hitPoints) {
+            expect(hit.insideCard, `stale-CSS hit test at ${hit.name} (${hit.hitTag}.${hit.hitClass})`).toBe(true);
+        }
+
+        expect(errors).toEqual([]);
+        await page.screenshot({ path: testInfo.outputPath(`whale-ocean-stale-css-47730-${viewport.width}x${viewport.height}.png`) });
+    });
+}

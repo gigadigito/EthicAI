@@ -12,6 +12,22 @@ public static class WhaleOceanMatchState
         Finalized
     }
 
+    public enum FinalResultKind
+    {
+        NotFinished,
+        WinnerConfirmed,
+        DrawConfirmed,
+        Cancelled,
+        InsufficientData
+    }
+
+    public readonly record struct WhaleOceanFinalResult(
+        FinalResultKind Kind,
+        string? WinnerSymbol = null);
+
+    public static bool IsCancelled(MatchDto? match)
+        => match?.Status?.Trim().ToUpperInvariant() is "CANCELLED" or "CANCELED";
+
     public static bool IsFinished(MatchDto? match)
     {
         if (match is null)
@@ -81,25 +97,39 @@ public static class WhaleOceanMatchState
     public static string FormatEndClockUtc(DateTime endTimeUtc)
         => DateTime.SpecifyKind(endTimeUtc, DateTimeKind.Utc).ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
-    public static string? ResolveWhaleOceanWinnerSymbol(
+    public static WhaleOceanFinalResult ResolveFinalResult(
         MatchDto? match,
         WhaleOceanScoreboardDto? scoreboard)
     {
         if (match is null || !IsFinished(match))
-            return null;
+            return new(FinalResultKind.NotFinished);
+
+        if (IsCancelled(match))
+            return new(FinalResultKind.Cancelled);
 
         if (!string.IsNullOrWhiteSpace(match.WinnerTeamSymbol))
-            return match.WinnerTeamSymbol.Trim();
+            return new(FinalResultKind.WinnerConfirmed, match.WinnerTeamSymbol.Trim());
 
         if (scoreboard is null)
-            return null;
+            return new(FinalResultKind.InsufficientData);
 
         var teamAPoints = scoreboard.TeamA.MatchTotal.Points;
         var teamBPoints = scoreboard.TeamB.MatchTotal.Points;
-        if (teamAPoints == teamBPoints)
-            return null;
+        var totalTrades = scoreboard.TeamA.MatchTotal.TradeCount + scoreboard.TeamB.MatchTotal.TradeCount;
+        if (teamAPoints != teamBPoints)
+            return new(FinalResultKind.WinnerConfirmed, teamAPoints > teamBPoints ? match.TeamA : match.TeamB);
 
-        return teamAPoints > teamBPoints ? match.TeamA : match.TeamB;
+        return totalTrades > 0
+            ? new(FinalResultKind.DrawConfirmed)
+            : new(FinalResultKind.InsufficientData);
+    }
+
+    public static string? ResolveWhaleOceanWinnerSymbol(
+        MatchDto? match,
+        WhaleOceanScoreboardDto? scoreboard)
+    {
+        var result = ResolveFinalResult(match, scoreboard);
+        return result.Kind == FinalResultKind.WinnerConfirmed ? result.WinnerSymbol : null;
     }
 
     private static CultureInfo GetCulture(string cultureCode)

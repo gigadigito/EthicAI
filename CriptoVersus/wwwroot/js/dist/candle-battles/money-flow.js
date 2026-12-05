@@ -1,17 +1,33 @@
 const DEFAULT_CAPACITY = 32;
 const MAX_AGE_MS = 15000;
+// Matches the API/Worker/MCP market symbol contract (.NET char.IsLetterOrDigit over 2..30 BMP chars).
+const MARKET_SYMBOL_PATTERN = /^(?:(?=[\u0000-\uFFFF])[\p{L}\p{Nd}]){2,30}(?![\s\S])/u;
 const states = new Map();
+export function isValidMarketSymbol(symbol) {
+    return typeof symbol === 'string' && MARKET_SYMBOL_PATTERN.test(symbol);
+}
+export function normalizeMarketSymbol(symbol) {
+    return symbol.trim().toUpperCase();
+}
 function stateFor(matchId) {
     let state = states.get(matchId);
     if (!state) {
-        state = { latestSequenceBySymbol: new Map(), dropped: 0, duplicates: 0, gaps: 0, items: [] };
+        state = {
+            latestSequenceBySymbol: new Map(),
+            itemsBySymbol: new Map(),
+            nextOrder: 0,
+            dropped: 0,
+            duplicates: 0,
+            gaps: 0
+        };
         states.set(matchId, state);
     }
     return state;
 }
 function valid(batch) {
-    return Number.isInteger(batch.matchId) && batch.matchId > 0
-        && typeof batch.symbol === 'string' && /^[A-Z0-9]{2,30}$/.test(batch.symbol)
+    return batch != null
+        && Number.isInteger(batch.matchId) && batch.matchId > 0
+        && isValidMarketSymbol(batch.symbol)
         && Number.isInteger(batch.sequence) && batch.sequence > 0
         && Number.isInteger(batch.tradeCount) && batch.tradeCount > 0;
 }
@@ -19,7 +35,8 @@ export function receiveMoneyFlowBatch(batch, capacity = DEFAULT_CAPACITY) {
     if (!valid(batch))
         return false;
     const state = stateFor(batch.matchId);
-    const latestSequence = state.latestSequenceBySymbol.get(batch.symbol) ?? 0;
+    const symbolKey = normalizeMarketSymbol(batch.symbol);
+    const latestSequence = state.latestSequenceBySymbol.get(symbolKey) ?? 0;
     if (batch.sequence <= latestSequence) {
         state.duplicates++;
         return false;
@@ -28,16 +45,21 @@ export function receiveMoneyFlowBatch(batch, capacity = DEFAULT_CAPACITY) {
         state.gaps++;
         batch = { ...batch, isPartial: true };
     }
-    state.latestSequenceBySymbol.set(batch.symbol, batch.sequence);
+    state.latestSequenceBySymbol.set(symbolKey, batch.sequence);
     const now = performance.now();
-    state.items.push({ batch, receivedMonotonicMs: now });
+    let queue = state.itemsBySymbol.get(symbolKey);
+    if (!queue) {
+        queue = [];
+        state.itemsBySymbol.set(symbolKey, queue);
+    }
+    queue.push({ batch, receivedMonotonicMs: now, order: ++state.nextOrder });
     const limit = Math.max(1, Math.min(500, capacity));
-    while (state.items.length > limit) {
-        state.items.shift();
+    while (queue.length > limit) {
+        queue.shift();
         state.dropped++;
     }
-    while (state.items.length && now - state.items[0].receivedMonotonicMs > MAX_AGE_MS) {
-        state.items.shift();
+    while (queue.length && now - queue[0].receivedMonotonicMs > MAX_AGE_MS) {
+        queue.shift();
         state.dropped++;
     }
     document.dispatchEvent(new CustomEvent('money-flow-batch', { detail: batch }));
@@ -51,10 +73,19 @@ export function resetMoneyFlowBuffer(matchId) {
 }
 export function getMoneyFlowBuffer(matchId) {
     const state = states.get(matchId);
-    return state?.items.map(item => item.batch) ?? [];
+    if (!state)
+        return [];
+    const items = [];
+    for (const queue of state.itemsBySymbol.values())
+        items.push(...queue);
+    items.sort((a, b) => a.order - b.order);
+    return items.map(item => item.batch);
 }
 export function inspectMoneyFlowBuffer(matchId) {
     const state = stateFor(matchId);
+    let count = 0;
+    for (const queue of state.itemsBySymbol.values())
+        count += queue.length;
     const latestSequence = Math.max(0, ...state.latestSequenceBySymbol.values());
-    return { count: state.items.length, latestSequence, symbolCount: state.latestSequenceBySymbol.size, dropped: state.dropped, duplicates: state.duplicates, gaps: state.gaps };
+    return { count, latestSequence, symbolCount: state.latestSequenceBySymbol.size, dropped: state.dropped, duplicates: state.duplicates, gaps: state.gaps };
 }

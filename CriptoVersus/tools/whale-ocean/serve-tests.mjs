@@ -10,18 +10,29 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/jav
 // HUD rules live in the page's <style id="whale-ocean-hud-styles"> block (project
 // convention), so the fixture stylesheet must combine the scoped page CSS with the
 // extracted block to test what the real page applies.
-async function loadPageCss() {
+async function loadPageCssParts() {
     const [scoped, razor] = await Promise.all([readFile(pageCss, 'utf8'), readFile(pageRazor, 'utf8')]);
     const match = razor.match(/<style id="whale-ocean-hud-styles">([\s\S]*?)<\/style>/);
     if (!match) throw new Error('WhaleOceanPage.razor is missing <style id="whale-ocean-hud-styles">');
-    return `${scoped}\n${match[1].replace(/@@/g, '@')}`;
+    return { scoped, hud: match[1].replace(/@@/g, '@') };
 }
 
 const server = http.createServer(async (req, res) => {
     try {
         const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
         if (path === '/tests/whale-ocean-page.css') {
-            res.writeHead(200, { 'Content-Type': mime['.css'], 'Cache-Control': 'no-store' }).end(await loadPageCss());
+            const { scoped, hud } = await loadPageCssParts();
+            res.writeHead(200, { 'Content-Type': mime['.css'], 'Cache-Control': 'no-store' }).end(`${scoped}\n${hud}`);
+            return;
+        }
+        if (path === '/tests/whale-ocean-scoped.css') {
+            const { scoped } = await loadPageCssParts();
+            res.writeHead(200, { 'Content-Type': mime['.css'], 'Cache-Control': 'no-store' }).end(scoped);
+            return;
+        }
+        if (path === '/tests/whale-ocean-hud.css') {
+            const { hud } = await loadPageCssParts();
+            res.writeHead(200, { 'Content-Type': mime['.css'], 'Cache-Control': 'no-store' }).end(hud);
             return;
         }
         const file = resolve(wwwroot, '.' + path);

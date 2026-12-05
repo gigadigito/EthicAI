@@ -339,7 +339,7 @@ async function mountCompactSurface(page, { arcadeTurboCapture, leftSymbol, right
         </main>`;
     }
 
-    const mod = await import('/js/dist/candle-battles/game.20261129b.js');
+    const mod = await import('/js/dist/candle-battles/game.20261205a.js');
     const tinySvg = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIvPg==';
     window.engine = await mod.create(document.querySelector('#arena'), {
       mode: 'live',

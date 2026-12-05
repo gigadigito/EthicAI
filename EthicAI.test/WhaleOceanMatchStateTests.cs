@@ -93,5 +93,138 @@ public sealed class WhaleOceanMatchStateTests
         };
 
         Assert.Null(WhaleOceanMatchState.ResolveWhaleOceanWinnerSymbol(match, scoreboard));
+        Assert.Equal(WhaleOceanMatchState.FinalResultKind.DrawConfirmed,
+            WhaleOceanMatchState.ResolveFinalResult(match, scoreboard).Kind);
+    }
+
+    [Fact]
+    public void Sanitized_match_47730_resolves_finished_with_confirmed_winner()
+    {
+        var match = new MatchDto
+        {
+            MatchId = 47730,
+            TeamA = "MARSCOINUSDT",
+            TeamB = "BARDUSDT",
+            ScoreA = 7,
+            ScoreB = 4,
+            Status = "Completed",
+            StartTime = new DateTime(2026, 12, 2, 19, 34, 52, DateTimeKind.Utc).AddTicks(1133720),
+            EndTime = new DateTime(2026, 12, 2, 21, 4, 58, DateTimeKind.Utc).AddTicks(3356910),
+            IsFinished = true,
+            WinnerTeamId = 4320,
+            WinnerTeamSymbol = "MARSCOINUSDT",
+            EndReasonCode = "TIME_LIMIT",
+            EndReasonDetail = "Reached 90min time limit"
+        };
+        var scoreboard = new WhaleOceanScoreboardDto
+        {
+            MatchId = 47730,
+            IsFinalized = true,
+            TeamA = new()
+            {
+                Symbol = "MARSCOINUSDT",
+                MatchTotal = new()
+                {
+                    Buy = new() { Small = 3854, Medium = 178, Large = 3 },
+                    Sell = new() { Small = 2795, Medium = 174, Large = 2 }
+                }
+            },
+            TeamB = new()
+            {
+                Symbol = "BARDUSDT",
+                MatchTotal = new()
+                {
+                    Buy = new() { Small = 114, Medium = 8 },
+                    Sell = new() { Small = 122, Medium = 1 }
+                }
+            }
+        };
+
+        Assert.True(WhaleOceanMatchState.IsFinished(match));
+        Assert.Equal("FINALIZED", WhaleOceanMatchState.OfficialStatusCode(match));
+        var finalResult = WhaleOceanMatchState.ResolveFinalResult(match, scoreboard);
+        Assert.Equal(WhaleOceanMatchState.FinalResultKind.WinnerConfirmed, finalResult.Kind);
+        Assert.Equal("MARSCOINUSDT", finalResult.WinnerSymbol);
+    }
+
+    [Fact]
+    public void Completed_match_without_winner_and_without_scoreboard_returns_insufficient_data_not_draw()
+    {
+        var match = new MatchDto
+        {
+            TeamA = "MARSCOINUSDT",
+            TeamB = "BARDUSDT",
+            ScoreA = 7,
+            ScoreB = 4,
+            Status = "Completed",
+            IsFinished = true,
+            EndTime = new DateTime(2026, 12, 2, 21, 4, 58, DateTimeKind.Utc),
+            WinnerTeamSymbol = null
+        };
+
+        var result = WhaleOceanMatchState.ResolveFinalResult(match, scoreboard: null);
+
+        Assert.True(WhaleOceanMatchState.IsFinished(match));
+        Assert.Equal(WhaleOceanMatchState.FinalResultKind.InsufficientData, result.Kind);
+        Assert.Null(result.WinnerSymbol);
+        Assert.Null(WhaleOceanMatchState.ResolveWhaleOceanWinnerSymbol(match, scoreboard: null));
+    }
+
+    [Fact]
+    public void Completed_match_with_empty_scoreboard_returns_insufficient_data_not_draw()
+    {
+        var match = new MatchDto
+        {
+            TeamA = "MARSCOINUSDT",
+            TeamB = "BARDUSDT",
+            Status = "Completed",
+            IsFinished = true,
+            WinnerTeamSymbol = null
+        };
+        var emptyScoreboard = new WhaleOceanScoreboardDto
+        {
+            TeamA = new() { Symbol = "MARSCOINUSDT" },
+            TeamB = new() { Symbol = "BARDUSDT" }
+        };
+
+        var result = WhaleOceanMatchState.ResolveFinalResult(match, emptyScoreboard);
+        Assert.Equal(WhaleOceanMatchState.FinalResultKind.InsufficientData, result.Kind);
+        Assert.Null(result.WinnerSymbol);
+    }
+
+    [Fact]
+    public void Cancelled_match_returns_cancelled_and_never_announces_winner_or_draw()
+    {
+        var match = new MatchDto
+        {
+            TeamA = "MARSCOINUSDT",
+            TeamB = "BARDUSDT",
+            Status = "Cancelled",
+            IsFinished = true,
+            WinnerTeamSymbol = "MARSCOINUSDT"
+        };
+        var scoreboard = new WhaleOceanScoreboardDto
+        {
+            IsFinalized = true,
+            TeamA = new() { MatchTotal = new() { Buy = new() { Small = 100 } } },
+            TeamB = new() { MatchTotal = new() { Buy = new() { Small = 100 } } }
+        };
+
+        var result = WhaleOceanMatchState.ResolveFinalResult(match, scoreboard);
+        Assert.True(WhaleOceanMatchState.IsFinished(match));
+        Assert.True(WhaleOceanMatchState.IsCancelled(match));
+        Assert.Equal(WhaleOceanMatchState.FinalResultKind.Cancelled, result.Kind);
+        Assert.Null(result.WinnerSymbol);
+        Assert.Null(WhaleOceanMatchState.ResolveWhaleOceanWinnerSymbol(match, scoreboard));
+    }
+
+    [Fact]
+    public void Ongoing_match_returns_not_finished()
+    {
+        var match = new MatchDto { TeamA = "MARSCOINUSDT", TeamB = "BARDUSDT", Status = "Ongoing", IsFinished = false };
+
+        var result = WhaleOceanMatchState.ResolveFinalResult(match, scoreboard: null);
+        Assert.False(WhaleOceanMatchState.IsFinished(match));
+        Assert.Equal(WhaleOceanMatchState.FinalResultKind.NotFinished, result.Kind);
     }
 }

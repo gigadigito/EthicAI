@@ -1,7 +1,7 @@
-import { getMoneyFlowBuffer, inspectMoneyFlowBuffer } from './money-flow.js?v=20261129b';
-import { CollectorController, normalizeCollectorQuality, } from './money-flow-collectors.js?v=20261129b';
-import { normalizeArcadeTurboDensity } from './arcade-turbo-money-flow.js?v=20261129b';
-import { BAG_ABSORB_MS, BAG_LANDING_MS, MONEY_FLOW_EFFECTS_ATLAS, MoneyFlowTerminalFx, bagFrameForPhase, moneyFlowEffectsAvailable, moneyBagSourceBounds, prepareMoneyFlowEffectsTextures, positiveBagWingsFrame, } from './money-flow-effects-renderer.js?v=20261129b';
+import { getMoneyFlowBuffer, inspectMoneyFlowBuffer, normalizeMarketSymbol } from './money-flow.js?v=20261205a';
+import { CollectorController, normalizeCollectorQuality, } from './money-flow-collectors.js?v=20261205a';
+import { normalizeArcadeTurboDensity } from './arcade-turbo-money-flow.js?v=20261205a';
+import { BAG_ABSORB_MS, BAG_LANDING_MS, MONEY_FLOW_EFFECTS_ATLAS, MoneyFlowTerminalFx, bagFrameForPhase, moneyFlowEffectsAvailable, moneyBagSourceBounds, prepareMoneyFlowEffectsTextures, positiveBagWingsFrame, } from './money-flow-effects-renderer.js?v=20261205a';
 const emptyCounters = () => ({
     left: { buy: 0, sell: 0, partial: false },
     right: { buy: 0, sell: 0, partial: false },
@@ -18,7 +18,7 @@ export function moneyFlowBatchBelongsToRound(batch, round) {
  * the panel.
  */
 export function moneyFlowEventKey(roundId, side, polarity, batch) {
-    return `${batch.matchId}:${roundId}:${side}:${polarity}:${batch.symbol.toUpperCase()}:${batch.sequence}`;
+    return `${batch.matchId}:${roundId}:${side}:${polarity}:${normalizeMarketSymbol(batch.symbol)}:${batch.sequence}`;
 }
 /** Pure presentation ledger, isolated by round, side and polarity. */
 export class MoneyFlowEventCounter {
@@ -63,11 +63,13 @@ export class MoneyFlowEventCounter {
 }
 /** Resolves every arena side that owns an incoming symbol without cross-talk. */
 export function moneyFlowSidesForBatch(batch, symbols) {
-    const symbol = batch.symbol.toUpperCase();
+    const symbol = normalizeMarketSymbol(batch.symbol);
+    if (!symbol)
+        return [];
     const sides = [];
-    if (symbol === symbols.left)
+    if (symbol === normalizeMarketSymbol(symbols.left))
         sides.push('left');
-    if (symbol === symbols.right)
+    if (symbol === normalizeMarketSymbol(symbols.right))
         sides.push('right');
     return sides;
 }
@@ -135,7 +137,7 @@ export class MoneyFlowVolumeNormalizer {
         const amount = Math.max(0, finite(rawAmount));
         if (amount <= 0)
             return { amount: 0, intensity: 0, sizeCategory: 'small' };
-        const key = `${symbol.toUpperCase()}:${polarity}`;
+        const key = `${normalizeMarketSymbol(symbol)}:${polarity}`;
         const intensity = this.intensityFor(key, amount, partial);
         const previous = this.baselineByKey.get(key) ?? amount;
         this.baselineByKey.set(key, previous * .88 + amount * .12);
@@ -148,7 +150,7 @@ export class MoneyFlowVolumeNormalizer {
         const safeAmount = Math.max(0, amount);
         if (safeAmount <= 0)
             return { amount: 0, intensity: 0, sizeCategory: 'small' };
-        const intensity = this.intensityFor(`${symbol.toUpperCase()}:${polarity}`, safeAmount, false);
+        const intensity = this.intensityFor(`${normalizeMarketSymbol(symbol)}:${polarity}`, safeAmount, false);
         const sizeCategory = intensity < .35 ? 'small'
             : intensity < .58 ? 'medium'
                 : intensity < .8 ? 'large' : 'very-large';
@@ -162,7 +164,7 @@ export function formatMoneyFlowAmount(amount, symbol) {
     const scaled = suffix === 'B' ? value / 1000000000 : suffix === 'M' ? value / 1000000 : suffix === 'K' ? value / 1000 : value;
     const decimals = suffix ? scaled < 10 ? 1 : 0 : scaled < 100 ? 0 : 0;
     const numberText = scaled.toFixed(decimals).replace(/\.0$/, '');
-    const upper = symbol.toUpperCase();
+    const upper = normalizeMarketSymbol(symbol);
     const quotes = ['USDT', 'USDC', 'FDUSD', 'BUSD', 'TUSD', 'BTC', 'ETH', 'BNB', 'EUR', 'TRY', 'BRL'];
     const quote = quotes.find(candidate => upper.endsWith(candidate));
     return `${numberText}${suffix}${quote ? ` ${quote}` : ''}`;
@@ -386,18 +388,20 @@ export class MoneyFlowController {
             left: this.createSideFx(),
             right: this.createSideFx()
         };
-        this.bags = new ReusablePool(MAX_BAGS_PER_SIDE * 2, () => ({
-            id: 0, active: false, view: this.createBagView(), wingView: this.createWingView(), side: 'left', positive: true,
+        const createBagPool = (side) => new ReusablePool(MAX_BAGS_PER_SIDE, () => ({
+            id: 0, active: false, view: this.createBagView(), wingView: this.createWingView(), side, positive: true,
             state: 'REMOVED', age: 0, availableAge: 0, lifetime: 0, x: 0, y: 0,
             startX: 0, startY: 0, targetX: 0, targetY: 0, phase: 0,
             fallDuration: 1000, visualPhase: 'flying', phaseAge: 0, restY: 0, groundY: 0,
             baseScale: 1, viewScale: 1, viewAlpha: 1, amount: 0, currency: '', intensity: 0, sizeCategory: 'small',
             carriedBounds: undefined,
         }));
-        this.signs = new ReusablePool(MAX_SIGNS_PER_SIDE * 2, () => ({
-            active: false, view: this.createSignView(), bagId: 0, positive: true, side: 'left',
+        const createSignPool = (side) => new ReusablePool(MAX_SIGNS_PER_SIDE, () => ({
+            active: false, view: this.createSignView(), bagId: 0, positive: true, side,
             x: 0, y: 0, text: '', carriedVisible: false
         }));
+        this.bags = { left: createBagPool('left'), right: createBagPool('right') };
+        this.signs = { left: createSignPool('left'), right: createSignPool('right') };
         this.collectors = new CollectorController(scene, this, {
             enabled: this.collectorsConfigured,
             quality: normalizeCollectorQuality(options.collectorQuality),
@@ -432,7 +436,7 @@ export class MoneyFlowController {
         }).setOrigin(.5).setDepth(13).setVisible(false);
     }
     setLiveMatch(matchId, leftSymbol, rightSymbol, enabled) {
-        const normalizedSymbols = { left: leftSymbol.toUpperCase(), right: rightSymbol.toUpperCase() };
+        const normalizedSymbols = { left: normalizeMarketSymbol(leftSymbol), right: normalizeMarketSymbol(rightSymbol) };
         const changed = this.matchId !== matchId
             || this.symbols.left !== normalizedSymbols.left
             || this.symbols.right !== normalizedSymbols.right;
@@ -465,8 +469,11 @@ export class MoneyFlowController {
         // Reset only transient presentation. Match-scoped sequence dedupe is
         // retained, so a reconnect cannot replay an older batch.
         this.clearParticles();
-        for (const side of SIDES)
+        for (const side of SIDES) {
             this.effects[side].state.reset();
+            this.effects[side].positiveCooldown = 0;
+            this.effects[side].negativeCooldown = 0;
+        }
         if (this.enabled)
             this.consumeBufferedBatches();
     }
@@ -475,7 +482,7 @@ export class MoneyFlowController {
      * the live SignalR buffer.
      */
     setHistoricalMatch(matchId, leftSymbol, rightSymbol, enabled) {
-        const normalizedSymbols = { left: leftSymbol.toUpperCase(), right: rightSymbol.toUpperCase() };
+        const normalizedSymbols = { left: normalizeMarketSymbol(leftSymbol), right: normalizeMarketSymbol(rightSymbol) };
         const changed = this.matchId !== matchId
             || this.symbols.left !== normalizedSymbols.left
             || this.symbols.right !== normalizedSymbols.right;
@@ -511,9 +518,10 @@ export class MoneyFlowController {
         const sides = explicitSide ? [explicitSide] : moneyFlowSidesForBatch(batch, this.symbols);
         if (sides.length === 0)
             return false;
+        const normalizedSymbol = normalizeMarketSymbol(batch.symbol);
         const acceptedSides = [];
         for (const side of sides) {
-            const key = `${side}:${batch.symbol.toUpperCase()}:${batch.sequence}`;
+            const key = `${side}:${normalizedSymbol}:${batch.sequence}`;
             if (this.lastSequence.has(key))
                 continue;
             this.lastSequence.set(key, batch.sequence);
@@ -522,8 +530,8 @@ export class MoneyFlowController {
         if (acceptedSides.length === 0)
             return false;
         const decision = decideMoneyFlow(batch);
-        const buy = this.volumeNormalizer.observe(batch.symbol, 'buy', batch.takerBuyQuote, batch.isPartial);
-        const sell = this.volumeNormalizer.observe(batch.symbol, 'sell', batch.takerSellQuote, batch.isPartial);
+        const buy = this.volumeNormalizer.observe(normalizedSymbol, 'buy', batch.takerBuyQuote, batch.isPartial);
+        const sell = this.volumeNormalizer.observe(normalizedSymbol, 'sell', batch.takerSellQuote, batch.isPartial);
         for (const side of acceptedSides) {
             this.effects[side].state.ingest(batch, decision.buyIntensity, decision.sellIntensity);
             if (buy.amount > 0)
@@ -549,7 +557,7 @@ export class MoneyFlowController {
     getArcadeTurboStats() {
         const cStats = this.collectors.getStats();
         let waitingBags = 0;
-        this.bags.forEach(bag => {
+        this.forEachBag(bag => {
             if (bag.active && (bag.state === 'FLOWING' || bag.state === 'AVAILABLE'))
                 waitingBags++;
         });
@@ -604,18 +612,20 @@ export class MoneyFlowController {
                 const amount = fx.state.pendingPositiveVolume;
                 const intensity = this.volumeNormalizer.scaleFor(this.symbols[side], 'buy', amount).intensity;
                 const bag = this.spawnBag(side, true, anchors[side], amount, intensity);
-                if (bag)
+                if (bag) {
                     fx.state.takePending('buy');
-                // Higher energy emits more often, within the hard object limits.
-                fx.positiveCooldown = 240 + (1 - fx.state.positive) * 260;
+                    // Higher energy emits more often, within the hard object limits.
+                    fx.positiveCooldown = 240 + (1 - fx.state.positive) * 260;
+                }
             }
             if (fx.state.pendingNegativeVolume > 0 && fx.negativeCooldown === 0) {
                 const amount = fx.state.pendingNegativeVolume;
                 const intensity = this.volumeNormalizer.scaleFor(this.symbols[side], 'sell', amount).intensity;
                 const bag = this.spawnBag(side, false, anchors[side], amount, intensity);
-                if (bag)
+                if (bag) {
                     fx.state.takePending('sell');
-                fx.negativeCooldown = 260 + (1 - fx.state.negative) * 270;
+                    fx.negativeCooldown = 260 + (1 - fx.state.negative) * 270;
+                }
             }
         }
         this.updateBags(deltaMs, anchors);
@@ -651,8 +661,8 @@ export class MoneyFlowController {
             if (!allowBagSpawns)
                 continue;
             let sideWaiting = 0;
-            this.bags.forEach(item => {
-                if (item.active && item.side === side && (item.state === 'FLOWING' || item.state === 'AVAILABLE'))
+            this.bags[side].forEach(item => {
+                if (item.active && (item.state === 'FLOWING' || item.state === 'AVAILABLE'))
                     sideWaiting++;
             });
             if (fx.state.pendingPositiveVolume > 0 && fx.positiveCooldown === 0 && sideWaiting < maxWaiting) {
@@ -712,10 +722,10 @@ export class MoneyFlowController {
             active: this.enabled,
             matchId: this.matchId ?? null,
             roundId: this.round?.id ?? null,
-            bags: this.bags.activeCount,
-            signs: this.signs.activeCount,
-            bagPoolSize: this.bags.size,
-            signPoolSize: this.signs.size,
+            bags: this.bags.left.activeCount + this.bags.right.activeCount,
+            signs: this.signs.left.activeCount + this.signs.right.activeCount,
+            bagPoolSize: this.bags.left.size + this.bags.right.size,
+            signPoolSize: this.signs.left.size + this.signs.right.size,
             renderMode: this.spriteMode ? 'sprites' : 'procedural',
             reducedMotion: this.reducedMotion,
             terminalFx: this.terminalFx.activeCount,
@@ -752,11 +762,19 @@ export class MoneyFlowController {
         for (const label of this.diagnosticLabels.values())
             label.destroy();
         this.diagnosticLabels.clear();
-        this.bags.forEach(item => item.view.destroy());
-        this.bags.forEach(item => item.wingView?.destroy());
-        this.signs.forEach(item => item.view.destroy());
+        this.forEachBag(item => item.view.destroy());
+        this.forEachBag(item => item.wingView?.destroy());
+        this.forEachSign(item => item.view.destroy());
         for (const side of SIDES)
             this.effects[side].glow.destroy();
+    }
+    forEachBag(callback) {
+        for (const side of SIDES)
+            this.bags[side].forEach(callback);
+    }
+    forEachSign(callback) {
+        for (const side of SIDES)
+            this.signs[side].forEach(callback);
     }
     createSideFx() {
         return { state: new MoneyFlowVisualState(), glow: this.scene.add.graphics().setDepth(3).setVisible(false), positiveCooldown: 0, negativeCooldown: 0 };
@@ -765,24 +783,32 @@ export class MoneyFlowController {
         if (!this.matchId || !this.round)
             return;
         for (const batch of getMoneyFlowBuffer(this.matchId)) {
+            const eventTime = eventTimeMs(batch);
+            if (!Number.isFinite(eventTime))
+                continue;
+            // Keep batches timestamped for an upcoming round buffered until
+            // setLiveRound advances so their sequences are not burned early.
+            if (eventTime >= this.round.endMs)
+                continue;
             const sides = moneyFlowSidesForBatch(batch, this.symbols);
             if (sides.length === 0)
                 continue;
+            const normalizedSymbol = normalizeMarketSymbol(batch.symbol);
             const acceptedSides = [];
             for (const side of sides) {
-                const key = `${side}:${batch.symbol.toUpperCase()}`;
+                const key = `${side}:${normalizedSymbol}`;
                 if ((this.lastSequence.get(key) ?? 0) >= batch.sequence)
                     continue;
                 this.lastSequence.set(key, batch.sequence);
-                if (!moneyFlowBatchBelongsToRound(batch, this.round))
+                if (eventTime < this.round.startMs)
                     continue;
                 acceptedSides.push(side);
             }
             if (acceptedSides.length === 0)
                 continue;
             const decision = decideMoneyFlow(batch);
-            const buy = this.volumeNormalizer.observe(batch.symbol, 'buy', batch.takerBuyQuote, batch.isPartial);
-            const sell = this.volumeNormalizer.observe(batch.symbol, 'sell', batch.takerSellQuote, batch.isPartial);
+            const buy = this.volumeNormalizer.observe(normalizedSymbol, 'buy', batch.takerBuyQuote, batch.isPartial);
+            const sell = this.volumeNormalizer.observe(normalizedSymbol, 'sell', batch.takerSellQuote, batch.isPartial);
             for (const side of acceptedSides) {
                 // Relative normalization controls parcel size only. Directional
                 // pressure must retain the batch's absolute buy/sell balance.
@@ -795,12 +821,7 @@ export class MoneyFlowController {
         }
     }
     spawnBag(side, positive, anchors, amount, intensity) {
-        let activeForSide = 0;
-        this.bags.forEach(item => { if (item.active && item.side === side)
-            activeForSide++; });
-        if (activeForSide >= MAX_BAGS_PER_SIDE)
-            return undefined;
-        const bag = this.bags.acquire();
+        const bag = this.bags[side].acquire();
         if (!bag)
             return undefined;
         const plan = planBagSpawn(positive, anchors, [
@@ -845,7 +866,7 @@ export class MoneyFlowController {
         if (!this.attachFinancialLabel(bag, anchors)) {
             bag.state = 'REMOVED';
             bag.view.setVisible(false);
-            this.bags.release(bag);
+            this.bags[side].release(bag);
             return undefined;
         }
         return bag;
@@ -853,7 +874,7 @@ export class MoneyFlowController {
     attachFinancialLabel(bag, anchors) {
         if (bag.financialLabel?.active)
             return true;
-        const sign = this.signs.acquire();
+        const sign = this.signs[bag.side].acquire();
         if (!sign)
             return false;
         sign.bagId = bag.id;
@@ -868,7 +889,7 @@ export class MoneyFlowController {
         return true;
     }
     updateBags(deltaMs, anchors) {
-        this.bags.forEach(bag => {
+        this.forEachBag(bag => {
             if (!bag.active)
                 return;
             bag.age += deltaMs;
@@ -1007,7 +1028,7 @@ export class MoneyFlowController {
     updateFinancialLabels(anchors) {
         this.diagnosticGraphics?.clear();
         const activeDiagnosticIds = new Set();
-        this.signs.forEach(sign => {
+        this.forEachSign(sign => {
             if (!sign.active)
                 return;
             const bag = this.mutableBag(sign.bagId);
@@ -1099,13 +1120,13 @@ export class MoneyFlowController {
     }
     availableBags(side) {
         const result = [];
-        this.bags.forEach(bag => { if (bag.active && bag.side === side && bag.state === 'AVAILABLE')
+        this.bags[side].forEach(bag => { if (bag.active && bag.state === 'AVAILABLE')
             result.push(bag); });
         return result;
     }
     bagById(bagId) {
         let found;
-        this.bags.forEach(bag => { if (bag.active && bag.id === bagId)
+        this.forEachBag(bag => { if (bag.active && bag.id === bagId)
             found = bag; });
         return found;
     }
@@ -1144,7 +1165,7 @@ export class MoneyFlowController {
         // A negative bag only burns once, at the demon portal, after the
         // handoff completed; landing and availability never consume its frames.
         if (!bag.positive && bag.state === 'CARRIED')
-            this.terminalFx.spawn(bag.x, bag.groundY || bag.y, bag.baseScale, 'burn');
+            this.terminalFx.spawn(bag.x, bag.groundY || bag.y, bag.baseScale, 'burn', bag.side);
         this.removeBag(bag);
     }
     trackCarried(bagId, collectorId, x, y, visible = true, visualBounds) {
@@ -1169,7 +1190,7 @@ export class MoneyFlowController {
     }
     mutableBag(bagId) {
         let found;
-        this.bags.forEach(bag => { if (bag.active && bag.id === bagId)
+        this.forEachBag(bag => { if (bag.active && bag.id === bagId)
             found = bag; });
         return found;
     }
@@ -1190,7 +1211,7 @@ export class MoneyFlowController {
     }
     /** Expiry ending: the bag is released and a terminal effect plays in place. */
     terminateBag(bag) {
-        this.terminalFx.spawn(bag.x, bag.y, bag.baseScale, bag.positive ? 'sparkle' : 'burn');
+        this.terminalFx.spawn(bag.x, bag.y, bag.baseScale, bag.positive ? 'sparkle' : 'burn', bag.side);
         this.removeBag(bag);
     }
     removeBag(bag) {
@@ -1200,7 +1221,7 @@ export class MoneyFlowController {
         bag.view.setVisible(false);
         bag.wingView?.setVisible(false);
         this.releaseFinancialLabel(bag.financialLabel, bag);
-        this.bags.release(bag);
+        this.bags[bag.side].release(bag);
     }
     /** Idempotent release for the one label owned by a bag. */
     releaseFinancialLabel(sign, bag) {
@@ -1214,11 +1235,11 @@ export class MoneyFlowController {
         sign.bagId = 0;
         sign.carriedVisible = false;
         sign.view.setVisible(false).setAlpha(0);
-        this.signs.release(sign);
+        this.signs[sign.side].release(sign);
     }
     inspectBags() {
         const result = [];
-        this.bags.forEach(bag => {
+        this.forEachBag(bag => {
             if (bag.active)
                 result.push({
                     id: bag.id, side: bag.side, polarity: bag.positive ? 'positive' : 'negative',
@@ -1238,7 +1259,7 @@ export class MoneyFlowController {
     }
     inspectSigns() {
         const result = [];
-        this.signs.forEach(sign => {
+        this.forEachSign(sign => {
             if (!sign.active)
                 return;
             const bag = this.mutableBag(sign.bagId);
@@ -1262,7 +1283,7 @@ export class MoneyFlowController {
     clearParticles() {
         this.collectors.reset();
         this.terminalFx.clear();
-        this.bags.forEach(bag => {
+        this.forEachBag(bag => {
             bag.state = 'REMOVED';
             bag.ownerId = undefined;
             bag.visualPhase = 'flying';
@@ -1271,11 +1292,12 @@ export class MoneyFlowController {
             bag.wingView?.setVisible(false);
             this.releaseFinancialLabel(bag.financialLabel, bag);
         });
-        this.bags.releaseAll();
-        this.signs.forEach(sign => this.releaseFinancialLabel(sign));
-        this.signs.releaseAll();
-        for (const side of SIDES)
+        for (const side of SIDES) {
+            this.bags[side].releaseAll();
+            this.signs[side].forEach(sign => this.releaseFinancialLabel(sign));
+            this.signs[side].releaseAll();
             this.effects[side].glow.setVisible(false);
+        }
         this.diagnosticGraphics?.clear();
         for (const label of this.diagnosticLabels.values())
             label.setVisible(false);
