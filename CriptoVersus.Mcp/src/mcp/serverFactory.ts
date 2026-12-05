@@ -10,6 +10,8 @@ import { registerGetMultiverseForecastTool, registerGetUniverseDistributionTool 
 import { registerGetMoneyFlow, registerGetWhaleActivity } from "../tools/whaleOcean.js";
 import { registerGetArenaPressure, registerGetMarketDominance } from "../tools/arenaPressure.js";
 
+import { registerGetCandleBattle, registerGetCandleBattleRounds } from "../tools/candleBattle.js";
+
 const toolCatalog = [
   { name: "get_live_matches", access: "public", register: registerGetLiveMatchesTool },
   { name: "get_hot_matches", access: "public", register: registerGetHotMatchesTool },
@@ -20,7 +22,9 @@ const toolCatalog = [
   { name: "get_whale_activity", access: "public", feature: "whaleOcean", register: registerGetWhaleActivity },
   { name: "get_money_flow", access: "developer", feature: "whaleOcean", tokenOnly: true, register: registerGetMoneyFlow },
   { name: "get_arena_pressure", access: "public", feature: "arenaPressure", register: registerGetArenaPressure },
-  { name: "get_market_dominance", access: "developer", feature: "arenaPressure", tokenOnly: true, register: registerGetMarketDominance }
+  { name: "get_market_dominance", access: "developer", feature: "arenaPressure", tokenOnly: true, register: registerGetMarketDominance },
+  { name: "get_candle_battle", access: "public", feature: "candleBattle", register: registerGetCandleBattle },
+  { name: "get_candle_battle_rounds", access: "developer", feature: "candleBattle", personalTokenOnly: true, register: registerGetCandleBattleRounds }
 ] as const;
 
 export function isKnownTool(name: unknown): name is typeof toolCatalog[number]["name"] {
@@ -29,7 +33,7 @@ export function isKnownTool(name: unknown): name is typeof toolCatalog[number]["
 
 const planLevel = { public: 0, developer: 1, premium: 2 } as const;
 export type AccessPlan = keyof typeof planLevel;
-type ToolFeatures = Pick<AppConfig, "multiverse" | "whaleOcean" | "arenaPressure">;
+type ToolFeatures = Pick<AppConfig, "multiverse" | "whaleOcean" | "arenaPressure" | "candleBattle">;
 
 export function getAccessPlan(authKind: string): AccessPlan {
   return authKind === "mcp-public" ? "public" : "developer";
@@ -40,6 +44,7 @@ export function getToolAccess(
 ): "allowed" | "forbidden" | "unknown" {
   const tool = toolCatalog.find((entry) => entry.name === name);
   if (!tool || ("feature" in tool && !config[tool.feature].enabled)) return "unknown";
+  if ("personalTokenOnly" in tool && !["mcp-wallet", "mcp-developer"].includes(authKind)) return "forbidden";
   if ("tokenOnly" in tool &&
       !["mcp-admin", "mcp-wallet", "mcp-developer"].includes(authKind)) return "forbidden";
   return planLevel[plan] >= planLevel[tool.access] ? "allowed" : "forbidden";

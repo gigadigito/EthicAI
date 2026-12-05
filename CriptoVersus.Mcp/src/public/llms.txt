@@ -21,7 +21,7 @@ Add the endpoint as a remote Streamable HTTP server in an MCP client. Initialize
 - get_match_stats: Score, match statistics and summarized scoring events for a match. Required positive integer matchId. Example arguments: {"matchId":42}. Use an ID returned by a match tool. Question: What is the current score of a crypto battle?
 - get_rankings: Cryptocurrency team standings. Optional type, with teams as the default and only supported value. Optional integer limit from 1 to 100, default 20. Example arguments: {"type":"teams","limit":10}. Question: Which cryptocurrencies are outperforming their opponents in the standings?
 
-{{multiverseTools}}{{whaleOceanTools}}{{arenaPressureTools}}## Consumption limits
+{{multiverseTools}}{{whaleOceanTools}}{{arenaPressureTools}}{{candleBattleTools}}## Consumption limits
 
 {{publicLimits}}
 {{developerLimits}}

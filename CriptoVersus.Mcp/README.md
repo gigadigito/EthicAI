@@ -143,7 +143,7 @@ When both optional features and public access are enabled, the portal and tool c
 
 Pressure is in percent and its gap is in percentage points. Optional quote volume is the observed rolling 24-hour ticker amount in USDT, serialized as a decimal string. The legacy store can replace malformed values with zero. Nonpositive volumes are withheld, and an observation with neither nonzero variation nor positive volume counts as missing. Volume measures neither directional flow nor volume during the match. The endpoint does not provide global market share, win probability or price predictions.
 
-The flag `MCP_ARENA_PRESSURE_ENABLED` defaults to false. Enable the dedicated API reader and configure the matching `MCP_ARENA_PRESSURE_INTERNAL_KEY` first. With all optional tools and public access enabled, the catalog reports five public and ten authenticated tools. See [Arena Pressure operations](ARENA_PRESSURE_OPERATIONS.md).
+The flag `MCP_ARENA_PRESSURE_ENABLED` defaults to false. Enable the dedicated API reader and configure the matching `MCP_ARENA_PRESSURE_INTERNAL_KEY` first. See [Arena Pressure operations](ARENA_PRESSURE_OPERATIONS.md).
 
 Both tools return `matchId`, `matchStatus`, `phase`, `coverage`, `generatedAtUtc`, `asOfUtc`, `marketObservedAtUtc`, `scoreUpdatedAtUtc`, `assetA`, `assetB`, `dominantSide`, `differencePercentagePoints`, `freshness`, `inputMode`, `interpretation`, localized `publicUrls`, `publicUrl`, `cachedAt` and `cacheHit`. Each public asset has `symbol`, `pressurePercent`, `observedAtUtc` and `marketSource`. The authenticated tool adds `variationPercent`, `quoteVolume24h` and `quoteCurrency` per asset, plus the root `components` object. `both_assets` means both assets have observed market inputs. It does not measure market-wide coverage. `marketObservedAtUtc` is the earlier market observation when both sides are available. Live observations older than 120 seconds are labeled stale. Completed results use the official end time as `asOfUtc`; the market observation can be earlier.
 
@@ -220,6 +220,20 @@ No blockchain transactions are executed by the MCP server.
 ## Available Tools
 
 All tools are strictly read-only.
+
+
+### Candle Battles (arcade)
+
+| Tool | Access | Arguments |
+| --- | --- | --- |
+| `get_candle_battle` | Public with anonymous access enabled, or authenticated | `{"matchId":42}` |
+| `get_candle_battle_rounds` | Personal bearer token from the portal or developer CLI | `{"matchId":42,"offset":0,"limit":5}` |
+
+With public access and every optional feature enabled, discovery lists six anonymous tools and twelve tools for personal-token holders. Send the personal token as `Authorization: Bearer <personal-token>` to `POST /mcp`. Open development and the administrative fallback do not grant access to Candle Battle rounds. Follow `nextOffset` until it is null. Offsets are 0–18 and limits are 1–50 (default 20). API-confirmed history contains at most 18 rounds.
+
+Each result contains the same JSON in text and structured form. Times ending in `Ms` are UTC Unix milliseconds. The clock is a snapshot at `generatedAtMs`; cached answers can be up to 10 seconds old. `observedAtMs` is the latest persisted state update or round confirmation. Round offsets index confirmed rows; `roundNumber` identifies the original five-minute slot. On live matches, refresh from offset zero to see newly confirmed rounds.
+
+Each confirmed arcade round awards one point to its winner, with no points for a draw. The persisted arcade records support historical returns and replay, while pending/finale/resuming animation, goal events and Money Flow are outside this record. The summary exposes an arcade winner only after the Worker finishes and the eligible stored timeline is complete. See [Candle Battle operations](CANDLE_BATTLE_OPERATIONS.md) for flags, limitations and rollout.
 
 ### `get_live_matches`
 

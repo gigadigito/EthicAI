@@ -34,7 +34,7 @@ npm run lint
 npm test
 ```
 
-Todos devem passar (49 testes). Registrar os resultados.
+Registrar a contagem e o resultado de todos os testes.
 
 ---
 
@@ -256,3 +256,13 @@ O rollback da imagem pode conservar o SQLite migrado. A coluna nullable `mcp_tok
 - [ ] Verificar `ga4_initialized`, os contadores locais de envio e descarte e,
   depois do processamento, a presença de eventos nos relatórios.
 - [ ] Para desativar, definir `MCP_GA4_ENABLED=false` e recriar o contêiner.
+
+## Candle Battles (Fase 4.5)
+
+- [ ] Fazer backup dos artefatos e configurações da API e do MCP e do SQLite do MCP.
+- [ ] Publicar a API e depois o MCP com as respectivas flags desabilitadas.
+- [ ] Validar as duas rotas em staging com chave descartável, peer autorizado e não autorizado, caminhos variantes e cabeçalhos encaminhados falsificados.
+- [ ] Verificar o bloqueio externo de `/internal/candle-battle` e reconfirmar o IP de transporte após recriar o MCP.
+- [ ] Ativar API antes do MCP. Confirmar 6 ferramentas públicas e 12 com token pessoal quando todos os opcionais estiverem ativos.
+- [ ] Conferir partida ao vivo, encerrada, incompleta, paginação, auditoria por ferramenta, quotas e uso de CPU, RAM e PostgreSQL.
+- [ ] Confirmar o procedimento de rollback em [Candle Battle operations](CANDLE_BATTLE_OPERATIONS.md).

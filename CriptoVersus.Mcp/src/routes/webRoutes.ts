@@ -29,6 +29,7 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
   const { portalAnalyticsId } = config;
   const multiverseEnabled = config.multiverse.enabled;
   const whaleOceanEnabled = config.whaleOcean.enabled;
+  const candleBattleEnabled = config.candleBattle.enabled;
   const arenaPressureEnabled = config.arenaPressure.enabled;
   const totalTools = countTools("developer", config, "mcp-developer");
   const publicTools = enabled ? countTools("public", config, "mcp-public") : 0;
@@ -50,6 +51,11 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
         '<code>get_arena_pressure</code> · <span data-i18n="arenaPressureDescription">Visual pressure and data coverage</span><br>' +
         '<code>get_market_dominance</code> · <span data-i18n="arenaDominanceDescription">Visual dominance inputs (personal token required)</span></p>'
       : "")
+    .replace("{{candleBattleTools}}", candleBattleEnabled
+      ? '<p class="section-note"><strong>Candle Battles</strong><br>' +
+        '<code>get_candle_battle</code> · <span data-i18n="candleBattleDescription">Arcade score and data coverage</span><br>' +
+        '<code>get_candle_battle_rounds</code> · <span data-i18n="candleRoundsDescription">Confirmed rounds (personal token required)</span></p>'
+      : "")
     .replace("{{serverVersion}}", () => config.serverVersion.replace(/[&<>]/g, (character) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character] ?? character))
     .replace("<!-- portal-analytics -->", portalAnalyticsId
@@ -70,6 +76,12 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
       "- get_arena_pressure: Visual pressure split, observed-input coverage and freshness. Available publicly when public access is enabled.\n" +
       "- get_market_dominance: Visual dominance inputs and optional ticker observations. Requires a personal token.\n\n" +
       "Both require a positive integer matchId. They use the Arena Pressure match-only fallback. Web sessions can include additional hot-match inputs.\n\n"
+    : "").replace("{{candleBattleTools}}", candleBattleEnabled
+    ? "## Candle Battles\n\n" +
+      "- get_candle_battle: Public arcade summary with durable score, coverage and localized links.\n" +
+      "- get_candle_battle_rounds: Confirmed round history. Requires a personal bearer token.\n\n" +
+      "Use a positive integer matchId. History accepts offset (0 to 18) and limit (1 to 50, default 20). " +
+      "Read nextOffset until null. Client animation, goals and Money Flow are outside the arcade round record.\n\n"
     : "");
 
   app.get("/", (_req, res) => {

@@ -146,6 +146,23 @@ builder.Services.AddOptions<ArenaPressureReadOptions>()
          }.Any(key => string.Equals(options.InternalApiKey.Trim(), builder.Configuration[key]?.Trim(), StringComparison.Ordinal))),
         "Arena Pressure internal reads require a dedicated credential and explicit MCP peer addresses.")
     .ValidateOnStart();
+builder.Services.AddOptions<CandleBattleReadOptions>()
+    .BindConfiguration(CandleBattleReadOptions.SectionName)
+    .Validate(options => !options.Enabled ||
+        (!string.IsNullOrWhiteSpace(options.InternalApiKey) &&
+         options.AllowedPeerAddresses.Length > 0 &&
+         options.AllowedPeerAddresses.All(address => System.Net.IPAddress.TryParse(address, out var ip) &&
+             !ip.Equals(System.Net.IPAddress.Any) && !ip.Equals(System.Net.IPAddress.IPv6Any)) &&
+         !new[]
+         {
+             $"{MoneyFlowTransportOptions.SectionName}:WorkerApiKey",
+             $"{FuturesMultiverseOptions.SectionName}:InternalApiKey",
+             $"{WhaleOceanReadOptions.SectionName}:InternalApiKey",
+             $"{ArenaPressureReadOptions.SectionName}:InternalApiKey"
+         }.Any(key => string.Equals(options.InternalApiKey.Trim(), builder.Configuration[key]?.Trim(), StringComparison.Ordinal))),
+        "Candle Battle internal reads require a dedicated credential and explicit MCP peer addresses.")
+    .ValidateOnStart();
+builder.Services.AddScoped<CandleBattleReadQuery>();
 builder.Services.AddScoped<ArenaPressureSnapshotQuery>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient(nameof(SocialVsRenderService));
@@ -241,7 +258,9 @@ builder.Services
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, WhaleOceanInternalAuthentication>(
         WhaleOceanInternalAuthentication.SchemeName, _ => { })
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ArenaPressureInternalAuthentication>(
-        ArenaPressureInternalAuthentication.SchemeName, _ => { });
+        ArenaPressureInternalAuthentication.SchemeName, _ => { })
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, CandleBattleInternalAuthentication>(
+        CandleBattleInternalAuthentication.SchemeName, _ => { });
 
 builder.Services.AddAuthorization(options =>
 {
@@ -255,6 +274,8 @@ builder.Services.AddAuthorization(options =>
         policy.AddAuthenticationSchemes(WhaleOceanInternalAuthentication.SchemeName).RequireAuthenticatedUser());
     options.AddPolicy(ArenaPressureInternalAuthentication.SchemeName, policy =>
         policy.AddAuthenticationSchemes(ArenaPressureInternalAuthentication.SchemeName).RequireAuthenticatedUser());
+    options.AddPolicy(CandleBattleInternalAuthentication.SchemeName, policy =>
+        policy.AddAuthenticationSchemes(CandleBattleInternalAuthentication.SchemeName).RequireAuthenticatedUser());
 });
 
 builder.Services.AddSwaggerGen(c =>
@@ -305,6 +326,11 @@ builder.Services.AddRateLimiter(options =>
     options.AddTvBroadcastRateLimiting();
     options.AddFuturesMultiverseRateLimiting(multiverseOptions.ClampedRateLimitPermitLimitPerMinute);
     options.AddConcurrencyLimiter(ArenaPressureInternalAuthentication.SchemeName, limiter =>
+    {
+        limiter.PermitLimit = 2;
+        limiter.QueueLimit = 0;
+    });
+    options.AddConcurrencyLimiter(CandleBattleInternalAuthentication.SchemeName, limiter =>
     {
         limiter.PermitLimit = 2;
         limiter.QueueLimit = 0;
@@ -384,6 +410,7 @@ fwdOptions.KnownProxies.Clear();
 
 app.UseMiddleware<WhaleOceanInternalRouteMiddleware>();
 app.UseMiddleware<ArenaPressureInternalRouteMiddleware>();
+app.UseMiddleware<CandleBattleInternalRouteMiddleware>();
 app.UseForwardedHeaders(fwdOptions);
 
 // Se você usa HTTPS só no NPM (terminação TLS), normalmente NÃO precisa
