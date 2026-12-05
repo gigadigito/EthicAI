@@ -144,3 +144,79 @@ test("Candle Battle validates arguments and never caches upstream failures or ex
   const recovered = await app.request("/mcp", { token, body: call(roundsTool) });
   assert.equal(recovered.json.result.structuredContent.cacheHit, false);
 });
+
+test("Candle Battle preserves Unicode in both tools and in the localized links for match 48113", async t => {
+  const { api, app } = await fixture(t);
+  // Captured summary from homologation. The detailed rounds below are synthetic.
+  const captured = {
+    matchId: 48113, matchStatus: "Completed", leftSymbol: "\u5e01\u5b89\u4eba\u751fUSDT", rightSymbol: "USD1USDT",
+    scoreLeft: 11, scoreRight: 7, result: "left", final: true, feedStatus: "finished", phase: "finished",
+    completedRounds: 18, expectedRounds: 18, currentRound: null, coverage: "complete",
+    matchStartTimeMs: 1796476166289, matchEndTimeMs: 1796481568910, observedAtMs: 1796481575858,
+    generatedAtMs: 1796486823744, elapsedSeconds: 5133, remainingSeconds: 0,
+    freshness: "historical", source: "candle_battles_round_and_state"
+  };
+  const firstOpen = Math.floor(captured.matchStartTimeMs / duration) * duration;
+  const history = histories.map((item, i) => {
+    const left = i < 11;
+    return {
+      ...item, startTimeMs: firstOpen + i * duration, endTimeMs: firstOpen + (i + 1) * duration,
+      confirmedAtMs: Math.min(firstOpen + (i + 1) * duration + 1500, captured.observedAtMs),
+      winner: left ? "left" : "right", pointLeft: Number(left), pointRight: Number(!left),
+      scoreLeft: Math.min(i + 1, 11), scoreRight: Math.max(i - 10, 0),
+      returnLeftPercent: left ? 2 : -2
+    };
+  });
+  const summary48113 = summaryPath.replace("/1/", "/48113/");
+  const rounds48113 = roundsPath.replace("/1/", "/48113/");
+  api.route(summary48113, { json: captured });
+  api.route(rounds48113, { json: { summary: captured, offset: 0, limit: 50, nextOffset: null, rounds: history } });
+  const token = app.createWalletToken();
+
+  const denied = await app.request("/mcp", { body: call(roundsTool, { matchId: 48113 }) });
+  assert.ok(denied.json.error || denied.json.result?.isError);
+  assert.equal(api.countRequests(rounds48113), 0);
+
+  for (const [tool, credential] of [[summaryTool, undefined], [roundsTool, token]] as const) {
+    const response = await app.request("/mcp", { token: credential, body: call(tool, { matchId: 48113 }) });
+    const result = response.json.result;
+    assert.ok(result.structuredContent, JSON.stringify(result));
+    const data = result.structuredContent;
+    assert.equal(data.leftSymbol, captured.leftSymbol);
+    assert.equal(data.rightSymbol, captured.rightSymbol);
+    assert.equal(data.winnerSymbol, captured.leftSymbol);
+    assert.deepEqual(JSON.parse(result.content[0].text), data);
+    assert.equal(data.rounds?.length, tool === roundsTool ? 18 : undefined);
+    for (const culture of ["en", "pt", "zh"]) {
+      const path = new URL(data.publicUrls[culture]).pathname;
+      assert.equal(path, `/${culture}/tv/candle/48113/%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9F-vs-usd1`);
+      assert.equal(decodeURIComponent(path), `/${culture}/tv/candle/48113/\u5e01\u5b89\u4eba\u751f-vs-usd1`);
+    }
+  }
+});
+
+test("Candle Battle accepts Latin and digit-starting symbols and logs only contract metadata", async t => {
+  const { api, app } = await fixture(t);
+  const token = app.createWalletToken();
+  for (const leftSymbol of ["", "A", "A".repeat(31), "BTC USDT", "BTCUSDT\n", "BTC\u0000USDT",
+    "BTC\u202eUSDT", "<BTC>", "../BTC", "BTC%2FUSDT", "BTC_USDT", "BTC\u{1F680}"]) {
+    api.route(summaryPath, { json: { ...live, leftSymbol, hidden: "payload-marker" } });
+    const response = await app.request("/mcp", { token, body: call(summaryTool) });
+    assert.equal(response.json.result.isError, true, JSON.stringify(leftSymbol));
+    assert.equal(response.json.result.content[0].text, "Unable to read the Candle Battle snapshot.");
+  }
+  const events = app.parsedLogs().filter(entry => entry.event === "upstream_contract_rejected");
+  assert.equal(events.length, 12);
+  assert.ok(events.every(entry => entry.field === "leftSymbol"));
+  assert.ok(events.some(entry => entry.reason === "regex"));
+  assert.doesNotMatch(JSON.stringify(events), /payload-marker|BTC|candle-test-key/);
+  api.route(summaryPath, { status: 503 });
+  assert.equal((await app.request("/mcp", { token, body: call(summaryTool) })).json.result.isError, true);
+  assert.equal(app.parsedLogs().filter(entry => entry.event === "upstream_contract_rejected").length, 12);
+
+  api.route(summaryPath, { json: { ...live, leftSymbol: "1000SATSUSDT", rightSymbol: "BTCUSDT" } });
+  const recovered = await app.request("/mcp", { token, body: call(summaryTool) });
+  assert.equal(recovered.json.result.structuredContent.leftSymbol, "1000SATSUSDT");
+  assert.equal(recovered.json.result.structuredContent.rightSymbol, "BTCUSDT");
+  assert.match(recovered.json.result.structuredContent.publicUrls.en, /1000sats-vs-btc$/);
+});

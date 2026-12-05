@@ -3,6 +3,7 @@ import { z } from "zod";
 import { normalizeCacheKey } from "../http/ttlCache.js";
 import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchSlug } from "../publicUrls.js";
+import { marketSymbol } from "./marketSymbol.js";
 import { HttpError, toToolJsonResult } from "../utils/errors.js";
 import { cacheResultFields, matchLinkFields } from "./resultFields.js";
 
@@ -19,7 +20,7 @@ const coverage = z.object({
   coveredAggTradeCount: count.nullable().describe("Count covered by the retained, usable batches.")
 }).describe("Completeness among observed batches. Complete coverage does not guarantee the capture of every market event.");
 const assetFields = {
-  symbol: z.string().regex(/^[A-Z0-9]{2,30}$/),
+  symbol: marketSymbol,
   lastEventAtUtc: timestamp.nullable(),
   aggTradeCount: count.nullable().describe("Number of observed Binance Spot aggregate trade events in retained batches."),
   excludedBatchCount: count.describe("Candidate batches withheld because of overlap, window boundaries, or the scan cap."),

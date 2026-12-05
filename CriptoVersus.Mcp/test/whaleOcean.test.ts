@@ -188,3 +188,15 @@ test("Invalid matches, oversize payloads and upstream failures never leak or pop
   assert.equal(api.countRequests(path), 5);
   assert.equal(audit.filter((event) => event.event === "tool_upstream_failed").length, 4);
 });
+
+test("Whale activity and money flow preserve Unicode market symbols", async t => {
+  const { app, api } = await fixture(t);
+  const symbol = "\u5e01\u5b89\u4eba\u751fUSDT";
+  api.route(path, { json: { ...snapshot, assets: [{ ...asset, symbol }, snapshot.assets[1]] } });
+  for (const [name, token] of [[activity, undefined], [flow, app.createWalletToken()]] as const) {
+    const { json } = await app.request("/mcp", { token, body: call(name) });
+    const data = json.result.structuredContent;
+    assert.equal(data.assets[0].symbol, symbol);
+    assert.match(data.publicUrls.zh, /\/zh\/tv\/whale-ocean\/1\/%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9F-vs-eth$/);
+  }
+});

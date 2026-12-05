@@ -3,19 +3,19 @@ import { z } from "zod";
 import { normalizeCacheKey } from "../http/ttlCache.js";
 import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchSlug } from "../publicUrls.js";
+import { marketSymbol } from "./marketSymbol.js";
 import { HttpError, toToolJsonResult } from "../utils/errors.js";
 import { cacheResultFields, matchLinkFields } from "./resultFields.js";
 
 const count = z.number().int().min(0).max(18);
 const matchId = z.number().int().positive().max(2_147_483_647);
 const timestamp = z.number().int().min(0).max(253402300799999);
-const symbol = z.string().regex(/^[A-Z0-9]{2,30}$/);
 const winner = z.enum(["left", "right", "draw"]);
 const limit = z.number().int().min(1).max(50);
 const summary = z.object({
   matchId,
   matchStatus: z.enum(["Pending", "Ongoing", "Completed", "Cancelled"]),
-  leftSymbol: symbol, rightSymbol: symbol,
+  leftSymbol: marketSymbol, rightSymbol: marketSymbol,
   scoreLeft: count, scoreRight: count,
   result: winner.nullable(),
   final: z.boolean(),
@@ -44,7 +44,7 @@ const page = z.object({
 });
 const history = page.extend({ summary });
 const summaryOutput = summary.extend({
-  ...cacheResultFields, ...matchLinkFields, winnerSymbol: symbol.nullable()
+  ...cacheResultFields, ...matchLinkFields, winnerSymbol: marketSymbol.nullable()
 });
 const historyOutput = summaryOutput.extend(page.shape);
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -84,7 +84,8 @@ function links(ctx: ToolContext, value: Summary) {
 }
 
 function register(server: Parameters<typeof registerInstrumentedTool>[0], ctx: ToolContext, detailed: boolean) {
-  registerInstrumentedTool(server, ctx, detailed ? "get_candle_battle_rounds" : "get_candle_battle", {
+  const tool = detailed ? "get_candle_battle_rounds" : "get_candle_battle";
+  registerInstrumentedTool(server, ctx, tool, {
     title: detailed ? "Candle Battle Confirmed Rounds" : "Candle Battle Summary",
     description: detailed
       ? "Read paginated confirmed arcade rounds, candle returns and awarded points. Requires a personal token."
@@ -108,6 +109,14 @@ function register(server: Parameters<typeof registerInstrumentedTool>[0], ctx: T
           const value = parsed.data;
           if ("summary" in value ? consistent(value.summary, id) && consistentHistory(value) : consistent(value, id))
             return value;
+          ctx.logger.log("upstream_contract_rejected", { tool, reason: "inconsistent_snapshot" });
+        } else {
+          const issue = parsed.error.issues[0];
+          ctx.logger.log("upstream_contract_rejected", {
+            tool,
+            field: issue?.path.join(".") || "$",
+            reason: issue?.code === "invalid_string" ? issue.validation : issue?.code
+          });
         }
         upstream.onUpstreamFailure();
         throw new Error("Invalid Candle Battle snapshot.");

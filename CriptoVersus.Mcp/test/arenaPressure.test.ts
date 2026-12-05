@@ -172,3 +172,22 @@ test("Arena Pressure rejects inconsistent response units and redacts upstream fa
   assert.equal(recovered.json.result.structuredContent.cacheHit, false);
   assert.equal(api.countRequests(path), 3);
 });
+
+test("Arena Pressure and market dominance preserve Unicode market symbols", async t => {
+  const { app, api } = await fixture(t);
+  const symbol = "\u5e01\u5b89\u4eba\u751fUSDT";
+  api.route(path, { json: {
+    ...live, assetA: { ...assetA, symbol },
+    components: { ...live.components, leaderSymbol: symbol, momentumOwnerSymbol: symbol }
+  } });
+  for (const [name, token] of [[pressure, undefined], [dominance, app.createWalletToken()]] as const) {
+    const { json } = await app.request("/mcp", { token, body: call(name) });
+    const data = json.result.structuredContent;
+    assert.equal(data.assetA.symbol, symbol);
+    assert.match(data.publicUrls.zh, /\/zh\/tv\/pressure\/1\/%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9F-vs-eth$/);
+    if (token) {
+      assert.equal(data.components.leaderSymbol, symbol);
+      assert.equal(data.components.momentumOwnerSymbol, symbol);
+    }
+  }
+});

@@ -3,15 +3,15 @@ import { z } from "zod";
 import { normalizeCacheKey } from "../http/ttlCache.js";
 import { registerInstrumentedTool, toolUpstreamOptions, type ToolContext } from "../mcp/toolContext.js";
 import { buildMatchSlug } from "../publicUrls.js";
+import { marketSymbol } from "./marketSymbol.js";
 import { HttpError, toToolJsonResult } from "../utils/errors.js";
 import { cacheResultFields, matchLinkFields } from "./resultFields.js";
 
 const matchId = z.number().int().positive().max(2_147_483_647).describe("CriptoVersus match identifier.");
 const timestamp = z.string().datetime({ offset: true });
-const symbol = z.string().regex(/^[A-Z0-9]{2,30}$/);
 const percent = z.number().int().min(35).max(65);
 const asset = z.object({
-  symbol,
+  symbol: marketSymbol,
   pressurePercent: percent.nullable().describe("Visual pressure in percent. Missing market inputs can use the game's fallback."),
   observedAtUtc: timestamp.nullable(),
   marketSource: z.enum(["currency_ticker", "match_metric_snapshot"]).nullable()
@@ -36,8 +36,8 @@ const fields = {
 const components = z.object({
   scoreA: z.number().int().nonnegative().safe(),
   scoreB: z.number().int().nonnegative().safe(),
-  leaderSymbol: symbol,
-  momentumOwnerSymbol: symbol,
+  leaderSymbol: marketSymbol,
+  momentumOwnerSymbol: marketSymbol,
   competitiveness: z.number().int().min(38).max(96),
   effectiveHotScore: z.number().int().min(38).max(96).describe("Fallback heat input derived from competitiveness."),
 });
