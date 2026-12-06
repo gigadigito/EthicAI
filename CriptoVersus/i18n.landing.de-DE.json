@@ -1,18 +1,185 @@
 {
   "pageTitle": "CriptoVersus — Der Kryptomarkt, klarer gedacht",
-  "navLabel": "Hauptnavigation", "navHome": "Startseite", "navAbout": "Über uns",
-  "titleLine1": "Der Kryptomarkt,", "titleLine2": "ohne Umwege.",
-  "subtitle": "Verfolgen Sie reale Kryptobewegungen auf eine visuelle und intuitive Art.", "cta": "Markt entdecken",
+  "navLabel": "Hauptnavigation",
+  "navHome": "Startseite",
+  "navAbout": "Über uns",
+  "titleLine1": "Der Kryptomarkt,",
+  "titleLine2": "ohne Umwege.",
+  "subtitle": "Verfolgen Sie reale Kryptobewegungen auf eine visuelle und intuitive Art.",
+  "cta": "Markt entdecken",
   "sectionTitle": "Sie müssen keine dichten Charts entschlüsseln, um den Markt zu verfolgen.",
   "sectionLead": "CriptoVersus übersetzt reale Krypto-Schwankungen in klare, vergleichbare Bewegungen.",
-  "pillar1Title": "Für den Einstieg", "pillar1Body": "Ein verständlicher erster Zugang ohne Fachjargon.",
-  "pillar2Title": "Für Marktkenner", "pillar2Body": "Ein ruhiger visueller Blick auf relative Stärke und Dynamik.",
-  "pillar3Title": "Klare Einordnung", "pillar3Body": "Keine Preisversprechen und keine Anlageberatung.",
-  "rawLabel": "Fragmentierte Rohdaten", "visualLabel": "Visuelle Übersetzung der Bewegung",
-  "statesGroupLabel": "Illustrative Marktphasen", "visualFootnote": "Illustratives Beispiel. Reale Ansichten basieren auf aktuellen Marktbewegungen.",
+  "pillar1Title": "Für den Einstieg",
+  "pillar1Body": "Ein verständlicher erster Zugang ohne Fachjargon.",
+  "pillar2Title": "Für Marktkenner",
+  "pillar2Body": "Ein ruhiger visueller Blick auf relative Stärke und Dynamik.",
+  "pillar3Title": "Klare Einordnung",
+  "pillar3Body": "Keine Preisversprechen und keine Anlageberatung.",
+  "rawLabel": "Fragmentierte Rohdaten",
+  "visualLabel": "Visuelle Übersetzung der Bewegung",
+  "statesGroupLabel": "Illustrative Marktphasen",
+  "visualFootnote": "Illustratives Beispiel. Reale Ansichten basieren auf aktuellen Marktbewegungen.",
   "states": [
-    { "label": "Balance", "leftShare": 52, "rightShare": 48, "reading": "Beide Assets bewegen sich ohne klare Dominanz." },
-    { "label": "Dynamik", "leftShare": 68, "rightShare": 32, "reading": "Die jüngste Bewegung zieht das Gleichgewicht zu einer Seite." },
-    { "label": "Umschwung", "leftShare": 39, "rightShare": 61, "reading": "Neue Impulse kehren die relative Stärke um." }
-  ]
+    {
+      "label": "Balance",
+      "leftShare": 52,
+      "rightShare": 48,
+      "reading": "Beide Assets bewegen sich ohne klare Dominanz."
+    },
+    {
+      "label": "Dynamik",
+      "leftShare": 68,
+      "rightShare": 32,
+      "reading": "Die jüngste Bewegung zieht das Gleichgewicht zu einer Seite."
+    },
+    {
+      "label": "Umschwung",
+      "leftShare": 39,
+      "rightShare": 61,
+      "reading": "Neue Impulse kehren die relative Stärke um."
+    }
+  ],
+  "showcaseTitle": "Ein Markt, vier klare Perspektiven.",
+  "showcaseLead": "Jede Ansicht übersetzt dieselben öffentlichen Marktdaten in eine direkte visuelle Lesart — vom Live-Scoreboard bis zum Großorder-Fluss.",
+  "showcaseTabsLabel": "Ansichten der CriptoVersus-Plattform",
+  "showcaseModes": [
+    {
+      "id": "arena",
+      "tabLabel": "Live-Arena",
+      "title": "Echtzeit-Duelle zwischen realen Krypto-Paaren",
+      "description": "Verfolgen Sie zwei Kryptowährungen Seite an Seite in Matches, die von realen Kursbewegungen und relativer Stärke getrieben werden.",
+      "highlights": [
+        "Live-Scoreboard ohne Registrierung oder Wallet",
+        "Direkter Vergleich der prozentualen Entwicklung im Zyklus",
+        "Schneller Wechsel zu weiteren visuellen Ansichten desselben Matches"
+      ],
+      "ctaLabel": "Live-Arena entdecken",
+      "imageAlt": "Echter Bildschirm der CriptoVersus Live-Arena mit dem Duell BTC vs ETH und Live-Vergleichschart."
+    },
+    {
+      "id": "candle-battles",
+      "tabLabel": "Candle Battles",
+      "title": "5-Minuten-Kerzen als visuelles Duell",
+      "description": "Erkennen Sie Kauf- und Verkaufsdruck über aufeinanderfolgende 5-Minuten-Runden mit Gebietskontrolle.",
+      "highlights": [
+        "Deterministische Runden auf Basis realer 5-Minuten-Kerzen",
+        "Visueller Rundenverlauf und Territory-Control-Balken",
+        "Offene Demo zum risikofreien Kennenlernen der Mechanik"
+      ],
+      "ctaLabel": "Candle Battles testen",
+      "imageAlt": "Echter Bildschirm von Candle Battles auf CriptoVersus mit BTC vs ETH, Stand 3:2 und Territory Control."
+    },
+    {
+      "id": "whale-ocean",
+      "tabLabel": "Whale Ocean",
+      "title": "Großorder-Fluss in einem 3D-Ozean",
+      "description": "Sehen Sie Kauf- und Verkaufsvolumen in greifbarer Größe — von kleinen Trades bis zu Haien und Walen auf beiden Seiten.",
+      "highlights": [
+        "Sofortige visuelle Skala für Ordergrößen und Intensität",
+        "Klare Trennung zwischen Kauf- und Verkaufsdruck",
+        "Direkt aus laufenden Matches in der Arena erreichbar"
+      ],
+      "ctaLabel": "Matches im Whale Ocean ansehen",
+      "imageAlt": "Echte 3D-Ansicht von Whale Ocean auf CriptoVersus mit BTCUSDT vs ETHUSDT Orderfluss und Volumen-Labels."
+    },
+    {
+      "id": "stats",
+      "tabLabel": "Statistiken & Rankings",
+      "title": "Öffentliche Historie für fundierte Vergleiche",
+      "description": "Prüfen Sie Siegquoten, Durchschnittspunkte, Asset-Rankings und abgeschlossene Matches ohne Zugangsbarriere.",
+      "highlights": [
+        "Offene Rankings mit Matches, Siegen, Niederlagen und Gesamtpunkten",
+        "Durchsuchbare Historie nach Assets und Vergleichspaaren",
+        "Laufend aktualisiert ohne Paywall oder Konto"
+      ],
+      "ctaLabel": "Öffentliche Statistiken ansehen",
+      "imageAlt": "Echter Bildschirm von Statistiken und Rankings auf CriptoVersus mit BTC, SOL, ETH, BNB, AVAX und XRP."
+    }
+  ],
+  "stepsTitle": "Erst beobachten. Kein Konto, keine Wallet nötig.",
+  "stepsLead": "Starten Sie direkt mit der visuellen Marktbeobachtung und vertiefen Sie im eigenen Tempo.",
+  "steps": [
+    {
+      "stepLabel": "1",
+      "title": "Im Browser öffnen und beobachten",
+      "body": "Betreten Sie die öffentliche Arena sofort — ohne Kontoerstellung, Download oder Wallet-Verbindung."
+    },
+    {
+      "stepLabel": "2",
+      "title": "Perspektive jederzeit wechseln",
+      "body": "Vergleichen Sie dasselbe Duell in der Live-Arena, bei Candle Battles, im Whale Ocean oder in den Statistiken."
+    },
+    {
+      "stepLabel": "3",
+      "title": "Im eigenen Tempo vertiefen",
+      "body": "Lesen Sie die offenen Punkteregeln und beteiligen Sie sich nur dann, wenn es für Sie sinnvoll ist."
+    }
+  ],
+  "stepsNote": "Offener Browser-Zugang · 9 Sprachen · Kein Login zum Beobachten erforderlich",
+  "metaDescription": "Verfolgen Sie reale Kryptobewegungen visuell in der Live-Arena, bei Candle Battles, in Whale Ocean 3D und öffentlichen Statistiken — ohne Konto oder Wallet.",
+  "trustTitle": "Echte Marktsignale, offene Regeln und keine leeren Versprechen.",
+  "trustLead": "CriptoVersus übersetzt öffentliche Kryptomarktdaten in transparente visuelle Ansichten für Analyse, Bildung und Unterhaltung.",
+  "trustPoints": [
+    {
+      "title": "Öffentliche Marktdaten",
+      "body": "Die Ansichten nutzen offene Signale wie Kursbewegung, Kerzen und Orderfluss — inklusive Binance-Handelspaaren sofern verfügbar, ohne Partnerschaft oder Verbindung."
+    },
+    {
+      "title": "Deterministische Regeln statt Zufall",
+      "body": "Scoreboards, Candle-Battles-Runden und Whale Ocean reagieren auf beobachtetes Marktverhalten nach dokumentierten Punkteregeln."
+    },
+    {
+      "title": "Keine Renditeversprechen",
+      "body": "Die Plattform bietet keine Anlageberatung, keine Preisprognosen und keine Erfolgsgarantie."
+    }
+  ],
+  "trustLinkScoring": "Punkteregeln",
+  "trustLinkAbout": "Über CriptoVersus",
+  "trustLinkRisk": "Risikohinweis",
+  "faqTitle": "Häufige Fragen",
+  "faqItems": [
+    {
+      "question": "Ist CriptoVersus ein Casino oder Glücksspiel?",
+      "answer": "Nein. Ergebnisse basieren nicht auf Zufallsgeneratoren, sondern spiegeln reale öffentliche Marktbewegungen und relative Stärke zwischen Kryptowährungen wider."
+    },
+    {
+      "question": "Brauche ich ein Konto oder eine Wallet zum Beobachten?",
+      "answer": "Nein. Sie können die Live-Arena verfolgen, die Candle-Battles-Demo testen, Whale Ocean ansehen und öffentliche Statistiken direkt im Browser abrufen."
+    },
+    {
+      "question": "Woher stammen die Daten und wie entsteht der Punktestand?",
+      "answer": "Das System wertet öffentliche Marktsignale — prozentuale Veränderungen, 5-Minuten-Kerzen und Orderfluss — nach offen dokumentierten Punkteregeln aus."
+    },
+    {
+      "question": "Gibt die Plattform Kursprognosen oder Anlageberatung?",
+      "answer": "Nein. CriptoVersus dient der visuellen Marktbeobachtung, Analyse und Unterhaltung auf Basis öffentlicher Daten und ersetzt keine Finanzberatung."
+    },
+    {
+      "question": "Welche Ansichten kann ich auf der Plattform nutzen?",
+      "answer": "Sie können Duelle in der Live-Arena, 5-Minuten-Runden in Candle Battles, Großorders in 3D in Whale Ocean sowie Rankings und Verläufe in Statistiken erkunden."
+    }
+  ],
+  "faqMoreLabel": "Alle Antworten im vollständigen FAQ lesen",
+  "closingTitle": "Sehen Sie den Rhythmus des Marktes klarer.",
+  "closingSubtitle": "Öffnen Sie direkt die Live-Arena oder testen Sie Candle Battles im Browser — ohne Anmeldung.",
+  "closingPrimaryCta": "Arena jetzt entdecken",
+  "closingSecondaryCta": "Candle Battles testen",
+  "footerTagline": "Klare visuelle Darstellung realer Kryptomarkt-Bewegungen.",
+  "footerPlatformHeading": "Plattform",
+  "footerTransparencyHeading": "Transparenz",
+  "footerCommunityHeading": "Community",
+  "footerLanguagesLabel": "Sprache",
+  "footerLinks": {
+    "arena": "Live-Arena",
+    "candleBattles": "Candle Battles",
+    "stats": "Statistiken",
+    "tv": "CriptoVersus TV",
+    "howItWorks": "So funktioniert es",
+    "scoringRules": "Punkteregeln",
+    "faq": "FAQ",
+    "about": "Über uns",
+    "riskDisclaimer": "Risikohinweis",
+    "roadmap": "Roadmap"
+  },
+  "footerDisclaimer": "CriptoVersus nutzt öffentliche Marktdaten zur Visualisierung, Analyse und Unterhaltung. Keine Verbindung zu Binance, keine Anlageberatung."
 }

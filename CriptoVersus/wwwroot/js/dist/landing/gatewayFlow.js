@@ -59,11 +59,77 @@ function readCssRgbToken(tokenName, fallbackRgb) {
         .trim();
     return value || fallbackRgb;
 }
+function addMediaListener(media, listener) {
+    if (typeof media.addEventListener === "function") {
+        media.addEventListener("change", listener);
+    }
+    else if (typeof media.addListener === "function") {
+        media.addListener(listener);
+    }
+}
+function removeMediaListener(media, listener) {
+    if (typeof media.removeEventListener === "function") {
+        media.removeEventListener("change", listener);
+    }
+    else if (typeof media.removeListener === "function") {
+        media.removeListener(listener);
+    }
+}
+function readNumericDataset(dataset, key) {
+    const raw = dataset[key];
+    if (raw === undefined || raw === "")
+        return undefined;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+}
+function readOptionsFromElement(container) {
+    const { dataset } = container;
+    const mode = dataset.mode;
+    const options = {};
+    if (mode === "dark" || mode === "light" || mode === "auto") {
+        options.mode = mode;
+    }
+    const speed = readNumericDataset(dataset, "speed");
+    const size = readNumericDataset(dataset, "size");
+    const gap = readNumericDataset(dataset, "gap");
+    const length = readNumericDataset(dataset, "length");
+    const density = readNumericDataset(dataset, "density");
+    const strokeWidth = readNumericDataset(dataset, "strokeWidth");
+    const opacity = readNumericDataset(dataset, "opacity");
+    const hue = readNumericDataset(dataset, "hue");
+    const saturation = readNumericDataset(dataset, "saturation");
+    const brightness = readNumericDataset(dataset, "brightness");
+    if (speed !== undefined)
+        options.speed = speed;
+    if (size !== undefined)
+        options.size = size;
+    if (gap !== undefined)
+        options.gap = gap;
+    if (length !== undefined)
+        options.length = length;
+    if (density !== undefined)
+        options.density = density;
+    if (strokeWidth !== undefined)
+        options.strokeWidth = strokeWidth;
+    if (opacity !== undefined)
+        options.opacity = opacity;
+    if (hue !== undefined)
+        options.hue = hue;
+    if (saturation !== undefined)
+        options.saturation = saturation;
+    if (brightness !== undefined)
+        options.brightness = brightness;
+    return options;
+}
 const instances = new Map();
 export function mountGatewayFlow(container, canvas, options = {}) {
     if (!container || !canvas)
         return;
-    destroyGatewayFlow(container);
+    const existing = instances.get(container);
+    if (existing) {
+        existing.update(options);
+        return;
+    }
     const ctx = canvas.getContext("2d");
     if (!ctx)
         return;
@@ -261,36 +327,57 @@ export function mountGatewayFlow(container, canvas, options = {}) {
             stopAnimation();
         }
     };
-    const intersectionObserver = new IntersectionObserver(([entry]) => {
-        isInViewport = entry?.isIntersecting ?? false;
-        if (isInViewport) {
-            scheduleFrame();
-        }
-        else {
-            stopAnimation();
-        }
-    }, { threshold: 0.01 });
-    const mutationObserver = new MutationObserver(handleModeChange);
-    mutationObserver.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ["data-scheme", "data-theme"],
-    });
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(container);
-    intersectionObserver.observe(container);
-    window.addEventListener("resize", resize);
+    const handlePageHide = () => {
+        stopAnimation();
+    };
+    const handlePageShow = () => {
+        isDocumentVisible = !document.hidden;
+        scheduleFrame();
+    };
+    let intersectionObserver = null;
+    if (typeof IntersectionObserver === "function") {
+        intersectionObserver = new IntersectionObserver(([entry]) => {
+            isInViewport = entry?.isIntersecting ?? false;
+            if (isInViewport) {
+                scheduleFrame();
+            }
+            else {
+                stopAnimation();
+            }
+        }, { threshold: 0.01 });
+        intersectionObserver.observe(container);
+    }
+    let mutationObserver = null;
+    if (typeof MutationObserver === "function") {
+        mutationObserver = new MutationObserver(handleModeChange);
+        mutationObserver.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ["data-scheme", "data-theme"],
+        });
+    }
+    let resizeObserver = null;
+    if (typeof ResizeObserver === "function") {
+        resizeObserver = new ResizeObserver(() => {
+            const prevWidth = width;
+            const prevHeight = height;
+            resize();
+            if ((width !== prevWidth || height !== prevHeight) && reducedMotionMedia.matches) {
+                renderFrame(performance.now());
+            }
+        });
+        resizeObserver.observe(container);
+    }
+    window.addEventListener("resize", resize, { passive: true });
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("pageshow", handlePageShow);
     canvas.addEventListener("click", handleClick);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    colorSchemeMedia.addEventListener("change", handleModeChange);
-    reducedMotionMedia.addEventListener("change", handleReducedMotionChange);
+    addMediaListener(colorSchemeMedia, handleModeChange);
+    addMediaListener(reducedMotionMedia, handleReducedMotionChange);
     applyContainerVisuals();
     resize();
-    if (reducedMotionMedia.matches) {
-        renderFrame(performance.now());
-    }
-    else {
-        scheduleFrame();
-    }
+    // Paint the first frame immediately instead of waiting for an extra rAF tick.
+    renderFrame(performance.now());
     instances.set(container, {
         update(next) {
             const prevDensity = config.density;
@@ -310,17 +397,32 @@ export function mountGatewayFlow(container, canvas, options = {}) {
         destroy() {
             destroyed = true;
             stopAnimation();
-            mutationObserver.disconnect();
-            resizeObserver.disconnect();
-            intersectionObserver.disconnect();
+            mutationObserver?.disconnect();
+            resizeObserver?.disconnect();
+            intersectionObserver?.disconnect();
             window.removeEventListener("resize", resize);
+            window.removeEventListener("pagehide", handlePageHide);
+            window.removeEventListener("pageshow", handlePageShow);
             canvas.removeEventListener("click", handleClick);
             document.removeEventListener("visibilitychange", handleVisibilityChange);
-            colorSchemeMedia.removeEventListener("change", handleModeChange);
-            reducedMotionMedia.removeEventListener("change", handleReducedMotionChange);
+            removeMediaListener(colorSchemeMedia, handleModeChange);
+            removeMediaListener(reducedMotionMedia, handleReducedMotionChange);
             explosions = [];
             paths = [];
         },
+    });
+}
+export function mountAllGatewayFlows(root = document) {
+    if (typeof document === "undefined")
+        return;
+    const containers = root.querySelectorAll("[data-gateway-flow]");
+    containers.forEach((container) => {
+        if (instances.has(container))
+            return;
+        const canvas = container.querySelector(".gateway-flow__canvas");
+        if (!canvas)
+            return;
+        mountGatewayFlow(container, canvas, readOptionsFromElement(container));
     });
 }
 export function updateGatewayFlow(container, options = {}) {
@@ -336,4 +438,10 @@ export function destroyGatewayFlow(container) {
         return;
     instance.destroy();
     instances.delete(container);
+}
+if (typeof document !== "undefined") {
+    mountAllGatewayFlows();
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => mountAllGatewayFlows(), { once: true });
+    }
 }

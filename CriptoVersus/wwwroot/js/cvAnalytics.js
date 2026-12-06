@@ -137,12 +137,16 @@ var CvAnalytics = (function () {
         trackEvent('landing_view', { locale: locale || 'unknown' });
     }
 
-    function trackLandingExploreClick(locale) {
+    function trackLandingExploreClick(locale, placement) {
         try {
             sessionStorage.setItem('cv_landing_entry', '1');
         } catch (e) { }
 
-        trackEvent('landing_explore_click', { locale: locale || 'unknown' });
+        var payload = { locale: locale || 'unknown' };
+        if (placement) {
+            payload.placement = placement;
+        }
+        trackEvent('landing_explore_click', payload);
     }
 
     function consumeLandingEntry() {

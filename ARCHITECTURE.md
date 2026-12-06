@@ -176,6 +176,7 @@ Primary files:
 Responsibilities:
 
 - Public match, statistics, ranking, token, roadmap, FAQ, and risk pages.
+- Static SSR landing page (`CriptoVersus/Components/Pages/Internet/LandingPage.razor` at `/landing` and `/{culture}/landing`): `App.razor` conditionally omits `@rendermode InteractiveServer`, `blazor.web.js`, and arena-only global assets (Solana, ECharts, GSAP, Bootstrap CSS/Icons) when `RouteLocalizationService.IsLandingPath` matches, letting `gatewayFlow.js` and `landingScroll.js` auto-initialize on the initial HTML without waiting for a SignalR circuit.
 - TV and broadcast presentation.
 - Wallet, position, dashboard, and administration pages.
 - Localized routes and content for the cultures registered in `CriptoVersus/Services/SupportedLanguageCatalog.cs` (en-US, pt-BR, zh-CN, es-ES, fr-FR, de-DE, it-IT, ja-JP, hi-IN).

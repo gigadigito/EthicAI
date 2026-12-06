@@ -121,6 +121,9 @@ else
                 <div class="app-footer__institutional">
                     <span class="app-footer__institutional-heading">@L.T("layout.footer.institutionalTitle", CurrentCulture)</span>
                     <div class="app-footer__institutional-links">
+                        <a href="@RouteLocalization.BuildLandingPath(CurrentCulture)"
+                           data-enhance-nav="false"
+                           onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();window.location.assign(this.href);}">@L.T("layout.footer.overview", CurrentCulture)</a>
                         <a href="@RouteLocalization.BuildAboutPath(CurrentCulture)">@L.T("layout.footer.about", CurrentCulture)</a>
                         <a href="@RouteLocalization.BuildScoringRulesPath(CurrentCulture)">@L.T("layout.footer.scoringRules", CurrentCulture)</a>
                         <a href="@RouteLocalization.BuildRiskDisclaimerPath(CurrentCulture)">@L.T("layout.footer.riskDisclaimer", CurrentCulture)</a>

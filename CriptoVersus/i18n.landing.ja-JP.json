@@ -1,18 +1,185 @@
 {
   "pageTitle": "CriptoVersus — 暗号資産市場を、もっと直感的に",
-  "navLabel": "メインナビゲーション", "navHome": "ホーム", "navAbout": "概要",
-  "titleLine1": "暗号資産市場を、", "titleLine2": "シンプルに。",
-  "subtitle": "実際の暗号資産の値動きを、視覚的で直感的なかたちで追いかけましょう。", "cta": "市場を見る",
+  "navLabel": "メインナビゲーション",
+  "navHome": "ホーム",
+  "navAbout": "概要",
+  "titleLine1": "暗号資産市場を、",
+  "titleLine2": "シンプルに。",
+  "subtitle": "実際の暗号資産の値動きを、視覚的で直感的なかたちで追いかけましょう。",
+  "cta": "市場を見る",
   "sectionTitle": "複雑なチャートを読み解けなくても、市場の動きは追えます。",
   "sectionLead": "CriptoVersusは実際の値動きを、比較しやすい視覚表現へと変換します。",
-  "pillar1Title": "はじめての方へ", "pillar1Body": "専門用語の壁を下げ、市場の動きを掴みやすくします。",
-  "pillar2Title": "すでに市場を見ている方へ", "pillar2Body": "資産間の勢いやリズムを別の視点から整理します。",
-  "pillar3Title": "誇張のない誠実な設計", "pillar3Body": "価格予測や投資助言ではありません。",
-  "rawLabel": "断片的なテクニカル表示", "visualLabel": "動きの視覚的な翻訳",
-  "statesGroupLabel": "リズムの例", "visualFootnote": "視覚表現のイメージ例です。実際の表示は市場の動きに基づきます。",
+  "pillar1Title": "はじめての方へ",
+  "pillar1Body": "専門用語の壁を下げ、市場の動きを掴みやすくします。",
+  "pillar2Title": "すでに市場を見ている方へ",
+  "pillar2Body": "資産間の勢いやリズムを別の視点から整理します。",
+  "pillar3Title": "誇張のない誠実な設計",
+  "pillar3Body": "価格予測や投資助言ではありません。",
+  "rawLabel": "断片的なテクニカル表示",
+  "visualLabel": "動きの視覚的な翻訳",
+  "statesGroupLabel": "リズムの例",
+  "visualFootnote": "視覚表現のイメージ例です。実際の表示は市場の動きに基づきます。",
   "states": [
-    { "label": "均衡", "leftShare": 52, "rightShare": 48, "reading": "双方の値動きが拮抗し、偏りが少ない状態です。" },
-    { "label": "加速", "leftShare": 68, "rightShare": 32, "reading": "直近の値動きで重心が一方へ傾いています。" },
-    { "label": "転換", "leftShare": 39, "rightShare": 61, "reading": "新しい動きで勢いの向きが切り替わります。" }
-  ]
+    {
+      "label": "均衡",
+      "leftShare": 52,
+      "rightShare": 48,
+      "reading": "双方の値動きが拮抗し、偏りが少ない状態です。"
+    },
+    {
+      "label": "加速",
+      "leftShare": 68,
+      "rightShare": 32,
+      "reading": "直近の値動きで重心が一方へ傾いています。"
+    },
+    {
+      "label": "転換",
+      "leftShare": 39,
+      "rightShare": 61,
+      "reading": "新しい動きで勢いの向きが切り替わります。"
+    }
+  ],
+  "showcaseTitle": "ひとつの市場を、4つの明確な視点で捉える。",
+  "showcaseLead": "同じ公開市場シグナルを、リアルタイムの対戦スコアから大口注文フローまで直感的な表示へと翻訳します。",
+  "showcaseTabsLabel": "CriptoVersus プラットフォームの視点",
+  "showcaseModes": [
+    {
+      "id": "arena",
+      "tabLabel": "ライブアリーナ",
+      "title": "実際の暗号資産ペアによるリアルタイム対決",
+      "description": "実際の価格変動に基づくスコアと比較チャートで、2つの資産の勢いを並べて追えます。",
+      "highlights": [
+        "登録・ウォレット接続なしでリアルタイム観戦が可能",
+        "同一サイクル内の騰落率と勢いを直感的に比較",
+        "同じ試合のまま他のビジュアル視点へすぐ切替可能"
+      ],
+      "ctaLabel": "ライブアリーナを見る",
+      "imageAlt": "BTC 対 ETH のリアルタイムスコアと比較チャートを表示する CriptoVersus ライブアリーナの画面。"
+    },
+    {
+      "id": "candle-battles",
+      "tabLabel": "Candle Battles",
+      "title": "5分足ローソクを視覚的なラウンド対決へ",
+      "description": "5分ごとの買い圧力と売り圧力のせめぎ合いを、連続ラウンドと陣地コントロールで把握できます。",
+      "highlights": [
+        "実際の5分足データに基づく決定論的なラウンド進行",
+        "ラウンド履歴とテリトリー比率をひと目で確認",
+        "仕組みをリスクなく試せる公開デモを用意"
+      ],
+      "ctaLabel": "Candle Battles を試す",
+      "imageAlt": "BTC 対 ETH の3対2スコアとテリトリーバーを表示する Candle Battles の画面。"
+    },
+    {
+      "id": "whale-ocean",
+      "tabLabel": "Whale Ocean",
+      "title": "大口注文の流れを3Dの海で可視化",
+      "description": "小口からサメ、クジラ規模の売買ボリュームまで、資産ごとの勢力図として立体的に確認できます。",
+      "highlights": [
+        "注文規模の大きさを直感的なスケールで表現",
+        "買い方向と売り方向の圧力を明確に分離表示",
+        "アリーナ内の進行中マッチから直接開けます"
+      ],
+      "ctaLabel": "Whale Ocean 対応マッチを見る",
+      "imageAlt": "BTCUSDT 対 ETHUSDT の注文フローと出来高ラベルを描く Whale Ocean の3D画面。"
+    },
+    {
+      "id": "stats",
+      "tabLabel": "統計・ランキング",
+      "title": "公開履歴で資産ごとの安定感を比較",
+      "description": "勝率、平均スコア、資産ランキング、終了済みマッチの結果を自由に確認できます。",
+      "highlights": [
+        "試合数・勝敗・合計スコアを公開ランキングで一覧化",
+        "資産別・ペア別のパフォーマンス履歴を検索可能",
+        "ログイン不要・課金壁なしで継続更新"
+      ],
+      "ctaLabel": "公開統計を見る",
+      "imageAlt": "BTC、SOL、ETH、BNB、AVAX、XRP の勝率とスコアを一覧表示する CriptoVersus 統計画面。"
+    }
+  ],
+  "stepsTitle": "まずは見るだけ。登録もウォレット接続も不要です。",
+  "stepsLead": "そのままブラウザから市場の動きを眺め、自分のペースで理解を深められます。",
+  "steps": [
+    {
+      "stepLabel": "1",
+      "title": "ブラウザを開いてすぐ観察",
+      "body": "アカウント作成もアプリ導入もウォレット接続も不要で、公開アリーナをそのまま閲覧できます。"
+    },
+    {
+      "stepLabel": "2",
+      "title": "目的に応じて視点を切り替え",
+      "body": "ライブアリーナ、Candle Battles、Whale Ocean、統計ランキングを行き来して同じ動きを比較できます。"
+    },
+    {
+      "stepLabel": "3",
+      "title": "自分のペースで深掘り",
+      "body": "公開されている採点ルールや履歴を確認し、納得したタイミングで次のステップを選べます。"
+    }
+  ],
+  "stepsNote": "ブラウザから即アクセス · 9言語対応 · 観戦にログイン不要",
+  "metaDescription": "ライブアリーナ、Candle Battles、Whale Ocean 3D、公開統計で実際の暗号資産市場を直感的に観察。登録・ウォレット接続不要。",
+  "trustTitle": "実際の市場シグナル、開かれたルール、誇張のない設計。",
+  "trustLead": "CriptoVersus は公開暗号資産データを分析・学習・エンターテインメントのための透明な視覚表現へ変換します。",
+  "trustPoints": [
+    {
+      "title": "公開市場データソース",
+      "body": "価格変動・ローソク足・注文フローなどの公開シグナルを利用しています（利用可能な場合は Binance 取引ペアを含みますが、提携・承認関係はありません）。"
+    },
+    {
+      "title": "運ではなく決定論的ルール",
+      "body": "スコア、Candle Battles のラウンド、Whale Ocean のスケールは公開された採点ルールに従い実市場の動きを反映します。"
+    },
+    {
+      "title": "価格予測や利益保証は行いません",
+      "body": "本プラットフォームは投資助言や価格予測を提供せず、市場のボラティリティを隠しません。"
+    }
+  ],
+  "trustLinkScoring": "採点ルール",
+  "trustLinkAbout": "CriptoVersus について",
+  "trustLinkRisk": "リスク免責事項",
+  "faqTitle": "よくある質問",
+  "faqItems": [
+    {
+      "question": "CriptoVersus はカジノや運任せのゲームですか？",
+      "answer": "いいえ。スコアや演出はランダムではなく、公開ルールに基づいて暗号資産同士の実際の価格推移と相対的な勢いを反映しています。"
+    },
+    {
+      "question": "アカウント登録やウォレット接続は必要ですか？",
+      "answer": "いいえ。ライブアリーナの観戦、Candle Battles デモ、Whale Ocean、公開統計はすべてブラウザからそのまま閲覧できます。"
+    },
+    {
+      "question": "データはどこから取得し、スコアはどう計算されますか？",
+      "answer": "騰落率、5分足ローソク、注文フローなどの公開市場シグナルを読み取り、文書化された採点ルールに沿って相対的な強さをスコア化します。"
+    },
+    {
+      "question": "価格予測や投資助言を行っていますか？",
+      "answer": "いいえ。CriptoVersus は公開データの視覚化・分析・エンターテインメントを目的としており、投資助言や収益保証ではありません。"
+    },
+    {
+      "question": "どのモードを探索できますか？",
+      "answer": "ライブアリーナでのリアルタイム対決、5分足の Candle Battles、3D大口注文可視化の Whale Ocean、公開ランキング・統計を利用できます。"
+    }
+  ],
+  "faqMoreLabel": "完全版 FAQ ですべての回答を見る",
+  "closingTitle": "市場のリズムを、もっとクリアな視点で。",
+  "closingSubtitle": "登録不要で公開アリーナへ入るか、ブラウザで Candle Battles を試してみてください。",
+  "closingPrimaryCta": "今すぐアリーナを見る",
+  "closingSecondaryCta": "Candle Battles を試す",
+  "footerTagline": "実際の暗号資産市場の動きを、視覚的にわかりやすく。",
+  "footerPlatformHeading": "プラットフォーム",
+  "footerTransparencyHeading": "透明性とルール",
+  "footerCommunityHeading": "コミュニティ",
+  "footerLanguagesLabel": "言語",
+  "footerLinks": {
+    "arena": "ライブアリーナ",
+    "candleBattles": "Candle Battles",
+    "stats": "統計",
+    "tv": "CriptoVersus TV",
+    "howItWorks": "仕組み",
+    "scoringRules": "採点ルール",
+    "faq": "FAQ",
+    "about": "概要",
+    "riskDisclaimer": "リスク免責事項",
+    "roadmap": "ロードマップ"
+  },
+  "footerDisclaimer": "CriptoVersus は公開市場データを視覚化・分析・エンターテインメント目的で利用しています。Binance と提携しておらず、投資助言は行いません。"
 }

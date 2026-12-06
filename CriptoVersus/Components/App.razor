@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 @inject IHttpContextAccessor HttpContextAccessor
 @using CriptoVersus.Web.Services
+@using static Microsoft.AspNetCore.Components.Web.RenderMode
 @inject AppCultureService AppCulture
 @inject NavigationManager Nav
+@inject RouteLocalizationService RouteLocalization
 @inject LocalizationService L
 @inject IConfiguration Config
 @inject StaticAssetVersionService AssetVersion
@@ -13,19 +15,31 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="cv-api-base-url" content="@Config["Api:BaseUrl"]" />
     <base href="/" />
-    <link rel="stylesheet" href="bootstrap/bootstrap.min.css" />
-    <link rel="stylesheet" href="@AssetVersion.VersionedUrl("app.css")" />
-    <link rel="stylesheet" href="@AssetVersion.VersionedUrl("CriptoVersus.Web.styles.css")" />
+    @if (IsStaticLanding)
+    {
+        <style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:#000}</style>
+        <link rel="modulepreload" href="/js/dist/landing/gatewayFlow.js?v=20261206" fetchpriority="high" />
+        <link rel="stylesheet" href="@AssetVersion.VersionedUrl("app.css")" />
+        <link rel="stylesheet" href="@AssetVersion.VersionedUrl("CriptoVersus.Web.styles.css")" />
+    }
+    else
+    {
+        <link rel="stylesheet" href="bootstrap/bootstrap.min.css" />
+        <link rel="stylesheet" href="@AssetVersion.VersionedUrl("app.css")" />
+        <link rel="stylesheet" href="@AssetVersion.VersionedUrl("CriptoVersus.Web.styles.css")" />
+    }
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2" />
     <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png?v=2" />
     <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png?v=2" />
     <link rel="icon" type="image/png" href="favicon.png?v=2" />
     <link rel="icon" href="favicon.ico?v=2" />
     <link rel="manifest" href="site.webmanifest?v=2" />
-    <link rel="stylesheet"
-          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <meta name="theme-color" content="#185957" />
-    <meta charset="utf-8" />
+    @if (!IsStaticLanding)
+    {
+        <link rel="stylesheet"
+              href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    }
+    <meta name="theme-color" content="@(IsStaticLanding ? "#000000" : "#185957")" />
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-4B737GWQYX"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
@@ -46,67 +60,93 @@
 </head>
 
 <body>
-    <Routes @rendermode="InteractiveServer" />
-    <div id="components-reconnect-modal" class="components-reconnect-hide" data-nosnippet data-reconnect-culture="@ReconnectCulture">
-        <div class="cv-reconnect-overlay" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="cv-reconnect-backdrop"></div>
-            <div class="cv-reconnect-card">
-                <div class="cv-reconnect-card__glow cv-reconnect-card__glow--green"></div>
-                <div class="cv-reconnect-card__glow cv-reconnect-card__glow--violet"></div>
-                <div class="cv-reconnect-card__eyebrow" data-reconnect-key="eyebrow">@L.T("reconnect.eyebrow", ReconnectCulture)</div>
-                <div class="cv-reconnect-card__spinner" aria-hidden="true">
-                    <span></span>
-                    <span></span>
-                    <span></span>
+    <Routes @rendermode="PageRenderMode" />
+    @if (IsStaticLanding)
+    {
+        <script type="module" async src="/js/dist/landing/gatewayFlow.js?v=20261206"></script>
+        <script type="module" src="/js/dist/landing/landingScroll.js?v=20261206-3"></script>
+        <script src="/js/cvAnalytics.js" defer></script>
+    }
+    else
+    {
+        <div id="components-reconnect-modal" class="components-reconnect-hide" data-nosnippet data-reconnect-culture="@ReconnectCulture">
+            <div class="cv-reconnect-overlay" role="alert" aria-live="assertive" aria-atomic="true">
+                <div class="cv-reconnect-backdrop"></div>
+                <div class="cv-reconnect-card">
+                    <div class="cv-reconnect-card__glow cv-reconnect-card__glow--green"></div>
+                    <div class="cv-reconnect-card__glow cv-reconnect-card__glow--violet"></div>
+                    <div class="cv-reconnect-card__eyebrow" data-reconnect-key="eyebrow">@L.T("reconnect.eyebrow", ReconnectCulture)</div>
+                    <div class="cv-reconnect-card__spinner" aria-hidden="true">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                    <h2 class="cv-reconnect-card__title" data-reconnect-key="title">@L.T("reconnect.title", ReconnectCulture)</h2>
+                    <p class="cv-reconnect-card__body" data-reconnect-key="connectionLost">@L.T("reconnect.connectionLost", ReconnectCulture)</p>
+                    <div class="cv-reconnect-card__attempts">
+                        <span data-reconnect-key="attempt">@L.T("reconnect.attempt", ReconnectCulture)</span>
+                        <strong class="components-reconnect-current-attempt">1</strong>
+                        <span data-reconnect-key="of">@L.T("reconnect.of", ReconnectCulture)</span>
+                        <strong class="components-reconnect-max-retries">?</strong>
+                    </div>
+                    <div class="cv-reconnect-card__status">
+                        <span class="cv-reconnect-status cv-reconnect-status--retrying" data-reconnect-key="retrying">@L.T("reconnect.retrying", ReconnectCulture)</span>
+                        <span class="cv-reconnect-status cv-reconnect-status--failed" data-reconnect-key="failed">@L.T("reconnect.failed", ReconnectCulture)</span>
+                        <span class="cv-reconnect-status cv-reconnect-status--rejected" data-reconnect-key="rejected">@L.T("reconnect.rejected", ReconnectCulture)</span>
+                        <span class="cv-reconnect-status cv-reconnect-status--paused" data-reconnect-key="paused">@L.T("reconnect.paused", ReconnectCulture)</span>
+                    </div>
+                    <button type="button"
+                            class="cv-reconnect-card__button"
+                            onclick="window.location.reload()">
+                        @L.T("reconnect.reload", ReconnectCulture)
+                    </button>
                 </div>
-                <h2 class="cv-reconnect-card__title" data-reconnect-key="title">@L.T("reconnect.title", ReconnectCulture)</h2>
-                <p class="cv-reconnect-card__body" data-reconnect-key="connectionLost">@L.T("reconnect.connectionLost", ReconnectCulture)</p>
-                <div class="cv-reconnect-card__attempts">
-                    <span data-reconnect-key="attempt">@L.T("reconnect.attempt", ReconnectCulture)</span>
-                    <strong class="components-reconnect-current-attempt">1</strong>
-                    <span data-reconnect-key="of">@L.T("reconnect.of", ReconnectCulture)</span>
-                    <strong class="components-reconnect-max-retries">?</strong>
-                </div>
-                <div class="cv-reconnect-card__status">
-                    <span class="cv-reconnect-status cv-reconnect-status--retrying" data-reconnect-key="retrying">@L.T("reconnect.retrying", ReconnectCulture)</span>
-                    <span class="cv-reconnect-status cv-reconnect-status--failed" data-reconnect-key="failed">@L.T("reconnect.failed", ReconnectCulture)</span>
-                    <span class="cv-reconnect-status cv-reconnect-status--rejected" data-reconnect-key="rejected">@L.T("reconnect.rejected", ReconnectCulture)</span>
-                    <span class="cv-reconnect-status cv-reconnect-status--paused" data-reconnect-key="paused">@L.T("reconnect.paused", ReconnectCulture)</span>
-                </div>
-                <button type="button"
-                        class="cv-reconnect-card__button"
-                        onclick="window.location.reload()">
-                    @L.T("reconnect.reload", ReconnectCulture)
-                </button>
             </div>
         </div>
-    </div>
-    <script src="/js/solanaweb3.js?v=20260506"></script>
-    <script src="/js/solanaWalletInterop.js?v=20260511"></script>
-    <script src="/js/userTime.js"></script>
-    <script src="/js/toast.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
-    <script src="/js/tvNarrationAnimations.js?v=20260514"></script>
-    <script src="/js/tvReplayEngine.js?v=20260521-1"></script>
-    <script src="/js/criptoversus-stats-charts.js"></script>
-    <script src="/js/tokenomicsCharts.js"></script>
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-    <script src="/js/communityMatchModal.js?v=20260717" defer></script>
-    <script src="_framework/blazor.web.js"></script>
-    <script src="/js/blazor-reconnect.js"></script>
-    <script src="/js/cvAnalytics.js"></script>
-    <script src="/js/cvFollowedMatches.js"></script>
-    <script src="/js/cvPush.js?v=20260912-asset-alert-2"></script>
+        <script src="/js/solanaweb3.js?v=20260506"></script>
+        <script src="/js/solanaWalletInterop.js?v=20260511"></script>
+        <script src="/js/userTime.js"></script>
+        <script src="/js/toast.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+        <script src="/js/tvNarrationAnimations.js?v=20260514"></script>
+        <script src="/js/tvReplayEngine.js?v=20260521-1"></script>
+        <script src="/js/criptoversus-stats-charts.js"></script>
+        <script src="/js/tokenomicsCharts.js"></script>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+        <script src="/js/communityMatchModal.js?v=20260717" defer></script>
+        <script src="_framework/blazor.web.js"></script>
+        <script src="/js/blazor-reconnect.js"></script>
+        <script src="/js/cvAnalytics.js"></script>
+        <script src="/js/cvFollowedMatches.js"></script>
+        <script src="/js/cvPush.js?v=20260912-asset-alert-2"></script>
 
-   
-    <script type="module" src="/js/dist/interop/blazor.js"></script>
+       
+        <script type="module" src="/js/dist/interop/blazor.js"></script>
+    }
 
 
 </body>
 
 @code {
-    private string ReconnectCulture => AppCulture.ResolveNavigationCulture(Nav, HttpContextAccessor.HttpContext);
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private bool IsStaticLanding
+    {
+        get
+        {
+            var path = (HttpContext ?? HttpContextAccessor.HttpContext)?.Request.Path.Value;
+            if (string.IsNullOrWhiteSpace(path))
+                path = "/" + Nav.ToBaseRelativePath(Nav.Uri);
+
+            return RouteLocalization.IsLandingPath(path);
+        }
+    }
+
+    private IComponentRenderMode? PageRenderMode => IsStaticLanding ? null : InteractiveServer;
+
+    private string ReconnectCulture => AppCulture.ResolveNavigationCulture(Nav, HttpContext ?? HttpContextAccessor.HttpContext);
 
     private string SupportedLanguagesJson => System.Text.Json.JsonSerializer.Serialize(
         AppCulture.SupportedLanguages.Select(language => new

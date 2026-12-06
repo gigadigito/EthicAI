@@ -1,40 +1,58 @@
 @page "/landing"
 @page "/{culture}/landing"
 @layout CriptoVersus.Web.Components.Layout.BlankLayout
+@using System.Text.Json
 @using CriptoVersus.Web.Components.Shared
 @using CriptoVersus.Web.Services
-@using Microsoft.JSInterop
 @inject IHttpContextAccessor HttpContextAccessor
 @inject AppCultureService AppCulture
 @inject NavigationManager Nav
 @inject RouteLocalizationService RouteLocalization
 @inject LocalizationService L
 @inject IConfiguration Config
-@inject IJSRuntime JS
-@implements IAsyncDisposable
 
 <PageTitle>@CurrentCopy.PageTitle</PageTitle>
 <HeadContent>
-    <meta name="description" content="@CurrentCopy.Subtitle" />
+    <meta name="robots" content="index, follow" />
+    <meta name="description" content="@MetaDescription" />
     <link rel="canonical" href="@CanonicalUrl" />
     <link rel="alternate" hreflang="x-default" href="@EnglishUrl" />
     <meta property="og:title" content="@CurrentCopy.PageTitle" />
-    <meta property="og:description" content="@CurrentCopy.Subtitle" />
+    <meta property="og:description" content="@MetaDescription" />
     <meta property="og:url" content="@CanonicalUrl" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CriptoVersus" />
+    <meta property="og:locale" content="@AppCulture.ToOgLocale(CurrentCulture)" />
+    <meta property="og:locale:alternate" content="@AppCulture.GetAlternateOgLocale(CurrentCulture)" />
     <meta property="og:image" content="@SocialImageUrl" />
+    <meta property="og:image:secure_url" content="@SocialImageUrl" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="@CurrentCopy.PageTitle" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="@CurrentCopy.PageTitle" />
-    <meta name="twitter:description" content="@CurrentCopy.Subtitle" />
+    <meta name="twitter:description" content="@MetaDescription" />
     <meta name="twitter:image" content="@SocialImageUrl" />
+    <meta name="twitter:image:alt" content="@CurrentCopy.PageTitle" />
+    <script type="application/ld+json">@((MarkupString)StructuredDataJson)</script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" />
+    <link rel="preload"
+          as="style"
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" />
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap"
+          media="print"
+          onload="this.media='all'" />
+    <noscript>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" />
+    </noscript>
 </HeadContent>
 
 <LocalizedSeoAlternates />
 
-<main @ref="_pageRef" class="landing-page">
+<main data-landing-page data-landing-culture="@CurrentCulture" class="landing-page">
     <section class="landing-hero" aria-labelledby="landing-hero-title">
         <div class="landing-hero__canvas" aria-hidden="true">
             <GatewayFlow />
@@ -76,7 +94,7 @@
         <div class="landing-hero__sub">
             <p class="landing-hero__subtitle">@CurrentCopy.Subtitle</p>
             <div class="landing-hero__actions">
-                <a class="landing-hero__cta" href="@HomeHref" onclick="CvAnalytics.trackLandingExploreClick('@CurrentCulture')">
+                <a class="landing-hero__cta" href="@HomeHref" onclick="if(window.CvAnalytics)CvAnalytics.trackLandingExploreClick('@CurrentCulture','hero')">
                     <span>@CurrentCopy.Cta</span>
                     <svg class="landing-hero__cta-icon"
                          viewBox="0 0 20 20"
@@ -127,7 +145,7 @@
                     <code class="landing-translation__raw-line">BTC/ETH · RSI(14) 58.4 · EMA 9/21 · VOL 24H · SPREAD 0.04</code>
                 </div>
 
-                <div class="landing-translation__visual">
+                <div class="landing-translation__visual" data-visual-states>
                     <div class="landing-translation__visual-head">
                         <span class="landing-translation__visual-label">@CurrentCopy.VisualLabel</span>
                         <div class="landing-translation__states"
@@ -138,9 +156,12 @@
                                 var index = i;
                                 var state = CurrentStates[i];
                                 <button type="button"
-                                        class="landing-translation__state-btn @(_selectedVisualState == index ? "is-active" : null)"
-                                        aria-pressed="@(_selectedVisualState == index ? "true" : "false")"
-                                        @onclick="() => SelectVisualState(index)">
+                                        class="landing-translation__state-btn @(DefaultVisualStateIndex == index ? "is-active" : null)"
+                                        aria-pressed="@(DefaultVisualStateIndex == index ? "true" : "false")"
+                                        data-visual-state-btn
+                                        data-left="@state.LeftShare"
+                                        data-right="@state.RightShare"
+                                        data-reading="@state.Reading">
                                     @state.Label
                                 </button>
                             }
@@ -150,22 +171,24 @@
                     <div class="landing-translation__duel">
                         <div class="landing-translation__side landing-translation__side--left">
                             <span class="landing-translation__asset-name">Bitcoin</span>
-                            <span class="landing-translation__asset-share">@ActiveState.LeftShare%</span>
+                            <span class="landing-translation__asset-share" data-visual-left-share>@ActiveState.LeftShare%</span>
                         </div>
                         <div class="landing-translation__side landing-translation__side--right">
-                            <span class="landing-translation__asset-share">@ActiveState.RightShare%</span>
+                            <span class="landing-translation__asset-share" data-visual-right-share>@ActiveState.RightShare%</span>
                             <span class="landing-translation__asset-name">Ethereum</span>
                         </div>
                     </div>
 
                     <div class="landing-translation__meter" aria-hidden="true">
                         <span class="landing-translation__meter-left"
+                              data-visual-meter-left
                               style="width: @ActiveState.LeftShare%"></span>
                         <span class="landing-translation__meter-right"
+                              data-visual-meter-right
                               style="width: @ActiveState.RightShare%"></span>
                     </div>
 
-                    <p class="landing-translation__reading" aria-live="polite">
+                    <p class="landing-translation__reading" aria-live="polite" data-visual-reading>
                         @ActiveState.Reading
                     </p>
                 </div>
@@ -176,10 +199,349 @@
             </div>
         </div>
     </section>
+
+    @if (CurrentShowcaseModes.Count > 0)
+    {
+        <section class="landing-showcase" aria-labelledby="landing-showcase-title" data-landing-showcase>
+            <div class="landing-showcase__inner">
+                <header class="landing-showcase__header">
+                    <h2 id="landing-showcase-title" class="landing-showcase__title">
+                        @CurrentCopy.ShowcaseTitle
+                    </h2>
+                    <p class="landing-showcase__lead">
+                        @CurrentCopy.ShowcaseLead
+                    </p>
+                </header>
+
+                <div class="landing-showcase__tabs"
+                     role="tablist"
+                     aria-label="@CurrentCopy.ShowcaseTabsLabel">
+                    @for (var i = 0; i < CurrentShowcaseModes.Count; i++)
+                    {
+                        var mode = CurrentShowcaseModes[i];
+                        var isSelected = i == 0;
+                        <button type="button"
+                                id="@($"showcase-tab-{mode.Id}")"
+                                role="tab"
+                                class="landing-showcase__tab @(isSelected ? "is-active" : null)"
+                                aria-selected="@(isSelected ? "true" : "false")"
+                                aria-controls="@($"showcase-panel-{mode.Id}")"
+                                tabindex="@(isSelected ? 0 : -1)"
+                                data-showcase-tab="@mode.Id">
+                            @mode.TabLabel
+                        </button>
+                    }
+                </div>
+
+                <div class="landing-showcase__panels">
+                    @for (var i = 0; i < CurrentShowcaseModes.Count; i++)
+                    {
+                        var mode = CurrentShowcaseModes[i];
+                        var isSelected = i == 0;
+                        <div id="@($"showcase-panel-{mode.Id}")"
+                             role="tabpanel"
+                             aria-labelledby="@($"showcase-tab-{mode.Id}")"
+                             class="landing-showcase__panel @(isSelected ? "is-active" : null)"
+                             data-showcase-panel="@mode.Id"
+                             hidden="@(!isSelected)">
+                            <figure class="landing-showcase__frame">
+                                <img src="@GetShowcaseImagePath(mode.Id)"
+                                     alt="@mode.ImageAlt"
+                                     width="1280"
+                                     height="720"
+                                     loading="lazy"
+                                     decoding="async" />
+                            </figure>
+
+                            <div class="landing-showcase__detail">
+                                <h3 class="landing-showcase__mode-title">@mode.Title</h3>
+                                <p class="landing-showcase__mode-desc">@mode.Description</p>
+
+                                @if (mode.Highlights is { Count: > 0 })
+                                {
+                                    <ul class="landing-showcase__highlights">
+                                        @foreach (var point in mode.Highlights)
+                                        {
+                                            <li>@point</li>
+                                        }
+                                    </ul>
+                                }
+
+                                <a class="landing-showcase__cta"
+                                   href="@GetShowcaseHref(mode.Id)"
+                                   onclick="if(window.CvAnalytics)CvAnalytics.trackLandingExploreClick('@CurrentCulture','@($"showcase_{mode.Id}")')">
+                                    <span>@mode.CtaLabel</span>
+                                    <svg class="landing-showcase__cta-icon"
+                                         viewBox="0 0 20 20"
+                                         width="17"
+                                         height="17"
+                                         fill="none"
+                                         aria-hidden="true">
+                                        <path d="M4.5 10h11m0 0-4.5-4.5M15.5 10l-4.5 4.5"
+                                              stroke="currentColor"
+                                              stroke-width="1.75"
+                                              stroke-linecap="round"
+                                              stroke-linejoin="round" />
+                                    </svg>
+                                </a>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (CurrentSteps.Count > 0)
+    {
+        <section class="landing-steps" aria-labelledby="landing-steps-title">
+            <div class="landing-steps__inner">
+                <header class="landing-steps__header">
+                    <h2 id="landing-steps-title" class="landing-steps__title">
+                        @CurrentCopy.StepsTitle
+                    </h2>
+                    <p class="landing-steps__lead">
+                        @CurrentCopy.StepsLead
+                    </p>
+                </header>
+
+                <ol class="landing-steps__list">
+                    @foreach (var step in CurrentSteps)
+                    {
+                        <li class="landing-steps__item">
+                            <span class="landing-steps__index" aria-hidden="true">@step.StepLabel</span>
+                            <h3 class="landing-steps__item-title">@step.Title</h3>
+                            <p class="landing-steps__item-body">@step.Body</p>
+                        </li>
+                    }
+                </ol>
+
+                @if (!string.IsNullOrWhiteSpace(CurrentCopy.StepsNote))
+                {
+                    <p class="landing-steps__note">@CurrentCopy.StepsNote</p>
+                }
+            </div>
+        </section>
+    }
+
+    @if (CurrentTrustPoints.Count > 0 || CurrentFaqItems.Count > 0)
+    {
+        <section class="landing-trust" aria-labelledby="landing-trust-title">
+            <div class="landing-trust__inner">
+                <div class="landing-trust__governance">
+                    <h2 id="landing-trust-title" class="landing-trust__title">
+                        @CurrentCopy.TrustTitle
+                    </h2>
+                    <p class="landing-trust__lead">
+                        @CurrentCopy.TrustLead
+                    </p>
+
+                    <dl class="landing-trust__points">
+                        @foreach (var point in CurrentTrustPoints)
+                        {
+                            <div class="landing-trust__point">
+                                <dt>@point.Title</dt>
+                                <dd>@point.Body</dd>
+                            </div>
+                        }
+                    </dl>
+
+                    <div class="landing-trust__links">
+                        <a href="@ScoringRulesHref">@CurrentCopy.TrustLinkScoring</a>
+                        <a href="@AboutHref">@CurrentCopy.TrustLinkAbout</a>
+                        <a href="@RiskDisclaimerHref">@CurrentCopy.TrustLinkRisk</a>
+                    </div>
+                </div>
+
+                @if (CurrentFaqItems.Count > 0)
+                {
+                    <div class="landing-faq">
+                        <h3 class="landing-faq__heading">@CurrentCopy.FaqTitle</h3>
+                        <div class="landing-faq__list">
+                            @foreach (var item in CurrentFaqItems)
+                            {
+                                <details class="landing-faq__item">
+                                    <summary class="landing-faq__question">
+                                        <span>@item.Question</span>
+                                        <span class="landing-faq__toggle" aria-hidden="true"></span>
+                                    </summary>
+                                    <p class="landing-faq__answer">@item.Answer</p>
+                                </details>
+                            }
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(CurrentCopy.FaqMoreLabel))
+                        {
+                            <a class="landing-faq__more" href="@FaqHref">
+                                <span>@CurrentCopy.FaqMoreLabel</span>
+                                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+                                    <path d="M4.5 10h11m0 0-4.5-4.5M15.5 10l-4.5 4.5"
+                                          stroke="currentColor"
+                                          stroke-width="1.75"
+                                          stroke-linecap="round"
+                                          stroke-linejoin="round" />
+                                </svg>
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(CurrentCopy.ClosingTitle))
+    {
+        <section class="landing-closing" aria-labelledby="landing-closing-title">
+            <div class="landing-closing__inner">
+                <h2 id="landing-closing-title" class="landing-closing__title">
+                    @CurrentCopy.ClosingTitle
+                </h2>
+                <p class="landing-closing__subtitle">
+                    @CurrentCopy.ClosingSubtitle
+                </p>
+                <div class="landing-closing__actions">
+                    <a class="landing-hero__cta"
+                       href="@HomeHref"
+                       onclick="if(window.CvAnalytics)CvAnalytics.trackLandingExploreClick('@CurrentCulture','closing')">
+                        <span>@CurrentCopy.ClosingPrimaryCta</span>
+                        <svg class="landing-hero__cta-icon"
+                             viewBox="0 0 20 20"
+                             width="18"
+                             height="18"
+                             fill="none"
+                             aria-hidden="true">
+                            <path d="M4.5 10h11m0 0-4.5-4.5M15.5 10l-4.5 4.5"
+                                  stroke="currentColor"
+                                  stroke-width="1.75"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round" />
+                        </svg>
+                    </a>
+                    <a class="landing-closing__secondary" href="@CandleBattlesDemoHref">
+                        @CurrentCopy.ClosingSecondaryCta
+                    </a>
+                </div>
+            </div>
+        </section>
+    }
+
+    @if (CurrentCopy.FooterLinks is not null)
+    {
+        <footer class="landing-footer">
+            <div class="landing-footer__inner">
+                <div class="landing-footer__top">
+                    <div class="landing-footer__brand-col">
+                        <a class="landing-hero__brand" href="@HomeHref" aria-label="CriptoVersus">
+                            <svg class="landing-hero__brand-mark"
+                                 viewBox="0 0 101.63 80.14"
+                                 fill="currentColor"
+                                 aria-hidden="true">
+                                <path d="m7.92,3.82c7.12-.03,14.25-.06,21.37-.09,5.74,11.2,11.48,22.41,17.21,33.61l-9.97,20.13L7.92,3.82Z" />
+                                <path d="m67.78,3.82c-1.16,0-2.32,0-3.48,0l-1.62,3.12-1.39-1.1h-26.45l-1.38,1.1-1.58-3.12c-1.27,0-2.54,0-3.81,0l4.76-3.82c10.32,0,20.65,0,30.97,0,1.33,1.27,2.65,2.54,3.98,3.82Z" />
+                                <polygon points="88.73 3.82 67.78 3.82 50.28 36.95 59.81 36.95 44.71 65.33 55.86 65.33 88.73 3.82" />
+                                <polygon points="48.37 39.96 53.88 39.96 33.55 80.14 28.21 80.14 48.37 39.96" />
+                                <path d="m23.44,64.14c-1.24,1.6-2.47,3.2-3.71,4.8,3.21,2.96,6.42,5.92,9.64,8.88.93-1.85,1.85-3.7,2.78-5.54l-8.71-8.13Z" />
+                                <path d="m88.83,49.29c.14,2.64.28,5.28.42,7.93-3.01,2.81-6.02,5.62-9.03,8.43,2.87-5.45,5.74-10.9,8.61-16.36Z" />
+                                <polygon points="87.14 21.27 89.44 22.54 68.64 63.09 66.36 61.93 61.79 70.88 60.28 70.3 64.94 61.19 62.71 60.05 83.98 19.52 85.77 20.51 92.58 7.2 93.74 8.37 87.14 21.27" />
+                                <polygon points="95.37 26.85 98.03 28 77.23 68.44 65.03 80.14 37.49 80.14 40.63 74.3 67.17 74.3 92.1 25.45 93.84 26.2 100.59 12.9 101.63 13.95 95.37 26.85" />
+                                <path d="m14.22,18.06c-2.1,1.99-4.2,3.98-6.3,5.96l-.54,28.89c2.12-1.59,4.25-3.19,6.37-4.78v-19.11l4.31-4.05c-1.28-2.3-2.56-4.61-3.85-6.91Z" />
+                                <path d="m20.69,33.75l-13.33,19.15-2.15-1.49c-1.29,1.88-2.59,3.76-3.88,5.64l-1.33-.92c1.28-1.9,2.56-3.79,3.84-5.68l-2.05-1.42,13.33-19.15,1.8,1.25c.83-1.23,1.66-2.46,2.5-3.69.37.57.74,1.15,1.1,1.72-.69,1.01-1.39,2.02-2.08,3.02l2.25,1.56Z" />
+                                <path d="m23.62,42.83l1.72,1.2-14.26,20.49-1.72-1.2c-2.21,3.18-4.42,6.36-6.63,9.53l-1.41-.98c2.2-3.19,4.39-6.38,6.58-9.57l-1.74-1.21,14.26-20.49,1.63,1.14c.81-1.17,1.61-2.34,2.42-3.51.34.63.69,1.26,1.02,1.9-.63.9-1.25,1.8-1.88,2.7Z" />
+                                <path d="m31.5,49.94c-4.17,6.1-8.35,12.2-12.53,18.3-.56-.52-1.13-1.04-1.69-1.56l-1.98,2.85-1.45-1.01c.69-1.02,1.39-2.06,2.09-3.08-.52-.48-1.04-.95-1.55-1.43,4.07-5.83,8.14-11.66,12.21-17.49l1.46,1.01c.44-.65.88-1.3,1.32-1.95.4.66.81,1.33,1.21,1.99l-.81,1.17,1.73,1.21Z" />
+                            </svg>
+                            <span class="landing-hero__brand-name">CriptoVersus</span>
+                        </a>
+                        <p class="landing-footer__tagline">@CurrentCopy.FooterTagline</p>
+                    </div>
+
+                    <div class="landing-footer__columns">
+                        <nav class="landing-footer__col" aria-label="@CurrentCopy.FooterPlatformHeading">
+                            <h3 class="landing-footer__col-title">@CurrentCopy.FooterPlatformHeading</h3>
+                            <ul>
+                                <li><a href="@HomeHref">@CurrentCopy.FooterLinks.Arena</a></li>
+                                <li><a href="@CandleBattlesDemoHref">@CurrentCopy.FooterLinks.CandleBattles</a></li>
+                                <li><a href="@StatsHref">@CurrentCopy.FooterLinks.Stats</a></li>
+                                <li><a href="@TvHref">@CurrentCopy.FooterLinks.Tv</a></li>
+                                <li><a href="@HowItWorksHref">@CurrentCopy.FooterLinks.HowItWorks</a></li>
+                            </ul>
+                        </nav>
+
+                        <nav class="landing-footer__col" aria-label="@CurrentCopy.FooterTransparencyHeading">
+                            <h3 class="landing-footer__col-title">@CurrentCopy.FooterTransparencyHeading</h3>
+                            <ul>
+                                <li><a href="@ScoringRulesHref">@CurrentCopy.FooterLinks.ScoringRules</a></li>
+                                <li><a href="@FaqHref">@CurrentCopy.FooterLinks.Faq</a></li>
+                                <li><a href="@AboutHref">@CurrentCopy.FooterLinks.About</a></li>
+                                <li><a href="@RiskDisclaimerHref">@CurrentCopy.FooterLinks.RiskDisclaimer</a></li>
+                                <li><a href="@RoadmapHref">@CurrentCopy.FooterLinks.Roadmap</a></li>
+                            </ul>
+                        </nav>
+
+                        <nav class="landing-footer__col" aria-label="@CurrentCopy.FooterCommunityHeading">
+                            <h3 class="landing-footer__col-title">@CurrentCopy.FooterCommunityHeading</h3>
+                            <ul>
+                                <li><a href="https://www.youtube.com/@@Criptoversus-i7d" target="_blank" rel="noopener noreferrer">YouTube</a></li>
+                                <li><a href="https://x.com/criptoversus" target="_blank" rel="noopener noreferrer">X</a></li>
+                                <li><a href="https://t.me/criptoversus" target="_blank" rel="noopener noreferrer">Telegram</a></li>
+                            </ul>
+                        </nav>
+                    </div>
+                </div>
+
+                <nav class="landing-footer__languages" aria-label="@CurrentCopy.FooterLanguagesLabel">
+                    <span class="landing-footer__lang-label">@CurrentCopy.FooterLanguagesLabel</span>
+                    <div class="landing-footer__lang-list">
+                        @foreach (var lang in AppCulture.SupportedLanguages)
+                        {
+                            var isCurrent = string.Equals(lang.RouteCulture, CurrentCulture, StringComparison.OrdinalIgnoreCase);
+                            <a class="landing-footer__lang-link @(isCurrent ? "is-current" : null)"
+                               href="@RouteLocalization.BuildLandingPath(lang.RouteCulture)"
+                               hreflang="@lang.Culture"
+                               aria-current="@(isCurrent ? "page" : null)">
+                                @lang.NativeName
+                            </a>
+                        }
+                    </div>
+                </nav>
+
+                <div class="landing-footer__bottom">
+                    <p class="landing-footer__disclaimer">@CurrentCopy.FooterDisclaimer</p>
+                    <p class="landing-footer__copyright">© @DateTime.UtcNow.Year CriptoVersus</p>
+                </div>
+            </div>
+        </footer>
+    }
 </main>
 
 @code {
     private sealed record VisualState(string Label, int LeftShare, int RightShare, string Reading);
+
+    private sealed record ShowcaseMode(
+        string Id,
+        string TabLabel,
+        string Title,
+        string Description,
+        IReadOnlyList<string>? Highlights,
+        string CtaLabel,
+        string ImageAlt);
+
+    private sealed record JourneyStep(string StepLabel, string Title, string Body);
+
+    private sealed record TrustPoint(string Title, string Body);
+
+    private sealed record FaqItem(string Question, string Answer);
+
+    private sealed record FooterLinksCopy(
+        string Arena,
+        string CandleBattles,
+        string Stats,
+        string Tv,
+        string HowItWorks,
+        string ScoringRules,
+        string Faq,
+        string About,
+        string RiskDisclaimer,
+        string Roadmap);
 
     private sealed record HeroCopy(
         string PageTitle,
@@ -202,54 +564,38 @@
         string VisualLabel,
         string StatesGroupLabel,
         string VisualFootnote,
-        IReadOnlyList<VisualState> States);
+        IReadOnlyList<VisualState> States,
+        string? ShowcaseTitle = null,
+        string? ShowcaseLead = null,
+        string? ShowcaseTabsLabel = null,
+        IReadOnlyList<ShowcaseMode>? ShowcaseModes = null,
+        string? StepsTitle = null,
+        string? StepsLead = null,
+        IReadOnlyList<JourneyStep>? Steps = null,
+        string? StepsNote = null,
+        string? MetaDescription = null,
+        string? TrustTitle = null,
+        string? TrustLead = null,
+        IReadOnlyList<TrustPoint>? TrustPoints = null,
+        string? TrustLinkScoring = null,
+        string? TrustLinkAbout = null,
+        string? TrustLinkRisk = null,
+        string? FaqTitle = null,
+        IReadOnlyList<FaqItem>? FaqItems = null,
+        string? FaqMoreLabel = null,
+        string? ClosingTitle = null,
+        string? ClosingSubtitle = null,
+        string? ClosingPrimaryCta = null,
+        string? ClosingSecondaryCta = null,
+        string? FooterTagline = null,
+        string? FooterPlatformHeading = null,
+        string? FooterTransparencyHeading = null,
+        string? FooterCommunityHeading = null,
+        string? FooterLanguagesLabel = null,
+        FooterLinksCopy? FooterLinks = null,
+        string? FooterDisclaimer = null);
 
-    private int _selectedVisualState = 1;
-    private ElementReference _pageRef;
-    private IJSObjectReference? _scrollModule;
-    private bool _scrollMounted;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            _scrollModule = await JS.InvokeAsync<IJSObjectReference>(
-                "import",
-                "/js/dist/landing/landingScroll.js?v=20261115");
-            await _scrollModule.InvokeVoidAsync("mountLandingScroll", _pageRef);
-            _scrollMounted = true;
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_scrollModule is not null)
-        {
-            try
-            {
-                if (_scrollMounted)
-                {
-                    await _scrollModule.InvokeVoidAsync("destroyLandingScroll", _pageRef);
-                }
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            finally
-            {
-                await _scrollModule.DisposeAsync();
-                _scrollModule = null;
-            }
-        }
-    }
-
-    private void SelectVisualState(int index)
-    {
-        if (index >= 0 && index < CurrentStates.Count)
-        {
-            _selectedVisualState = index;
-        }
-    }
+    private const int DefaultVisualStateIndex = 1;
 
     private static readonly IReadOnlyDictionary<string, HeroCopy> LegacyCopy =
         new Dictionary<string, HeroCopy>(StringComparer.OrdinalIgnoreCase)
@@ -510,18 +856,160 @@
 
     private IReadOnlyList<VisualState> CurrentStates => CurrentCopy.States;
 
+    private IReadOnlyList<ShowcaseMode> CurrentShowcaseModes => CurrentCopy.ShowcaseModes ?? Array.Empty<ShowcaseMode>();
+
+    private IReadOnlyList<JourneyStep> CurrentSteps => CurrentCopy.Steps ?? Array.Empty<JourneyStep>();
+
+    private IReadOnlyList<TrustPoint> CurrentTrustPoints => CurrentCopy.TrustPoints ?? Array.Empty<TrustPoint>();
+
+    private IReadOnlyList<FaqItem> CurrentFaqItems => CurrentCopy.FaqItems ?? Array.Empty<FaqItem>();
+
     private VisualState ActiveState =>
-        CurrentStates[Math.Clamp(_selectedVisualState, 0, CurrentStates.Count - 1)];
+        CurrentStates[Math.Clamp(DefaultVisualStateIndex, 0, CurrentStates.Count - 1)];
 
     private string HomeHref => RouteLocalization.BuildHomePath(CurrentCulture);
 
     private string AboutHref => RouteLocalization.BuildAboutPath(CurrentCulture);
 
+    private string CandleBattlesDemoHref => RouteLocalization.BuildCandleBattlesDemoPath(CurrentCulture);
+
+    private string StatsHref => RouteLocalization.BuildStatsPath(CurrentCulture);
+
+    private string TvHref => RouteLocalization.BuildTvPath(CurrentCulture);
+
+    private string HowItWorksHref => RouteLocalization.BuildHowItWorksPath(CurrentCulture);
+
+    private string ScoringRulesHref => RouteLocalization.BuildScoringRulesPath(CurrentCulture);
+
+    private string FaqHref => RouteLocalization.BuildFaqPath(CurrentCulture);
+
+    private string RiskDisclaimerHref => RouteLocalization.BuildRiskDisclaimerPath(CurrentCulture);
+
+    private string RoadmapHref => RouteLocalization.BuildRoadmapPath(CurrentCulture);
+
+    private string GetShowcaseImagePath(string modeId) => modeId switch
+    {
+        "arena" => "/images/landing/showcase-arena.webp?v=20261206",
+        "candle-battles" => "/images/landing/showcase-candle-battles.webp?v=20261206",
+        "whale-ocean" => "/images/landing/showcase-whale-ocean.webp?v=20261206",
+        "stats" => "/images/landing/showcase-stats.webp?v=20261206",
+        _ => "/images/landing/showcase-arena.webp?v=20261206"
+    };
+
+    private string GetShowcaseHref(string modeId) => modeId switch
+    {
+        "arena" => HomeHref,
+        "candle-battles" => RouteLocalization.BuildCandleBattlesDemoPath(CurrentCulture),
+        "whale-ocean" => HomeHref,
+        "stats" => RouteLocalization.BuildStatsPath(CurrentCulture),
+        _ => HomeHref
+    };
+
+    private string MetaDescription =>
+        string.IsNullOrWhiteSpace(CurrentCopy.MetaDescription)
+            ? CurrentCopy.Subtitle
+            : CurrentCopy.MetaDescription!;
+
     private string CanonicalUrl => SeoDefaults.BuildPublicAbsoluteUrl(Config, RouteLocalization.BuildLandingPath(CurrentCulture));
 
     private string EnglishUrl => SeoDefaults.BuildPublicAbsoluteUrl(Config, RouteLocalization.BuildLandingPath(AppCultureService.DefaultRouteCulture));
 
-    private string SocialImageUrl => SeoDefaults.BuildPublicAbsoluteUrl(Config, SeoDefaults.DefaultSocialImagePath);
+    private string PublicRootUrl => SeoDefaults.BuildPublicBaseUrl(Config, Nav);
+
+    private string SocialImageUrl => SeoDefaults.BuildPublicAbsoluteUrl(Config, "/images/landing/og-landing.png");
+
+    private string StructuredDataJson => BuildStructuredDataJson();
+
+    private string BuildStructuredDataJson()
+    {
+        var htmlLang = AppCulture.ToHtmlLang(CurrentCulture);
+        var supportedCultures = AppCulture.SupportedLanguages.Select(l => l.Culture).ToArray();
+        var graph = new List<object>
+        {
+            new Dictionary<string, object?>
+            {
+                ["@type"] = "Organization",
+                ["@id"] = $"{PublicRootUrl}/#organization",
+                ["name"] = "CriptoVersus",
+                ["url"] = PublicRootUrl,
+                ["logo"] = SeoDefaults.BuildPublicAbsoluteUrl(Config, "/android-chrome-512x512.png"),
+                ["sameAs"] = new[]
+                {
+                    "https://www.youtube.com/@Criptoversus-i7d",
+                    "https://x.com/criptoversus",
+                    "https://t.me/criptoversus"
+                }
+            },
+            new Dictionary<string, object?>
+            {
+                ["@type"] = "WebPage",
+                ["@id"] = $"{CanonicalUrl}#webpage",
+                ["url"] = CanonicalUrl,
+                ["name"] = CurrentCopy.PageTitle,
+                ["description"] = MetaDescription,
+                ["inLanguage"] = htmlLang,
+                ["primaryImageOfPage"] = new Dictionary<string, object?>
+                {
+                    ["@type"] = "ImageObject",
+                    ["url"] = SocialImageUrl,
+                    ["width"] = 1200,
+                    ["height"] = 630
+                },
+                ["isPartOf"] = new Dictionary<string, object?>
+                {
+                    ["@id"] = $"{PublicRootUrl}/#organization"
+                }
+            },
+            new Dictionary<string, object?>
+            {
+                ["@type"] = "WebApplication",
+                ["@id"] = $"{PublicRootUrl}/#webapp",
+                ["name"] = "CriptoVersus",
+                ["url"] = SeoDefaults.BuildPublicAbsoluteUrl(Config, HomeHref),
+                ["description"] = MetaDescription,
+                ["applicationCategory"] = "FinanceApplication",
+                ["operatingSystem"] = "Any",
+                ["inLanguage"] = supportedCultures,
+                ["isAccessibleForFree"] = true,
+                ["offers"] = new Dictionary<string, object?>
+                {
+                    ["@type"] = "Offer",
+                    ["price"] = "0",
+                    ["priceCurrency"] = "USD"
+                },
+                ["publisher"] = new Dictionary<string, object?>
+                {
+                    ["@id"] = $"{PublicRootUrl}/#organization"
+                }
+            }
+        };
+
+        if (CurrentFaqItems.Count > 0)
+        {
+            graph.Add(new Dictionary<string, object?>
+            {
+                ["@type"] = "FAQPage",
+                ["@id"] = $"{CanonicalUrl}#faq",
+                ["inLanguage"] = htmlLang,
+                ["mainEntity"] = CurrentFaqItems.Select(item => new Dictionary<string, object?>
+                {
+                    ["@type"] = "Question",
+                    ["name"] = item.Question,
+                    ["acceptedAnswer"] = new Dictionary<string, object?>
+                    {
+                        ["@type"] = "Answer",
+                        ["text"] = item.Answer
+                    }
+                }).ToArray()
+            });
+        }
+
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["@context"] = "https://schema.org",
+            ["@graph"] = graph
+        });
+    }
 
    
 }

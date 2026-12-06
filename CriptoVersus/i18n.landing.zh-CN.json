@@ -1,18 +1,185 @@
 {
   "pageTitle": "CriptoVersus — 直观理解加密市场",
-  "navLabel": "主导航", "navHome": "首页", "navAbout": "关于",
-  "titleLine1": "加密市场，", "titleLine2": "化繁为简。",
-  "subtitle": "以更直观的视觉方式观察真实的加密货币市场波动。", "cta": "探索市场",
+  "navLabel": "主导航",
+  "navHome": "首页",
+  "navAbout": "关于",
+  "titleLine1": "加密市场，",
+  "titleLine2": "化繁为简。",
+  "subtitle": "以更直观的视觉方式观察真实的加密货币市场波动。",
+  "cta": "探索市场",
   "sectionTitle": "无需先看懂复杂图表，也能开始观察市场。",
   "sectionLead": "CriptoVersus 将真实价格波动转化为直观、易于对比的视觉动态。",
-  "pillar1Title": "适合初识市场者", "pillar1Body": "减少专业术语门槛，直观感受资产动态。",
-  "pillar2Title": "适合长期关注者", "pillar2Body": "以清爽视角观察资产之间的相对强弱与节奏。",
-  "pillar3Title": "清晰克制，不做虚假承诺", "pillar3Body": "不构成价格预测、投资建议或收益承诺。",
-  "rawLabel": "零散的技术指标", "visualLabel": "市场动态的视觉化呈现",
-  "statesGroupLabel": "节奏示例切换", "visualFootnote": "仅为视觉呈现示例，实际数据随真实市场变化。",
+  "pillar1Title": "适合初识市场者",
+  "pillar1Body": "减少专业术语门槛，直观感受资产动态。",
+  "pillar2Title": "适合长期关注者",
+  "pillar2Body": "以清爽视角观察资产之间的相对强弱与节奏。",
+  "pillar3Title": "清晰克制，不做虚假承诺",
+  "pillar3Body": "不构成价格预测、投资建议或收益承诺。",
+  "rawLabel": "零散的技术指标",
+  "visualLabel": "市场动态的视觉化呈现",
+  "statesGroupLabel": "节奏示例切换",
+  "visualFootnote": "仅为视觉呈现示例，实际数据随真实市场变化。",
   "states": [
-    { "label": "均衡", "leftShare": 52, "rightShare": 48, "reading": "双方走势相近，尚未形成明显偏向。" },
-    { "label": "加速", "leftShare": 68, "rightShare": 32, "reading": "近期波动使视觉重心倾向一侧。" },
-    { "label": "转向", "leftShare": 39, "rightShare": 61, "reading": "新的波动趋势改变双方的相对强弱。" }
-  ]
+    {
+      "label": "均衡",
+      "leftShare": 52,
+      "rightShare": 48,
+      "reading": "双方走势相近，尚未形成明显偏向。"
+    },
+    {
+      "label": "加速",
+      "leftShare": 68,
+      "rightShare": 32,
+      "reading": "近期波动使视觉重心倾向一侧。"
+    },
+    {
+      "label": "转向",
+      "leftShare": 39,
+      "rightShare": 61,
+      "reading": "新的波动趋势改变双方的相对强弱。"
+    }
+  ],
+  "showcaseTitle": "同一个真实市场，四种清晰观察视角。",
+  "showcaseLead": "每种视图都将相同的公开市场信号转化为直观画面——从实时对战比分到大额资金流向。",
+  "showcaseTabsLabel": "CriptoVersus 平台功能视图",
+  "showcaseModes": [
+    {
+      "id": "arena",
+      "tabLabel": "实时竞技场",
+      "title": "真实加密资产对的实时视觉对决",
+      "description": "并排观察两种加密货币在真实价格波动下的实时比分、涨跌幅与走势对比。",
+      "highlights": [
+        "无需注册或连接钱包即可实时观赛",
+        "同周期内直观对比双方涨跌幅与强弱",
+        "一键切换同一场对决的其他视觉视角"
+      ],
+      "ctaLabel": "进入实时竞技场",
+      "imageAlt": "CriptoVersus 实时竞技场真实界面，展示 BTC 与 ETH 实时比分和走势对比图。"
+    },
+    {
+      "id": "candle-battles",
+      "tabLabel": "Candle Battles",
+      "title": "将 5 分钟 K 线化为直观回合对决",
+      "description": "按连续 5 分钟回合观察买卖力量博弈，并通过领地控制条掌握局势演变。",
+      "highlights": [
+        "严格锚定真实 5 分钟市场 K 线的确定性回合",
+        "清晰呈现历史回合战绩与领地控制比例",
+        "开放式演示模式，零风险体验机制"
+      ],
+      "ctaLabel": "体验 Candle Battles",
+      "imageAlt": "CriptoVersus Candle Battles 真实界面，展示 BTC 与 ETH 3 比 2 战况及领地控制条。"
+    },
+    {
+      "id": "whale-ocean",
+      "tabLabel": "Whale Ocean",
+      "title": "在 3D 海洋中观察大额订单流向",
+      "description": "让买卖成交规模具象化：从小额成交到鲨鱼与巨鲸，直观呈现双方资金动向。",
+      "highlights": [
+        "按真实成交额即时区分视觉体量",
+        "清晰区分买盘推力与卖盘压力方向",
+        "可在竞技场进行中的对决里直接打开"
+      ],
+      "ctaLabel": "查看 Whale Ocean 对决",
+      "imageAlt": "CriptoVersus Whale Ocean 3D 真实界面，展示 BTCUSDT 与 ETHUSDT 的海洋订单流与成交量标签。"
+    },
+    {
+      "id": "stats",
+      "tabLabel": "数据与排行榜",
+      "title": "公开历史数据，对比长期表现",
+      "description": "查看各资产胜率、场均得分、综合排名和历史完赛记录，辅助更客观的判断。",
+      "highlights": [
+        "公开排行榜涵盖场次、胜负记录与总分",
+        "支持按资产与对比交易对检索历史",
+        "持续更新，无付费墙或登录门槛"
+      ],
+      "ctaLabel": "浏览公开统计数据",
+      "imageAlt": "CriptoVersus 数据与排行榜真实界面，列出 BTC、SOL、ETH、BNB、AVAX 与 XRP 的胜率与积分。"
+    }
+  ],
+  "stepsTitle": "先从观察开始。无需注册，也无需强制连接钱包。",
+  "stepsLead": "打开浏览器即可直接感受市场动态，按自己的节奏决定深入了解的程度。",
+  "steps": [
+    {
+      "stepLabel": "1",
+      "title": "打开浏览器即可观察",
+      "body": "直接进入公开竞技场，无需创建账号、下载软件或绑定钱包。"
+    },
+    {
+      "stepLabel": "2",
+      "title": "随时切换不同视角",
+      "body": "在实时竞技场、Candle Battles、Whale Ocean 和历史统计之间自由对比同一场行情。"
+    },
+    {
+      "stepLabel": "3",
+      "title": "按自己的节奏深入了解",
+      "body": "随时查阅公开计分规则与历史数据，只在合适的时候再决定是否参与。"
+    }
+  ],
+  "stepsNote": "浏览器直接访问 · 支持 9 种语言 · 观赛无需登录",
+  "metaDescription": "通过实时竞技场、Candle Battles、Whale Ocean 3D 与公开数据排行榜，直观观察真实加密货币行情——无需注册或连接钱包。",
+  "trustTitle": "真实市场信号、公开规则，不做空洞承诺。",
+  "trustLead": "CriptoVersus 将公开加密货币市场数据转化为透明的视觉表达，专注于观察、学习与体验。",
+  "trustPoints": [
+    {
+      "title": "公开市场数据源",
+      "body": "界面基于公开价格变动、K 线与订单流信号（包含可用时的 Binance 交易对数据），与 Binance 无任何官方关联或背书。"
+    },
+    {
+      "title": "确定性规则，而非随机抽奖",
+      "body": "实时比分、Candle Battles 回合与 Whale Ocean 体量均依据公开计分规则响应真实市场动态。"
+    },
+    {
+      "title": "不作收益或价格承诺",
+      "body": "平台不提供投资建议、价格预测或任何收益保证，市场波动风险始终客观存在。"
+    }
+  ],
+  "trustLinkScoring": "计分规则",
+  "trustLinkAbout": "关于 CriptoVersus",
+  "trustLinkRisk": "风险提示",
+  "faqTitle": "常见问题",
+  "faqItems": [
+    {
+      "question": "CriptoVersus 是赌场或随机运气游戏吗？",
+      "answer": "不是。比分与视觉事件并非随机生成，而是按照公开规则反映真实加密资产之间的公开行情与相对强弱。"
+    },
+    {
+      "question": "观察行情需要注册账号、付费或连接钱包吗？",
+      "answer": "不需要。您可以直接在浏览器中查看实时竞技场、体验 Candle Battles 演示、浏览 Whale Ocean 与公开统计榜单。"
+    },
+    {
+      "question": "数据来自哪里，比分如何计算？",
+      "answer": "系统读取公开市场信号（如涨跌幅、5 分钟 K 线与订单流），并按公开文档中的计分规则将相对强弱转化为得分。"
+    },
+    {
+      "question": "平台会预测价格或提供投资建议吗？",
+      "answer": "不会。CriptoVersus 面向行情可视化、分析与互动体验，不构成任何投资建议或回报承诺。"
+    },
+    {
+      "question": "平台内可以体验哪些模式？",
+      "answer": "您可以在实时竞技场观赛、在 Candle Battles 查看 5 分钟回合对决、在 Whale Ocean 3D 中观察大额订单流，并在统计页查阅历史排名。"
+    }
+  ],
+  "faqMoreLabel": "在完整 FAQ 中查看全部解答",
+  "closingTitle": "换一种更清晰的方式看懂市场节奏。",
+  "closingSubtitle": "直接进入公开竞技场或在浏览器中体验 Candle Battles——无需注册。",
+  "closingPrimaryCta": "立即进入竞技场",
+  "closingSecondaryCta": "体验 Candle Battles",
+  "footerTagline": "以清晰直观的方式实时呈现真实加密市场动态。",
+  "footerPlatformHeading": "平台",
+  "footerTransparencyHeading": "透明与规则",
+  "footerCommunityHeading": "社区",
+  "footerLanguagesLabel": "语言",
+  "footerLinks": {
+    "arena": "实时竞技场",
+    "candleBattles": "Candle Battles",
+    "stats": "统计数据",
+    "tv": "CriptoVersus TV",
+    "howItWorks": "运作方式",
+    "scoringRules": "计分规则",
+    "faq": "FAQ",
+    "about": "关于",
+    "riskDisclaimer": "风险提示",
+    "roadmap": "路线图"
+  },
+  "footerDisclaimer": "CriptoVersus 使用公开市场数据进行可视化、分析与体验，与 Binance 无官方关联，不构成投资建议。"
 }

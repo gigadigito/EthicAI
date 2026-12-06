@@ -50,6 +50,24 @@ public sealed class RouteLocalizationService
     public string BuildLandingPath(string? culture)
         => $"/{NormalizeCulture(culture)}/landing";
 
+    public bool IsLandingPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        var cleanPath = path.Split('?', '#')[0].Trim('/');
+        if (cleanPath.Length == 0)
+            return false;
+
+        var segments = cleanPath.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 1)
+            return segments[0].Equals("landing", StringComparison.OrdinalIgnoreCase);
+
+        return segments.Length == 2
+            && _appCultureService.IsSupportedCulture(segments[0])
+            && segments[1].Equals("landing", StringComparison.OrdinalIgnoreCase);
+    }
+
     public string BuildRoadmapPath(string? culture)
         => BuildGenericLocalizedPath(culture, "roadmap");
 

@@ -1,4 +1,5 @@
 @namespace CriptoVersus.Web.Components.Shared
+@using System.Globalization
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -6,6 +7,18 @@
 <div @ref="_containerRef"
      class="gateway-flow @ClassName"
      style="@Style"
+     data-gateway-flow
+     data-mode="@Mode"
+     data-speed="@FormatInvariant(Speed)"
+     data-size="@FormatInvariant(Size)"
+     data-gap="@FormatInvariant(Gap)"
+     data-length="@FormatInvariant(Length)"
+     data-density="@FormatInvariant(Density)"
+     data-stroke-width="@FormatInvariant(StrokeWidth)"
+     data-opacity="@FormatInvariant(Opacity)"
+     data-hue="@FormatInvariant(Hue)"
+     data-saturation="@FormatInvariant(Saturation)"
+     data-brightness="@FormatInvariant(Brightness)"
      aria-hidden="true">
     <canvas @ref="_canvasRef" class="gateway-flow__canvas"></canvas>
 </div>
@@ -36,7 +49,7 @@
         {
             _module = await JS.InvokeAsync<IJSObjectReference>(
                 "import",
-                "/js/dist/landing/gatewayFlow.js?v=20261115-2");
+                "/js/dist/landing/gatewayFlow.js?v=20261206");
             await _module.InvokeVoidAsync(
                 "mountGatewayFlow",
                 _containerRef,
@@ -54,6 +67,9 @@
                 BuildOptions());
         }
     }
+
+    private static string FormatInvariant(double value)
+        => value.ToString(CultureInfo.InvariantCulture);
 
     private object BuildOptions() => new
     {

@@ -70,6 +70,23 @@ public sealed class RouteLocalizationServiceTests
             _service.BuildLocalizedPathForCurrentPage("hi", "/pt/landing"));
     }
 
+    [Theory]
+    [InlineData("/landing", true)]
+    [InlineData("/landing/", true)]
+    [InlineData("/pt/landing", true)]
+    [InlineData("/en/landing?utm_source=test", true)]
+    [InlineData("/ja/landing#hero", true)]
+    [InlineData("/hi/landing", true)]
+    [InlineData("/xx/landing", false)]
+    [InlineData("/pt/landing/extra", false)]
+    [InlineData("/pt", false)]
+    [InlineData("/", false)]
+    [InlineData("/pt/about", false)]
+    public void IsLandingPath_MatchesOnlySupportedLandingRoutes(string path, bool expected)
+    {
+        Assert.Equal(expected, _service.IsLandingPath(path));
+    }
+
     [Fact]
     public void BuildTvMatchPath_UsesLocalizedCulturePrefix()
     {
