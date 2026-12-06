@@ -189,11 +189,11 @@ public sealed class StatsController : ControllerBase
             Matches = team.Matches,
             Wins = team.Wins,
             Losses = team.Losses,
-            Draws = Math.Max(0, team.Matches - team.Wins - team.Losses),
+            Draws = team.Draws,
             WinRate = team.WinRate,
             AverageScore = team.AverageScore,
             TotalScore = team.TotalScore,
-            CurrentStreak = BuildCurrentStreak(teamMatches, normalizedSlug),
+            CurrentStreak = team.CurrentStreak,
             Momentum = team.Momentum,
             IconUrl = team.IconUrl,
             LastMatchUtc = team.LastMatchUtc,
@@ -390,6 +390,7 @@ public sealed class StatsController : ControllerBase
 
                 var wins = ordered.Count(x => x.IsWin);
                 var losses = ordered.Count(x => x.IsLoss);
+                var draws = ordered.Count(x => !x.IsWin && !x.IsLoss);
                 var totalMatches = ordered.Count;
                 var totalScore = ordered.Sum(x => x.Score);
 
@@ -419,9 +420,11 @@ public sealed class StatsController : ControllerBase
                     Matches = totalMatches,
                     Wins = wins,
                     Losses = losses,
+                    Draws = draws,
                     WinRate = winRate,
                     AverageScore = averageScore,
                     TotalScore = totalScore,
+                    CurrentStreak = BuildCurrentStreak(ordered),
                     Momentum = ResolveMomentum(
                         winRate,
                         totalMatches,
@@ -971,41 +974,23 @@ LIMIT 1;";
         return "Volatile";
     }
 
-    private static string BuildCurrentStreak(List<StatsMatchProjection> matches, string normalizedSlug)
+    private static string BuildCurrentStreak(List<TeamResultRow> ordered)
     {
-        var ordered = matches
-            .Where(match => match.Status == MatchStatus.Completed)
-            .OrderByDescending(match => match.EndTime ?? match.StartTime ?? DateTime.MinValue)
-            .ToList();
-
         if (ordered.Count == 0)
             return string.Empty;
 
-        string? streakType = null;
+        var latest = ordered[0];
         var streakCount = 0;
-
-        foreach (var match in ordered)
+        foreach (var result in ordered)
         {
-            var isTeamA = NormalizeTicker(match.TeamASymbol) == normalizedSlug;
-            var teamId = isTeamA ? match.TeamAId : match.TeamBId;
-            var winnerTeamId = ResolveWinnerTeamId(match);
-            var currentType = winnerTeamId switch
-            {
-                null => "D",
-                var winnerId when winnerId == teamId => "W",
-                _ => "L"
-            };
-
-            if (streakType is null)
-                streakType = currentType;
-
-            if (!string.Equals(streakType, currentType, StringComparison.Ordinal))
+            if (result.IsWin != latest.IsWin || result.IsLoss != latest.IsLoss)
                 break;
 
             streakCount++;
         }
 
-        return streakType is null || streakCount == 0 ? string.Empty : $"{streakType}{streakCount}";
+        var streakType = latest.IsWin ? "W" : latest.IsLoss ? "L" : "D";
+        return $"{streakType}{streakCount}";
     }
 
     private static readonly string[] QuoteSuffixes =
