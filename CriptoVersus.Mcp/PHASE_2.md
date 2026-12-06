@@ -59,6 +59,8 @@ Em **Administrador → Definições personalizadas**, cadastre dimensões de esc
 | `access_mode` | `public`, `developer`, `admin`, `premium`, `unknown` |
 | `tool_name` | Nome do catálogo, quando conhecido |
 | `client_category` | `moonglade`, `agent_evidence_scanner`, `mcp_ad_measurement`, `mcp_discovery_measurement`, `chatgpt`, `claude`, `gemini`, `generic_mcp_client`, `unknown` |
+| `client_family` | Família declarada, normalizada conforme a tabela abaixo |
+| `client_role` | Finalidade indicativa da família, conforme a tabela abaixo |
 | `result` | `success`, `error`, `denied`, `limited` |
 | `cache_status` | `hit`, `miss`, `unknown` em resultados de ferramentas |
 | `error_category` | `tool_error`, `tool_exception`, `protocol_rejected`, `authentication`, `forbidden`, `quota`, `rate_limit` |
@@ -69,6 +71,42 @@ Cadastre `duration_ms` como métrica personalizada de duração em milissegundos
 Use a métrica nativa **Contagem de eventos** para volumes. Revise os filtros de
 dados da propriedade, pois o GA4 também usa `traffic_type` para filtrar tráfego
 interno. [Filtros de tráfego interno](https://support.google.com/analytics/answer/10104470)
+
+## Famílias de clientes MCP
+
+A família vem de um produto reconhecido no User-Agent ou do nome em
+`clientInfo`. Um produto conhecido no User-Agent tem precedência. Um SDK
+genérico cede ao nome reconhecido em `clientInfo`. Versões ficam fora das
+dimensões. Em requisições posteriores à inicialização, a classificação usa o
+User-Agent e o `clientInfo` ou a declaração em
+`params._meta["io.modelcontextprotocol/clientInfo"]` da própria requisição.
+A classificação é indicativa e autodeclarada. Uma credencial válida comprova
+a autenticação da requisição. A categoria ampla de auditoria e o parâmetro
+`client_category` mantêm seus vocabulários para compatibilidade.
+
+| `client_role` | `client_family` |
+| --- | --- |
+| `registry` | `glama`, `talaria_catalog`, `mcp_index` |
+| `health_monitor` | `mcpbeat`, `kitscout` |
+| `discovery_probe` | `glimind_probe`, `alalanet_prober`, `glama_mcp_inspector`, `ainet_probe`, `posthog_mcp_registry_probe`, `addrbook_probe`, `toolvetprobe`, `everymcp_probe`, `faceabot`, `moonglade`, `mcp_discovery_measurement` |
+| `reliability_monitor` | `lastseen_migration_watch`, `mcpwatch` |
+| `vulnerability_scanner` | `vulnerability_scanner` |
+| `search_crawler` | `oai_searchbot`, `googlebot` |
+| `ai_client` | `coda_agent_runtime`, `chatgpt`, `claude`, `gemini`, `cursor`, `openai`, `opencode`, `cline`, `windsurf`, `continue`, `goose`, `zed`, `cherry`, `librechat`, `5ire` |
+| `generic_client` | `generic_mcp_client` |
+| `unknown` | `ranksharkbot`, `toolquorum`, `sealkeeperbot`, `mcptry`, `legion_tlog`, `brickblue`, `stackduke_mcp_scanner`, `mcp2_research`, `agent_evidence_scanner`, `mcp_ad_measurement`, `unknown` |
+
+As novas dimensões aparecem nos logs estruturados e nos eventos GA4. O
+SQLite continua com o schema atual e guarda os campos de auditoria existentes,
+como `ua_category`. O `client_id` do exportador é compartilhado pelo
+servidor. As métricas de usuários únicos do GA4, portanto, não medem
+necessariamente consumidores MCP únicos.
+
+Cruze as dimensões de evento com `access_mode`, `tool_name`, `result`,
+`traffic_type` e `cache_status`. O resultado canônico da ferramenta contém
+`cache_status` como `hit` ou `miss` quando a ferramenta informa `cacheHit`,
+ou `unknown` quando esse dado está indisponível. Os eventos locais
+`tool_cache_hit` e `tool_cache_miss` servem para diagnóstico.
 
 ## Ativação, validação e desativação
 

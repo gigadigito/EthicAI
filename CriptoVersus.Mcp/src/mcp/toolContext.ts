@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
 
-import type { Auditor } from "../audit/audit.js";
+import { clientAuditFields, type Auditor } from "../audit/audit.js";
 import type { ClientClassification } from "../audit/botClassifier.js";
 import type { AppConfig } from "../config.js";
 import type { DatabaseStore } from "../db/database.js";
@@ -78,7 +78,8 @@ export function registerInstrumentedTool(
     definition,
     async (args: Record<string, unknown>) => {
       const startedAtMs = Date.now();
-      const { usageDate } = ctx.scope;
+      const { usageDate, clientName, clientVersion, classification } = ctx.scope;
+      const identity = { clientName, clientVersion, ...clientAuditFields(classification) };
 
       ctx.auditor.record({
         ts: ctx.now().toISOString(),
@@ -88,10 +89,7 @@ export function registerInstrumentedTool(
         toolName: name,
         authKind: ctx.scope.authKind,
         credentialId: ctx.scope.credentialId,
-        clientName: ctx.scope.clientName,
-        clientVersion: ctx.scope.clientVersion,
-        uaCategory: ctx.scope.classification.category,
-        uaDeclared: ctx.scope.classification.declaredIdentity
+        ...identity
       });
 
       const recordOutcome = (success: boolean, durationMs: number): void => {
@@ -117,9 +115,7 @@ export function registerInstrumentedTool(
           toolName: name,
           authKind: ctx.scope.authKind,
           credentialId: ctx.scope.credentialId,
-          uaCategory: ctx.scope.classification.category,
-          clientName: ctx.scope.clientName,
-          uaDeclared: ctx.scope.classification.declaredIdentity,
+          ...identity,
           mcpResult: "error",
           errorCode: "tool_exception",
           durationMs
@@ -144,10 +140,7 @@ export function registerInstrumentedTool(
         toolName: name,
         authKind: ctx.scope.authKind,
         credentialId: ctx.scope.credentialId,
-        clientName: ctx.scope.clientName,
-        clientVersion: ctx.scope.clientVersion,
-        uaCategory: ctx.scope.classification.category,
-        uaDeclared: ctx.scope.classification.declaredIdentity,
+        ...identity,
         mcpResult: success ? "ok" : "tool_error",
         ...(typeof result.structuredContent?.cacheHit === "boolean" && {
           cacheHit: result.structuredContent.cacheHit
@@ -160,6 +153,7 @@ export function registerInstrumentedTool(
           ts: ctx.now().toISOString(),
           requestId: ctx.scope.requestId,
           event: result.structuredContent.cacheHit ? "tool_cache_hit" : "tool_cache_miss",
+          ...identity,
           authKind: ctx.scope.authKind,
           credentialId: ctx.scope.credentialId,
           toolName: name,

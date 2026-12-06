@@ -1,9 +1,23 @@
 import crypto from "node:crypto";
 
 import type { AuditEventInput, DatabaseStore } from "../db/database.js";
+import type { ClientClassification, ClientFamily, ClientRole } from "./botClassifier.js";
 import type { Logger } from "../utils/logger.js";
 
-export type AuditRecord = AuditEventInput & { cacheHit?: boolean };
+export type AuditRecord = AuditEventInput & {
+  cacheHit?: boolean;
+  clientFamily?: ClientFamily;
+  clientRole?: ClientRole;
+};
+
+export function clientAuditFields(classification: ClientClassification) {
+  return {
+    uaCategory: classification.category,
+    uaDeclared: classification.declaredIdentity,
+    clientFamily: classification.clientFamily,
+    clientRole: classification.clientRole
+  };
+}
 
 export type Auditor = {
   record: (event: AuditRecord) => void;
@@ -74,11 +88,14 @@ export function createAuditor(dependencies: {
         clientName: entry.clientName,
         clientVersion: entry.clientVersion,
         uaCategory: entry.uaCategory,
+        clientFamily: entry.clientFamily,
+        clientRole: entry.clientRole,
         uaDeclared: entry.uaDeclared,
         ipHash: entry.ipHash,
         httpStatus: entry.httpStatus,
         mcpResult: entry.mcpResult,
         errorCode: entry.errorCode,
+        cacheHit: entry.cacheHit,
         durationMs: entry.durationMs
       });
 

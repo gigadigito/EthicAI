@@ -1,6 +1,6 @@
 import { readGa4MeasurementId } from "../config.js";
 import type { AuditRecord } from "./audit.js";
-import { classifyClient } from "./botClassifier.js";
+import { classifyClient, clientDimensions } from "./botClassifier.js";
 import { isKnownTool } from "../mcp/serverFactory.js";
 import type { Logger } from "../utils/logger.js";
 
@@ -40,10 +40,13 @@ function clientCategory(event: AuditRecord): string {
     if (scannerCategories.has(declaredCategory)) return declaredCategory;
   }
 
-  const declared = [event.clientName, event.uaDeclared].join(" ");
-  if (/\bchatgpt\b/i.test(declared)) return "chatgpt";
-  if (/\bclaude\b/i.test(declared)) return "claude";
-  if (/\bgemini\b/i.test(declared)) return "gemini";
+  const declaredFamilies = [
+    classifyClient({ clientName: event.clientName }).clientFamily,
+    classifyClient({ userAgent: event.uaDeclared }).clientFamily
+  ];
+  for (const family of ["chatgpt", "claude", "gemini"] as const) {
+    if (declaredFamilies.includes(family)) return family;
+  }
   return event.uaCategory === "generic_mcp_client" || event.uaCategory === "known_mcp_client"
     ? "generic_mcp_client"
     : "unknown";
@@ -66,9 +69,13 @@ export function mapGa4Event(event: AuditRecord, trafficType: TrafficType): Ga4Ev
   const mapping = eventMap.get(event.event);
   if (!mapping) return undefined;
   const [name, result] = mapping;
+  const { clientFamily, clientRole } = clientDimensions(event.clientFamily ??
+    classifyClient({ userAgent: event.uaDeclared, clientName: event.clientName }).clientFamily);
   const params: Ga4Event["params"] = {
     access_mode: accessModes.get(event.authKind ?? "") ?? "unknown",
     client_category: clientCategory(event),
+    client_family: clientFamily,
+    client_role: clientRole,
     result,
     traffic_type: trafficType,
     traffic_source_type: "mcp_protocol"

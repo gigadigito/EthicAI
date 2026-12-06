@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 
 import type { AuditRecord } from "../src/audit/audit.js";
+import { classifyClient } from "../src/audit/botClassifier.js";
 import { mapGa4Event, startGa4Telemetry } from "../src/audit/ga4.js";
 import { createLogger } from "../src/utils/logger.js";
 import { MockApiServer } from "./helpers/mockApi.js";
@@ -86,12 +87,14 @@ test("normalization excludes credentials, identifiers and consumer-supplied text
     toolName: privateValue, authKind: privateValue, clientVersion: privateValue,
     credentialId: privateValue, ipHash: privateValue, endpoint: privateValue,
     uaDeclared: privateValue, clientName: privateValue, uaCategory: privateValue,
+    clientFamily: privateValue as AuditRecord["clientFamily"],
+    clientRole: privateValue as AuditRecord["clientRole"],
     errorCode: privateValue, httpStatus: 200, durationMs: Infinity
   }), "test");
   assert.deepEqual(result, {
     name: "mcp_tool_error",
     params: {
-      access_mode: "unknown", client_category: "unknown", result: "error",
+      access_mode: "unknown", client_category: "unknown", client_family: "unknown", client_role: "unknown", result: "error",
       traffic_type: "test", traffic_source_type: "mcp_protocol", error_category: "tool_error", cache_status: "unknown"
     }
   });
@@ -192,7 +195,10 @@ test("MCP stays responsive during GA4 send and records one event per tool outcom
   await until(() => batches.length === 1);
   assert.deepEqual(batches[0].map((event) => event.name), ["mcp_tool_success", "mcp_tool_success", "mcp_tool_error"]);
   assert.deepEqual(batches[0].map((event) => event.params.cache_status), ["miss", "hit", "unknown"]);
-  assert.ok(batches[0].every((event) => event.params.client_category === "claude"));
+  assert.ok(batches[0].every(({ params }) =>
+    params.client_category === "claude" && params.client_family === "claude" && params.client_role === "ai_client"));
+  assert.deepEqual(app.parsedLogs().filter((entry) => entry.event === "tool_execution_succeeded")
+    .map((entry) => entry.cacheHit), [false, true]);
   assert.equal((await call("get_live_matches")).status, 200);
   // Give a second interval time to run while the first send is still blocked.
   await delay(1100);
@@ -202,4 +208,121 @@ test("MCP stays responsive during GA4 send and records one event per tool outcom
   assert.equal(signal?.aborted, true);
   assert.equal(logs.filter((entry) => entry.event === "ga4_events_dropped").at(-1)?.totalDropped, 4);
   assert.ok(app.parsedLogs().some((entry) => entry.event === "tool_execution_failed"));
+});
+
+const observedClients = [
+  ["glimind-probe", "glimind_probe", "discovery_probe"],
+  ["mcpbeat", "mcpbeat", "health_monitor"],
+  ["alalanet-prober", "alalanet_prober", "discovery_probe"],
+  ["glama", "glama", "registry"],
+  ["glama-mcp-inspector", "glama_mcp_inspector", "discovery_probe"],
+  ["ainet-probe", "ainet_probe", "discovery_probe"],
+  ["talaria-catalog", "talaria_catalog", "registry"],
+  ["posthog-mcp-registry-probe", "posthog_mcp_registry_probe", "discovery_probe"],
+  ["coda-agent-runtime", "coda_agent_runtime", "ai_client"],
+  ["RankSharkBot", "ranksharkbot", "unknown"],
+  ["lastseen-migration-watch", "lastseen_migration_watch", "reliability_monitor"],
+  ["ToolQuorum", "toolquorum", "unknown"],
+  ["SealKeeperBot", "sealkeeperbot", "unknown"],
+  ["MCPWatch", "mcpwatch", "reliability_monitor"],
+  ["MCPTry", "mcptry", "unknown"],
+  ["LEGION-tlog", "legion_tlog", "unknown"],
+  ["addrbook-probe", "addrbook_probe", "discovery_probe"],
+  ["ToolVetProbe", "toolvetprobe", "discovery_probe"],
+  ["EveryMCP-Probe", "everymcp_probe", "discovery_probe"],
+  ["KitScout-LiveCheck", "kitscout", "health_monitor"],
+  ["BrickBlueBot", "brickblue", "unknown"],
+  ["FaceabotProbe", "faceabot", "discovery_probe"],
+  ["stackduke-mcp-scanner", "stackduke_mcp_scanner", "unknown"],
+  ["mcp-index", "mcp_index", "registry"],
+  ["mcp2-research", "mcp2_research", "unknown"],
+  ["Moonglade", "moonglade", "discovery_probe"]
+] as const;
+
+test("observed clients normalize to fixed families and roles across versions and declaration sources", () => {
+  for (const [name, family, role] of observedClients) {
+    for (const version of ["1.2", "2026.12-beta+1"]) {
+      for (const input of [{ userAgent: `${name}/${version} (contact omitted)` }, { clientName: name, clientVersion: version }]) {
+        const result = classifyClient(input);
+        assert.equal(result.clientFamily, family, name);
+        assert.equal(result.clientRole, role, name);
+      }
+    }
+  }
+  assert.equal(classifyClient({ userAgent: "BrickBlueBot/1" }).category, "unknown");
+  assert.equal(classifyClient({ userAgent: "mcp/1", clientName: "BrickBlueBot" }).category, "generic_mcp_client");
+  assert.equal(classifyClient({ userAgent: "Moonglade/1" }).category, "moonglade");
+});
+
+test("specific UA takes precedence; clientInfo takes precedence over a generic SDK", () => {
+  assert.equal(classifyClient({ userAgent: "glama-mcp-inspector/1", clientName: "glama" }).clientFamily, "glama_mcp_inspector");
+  assert.equal(classifyClient({ userAgent: "mcp/1", clientName: "KitScout-LiveCheck" }).clientFamily, "kitscout");
+  for (const [ua, family] of [
+    ["ChatGPT/1", "chatgpt"], ["Claude Desktop/2", "claude"], ["Gemini CLI/2", "gemini"],
+    ["Mozilla/5.0 (compatible; Googlebot/2.1; +https://example.test)", "googlebot"],
+    ["OAI-SearchBot/1", "oai_searchbot"], ["sqlmap/1", "vulnerability_scanner"]
+  ]) assert.equal(classifyClient({ userAgent: ua }).clientFamily, family);
+  for (const ua of ["node", "Bun/1", "python-requests/1", "Go-http-client/1", "curl/1", "Mozilla/5.0", "",
+    "SomeGlama/1", "glama-mcp-inspector-fake/1", "not-sqlmap/1", "Fake/1 (contact: Moonglade/1)",
+    "Mozilla/5.0 (info: Googlebot/2.1)", "Fake/1 https://example.test/ChatGPT", "glama@example.test"]) {
+    assert.equal(classifyClient({ userAgent: ua }).clientFamily, "unknown", ua);
+  }
+  assert.equal(classifyClient({ userAgent: "mcp/1" }).clientRole, "generic_client");
+  assert.equal(classifyClient({ clientName: "fake-claude-name" }).clientFamily, "generic_mcp_client");
+  const authenticated = classifyClient({ authKind: "mcp-developer", userAgent: "node" });
+  assert.equal(authenticated.category, "authenticated_client");
+  assert.equal(authenticated.clientFamily, "unknown");
+  assert.equal(authenticated.clientRole, "unknown");
+});
+
+test("stateless declarations reach public lifecycle, quota and rate limit telemetry", async (t) => {
+  const api = new MockApiServer();
+  api.route("/api/matches", { json: [] });
+  const apiBaseUrl = await api.start();
+  t.after(() => api.stop());
+  const audit: AuditRecord[] = [];
+  const app = await startTestApp({
+    apiBaseUrl, onAudit: (entry) => audit.push(entry),
+    env: {
+      MCP_PUBLIC_ENABLED: "true",
+      MCP_PUBLIC_DAILY_LIMIT: "1",
+      MCP_PUBLIC_TOOL_RATE_LIMIT_PER_MINUTE: "2",
+      MCP_RATE_LIMIT_MCP_PER_IP: "5"
+    }
+  });
+  t.after(() => app.close());
+  const clientInfo = { name: "KitScout-LiveCheck", version: "private-version" };
+  const metadata = { _meta: { "io.modelcontextprotocol/clientInfo": clientInfo } };
+  const request = (method: string, params?: Record<string, unknown>) => app.request("/mcp", {
+    headers: { "user-agent": "mcp/1.0" },
+    body: mcpRequest(method, params)
+  });
+  assert.equal((await request("initialize", { clientInfo, protocolVersion: "2025-03-26", capabilities: {} })).status, 200);
+  assert.equal((await request("tools/list", metadata)).status, 200);
+  const call = () => request("tools/call", { ...metadata, name: "get_live_matches", arguments: {} });
+  assert.equal((await call()).json.result.isError, undefined);
+  for (let i = 0; i < 3; i++) assert.equal((await call()).status, 429);
+  assert.equal(audit.find(({ event }) => event === "tool_execution_requested")?.clientFamily, "kitscout");
+  const events = audit.flatMap((entry) => mapGa4Event(entry, "test") ?? []);
+  assert.deepEqual(events.map(({ name }) => name), [
+    "mcp_initialize", "mcp_tools_list", "mcp_tool_success", "mcp_quota_exceeded", "mcp_rate_limited", "mcp_rate_limited"
+  ]);
+  for (const { params } of events) {
+    assert.equal(params.client_category, "generic_mcp_client");
+    assert.equal(params.client_family, "kitscout");
+    assert.equal(params.client_role, "health_monitor");
+    assert.equal(params.access_mode, "public");
+  }
+  assert.equal(events[2].params.cache_status, "miss");
+  assert.equal(events[5].params.tool_name, "get_live_matches");
+  assert.doesNotMatch(JSON.stringify(events), /KitScout-LiveCheck|private-version|public:origin/);
+
+  app.clock.advanceMs(60_000);
+  assert.equal((await request("tools/list")).status, 200);
+  assert.equal(audit.filter(({ event }) => event === "mcp_tools_list").at(-1)?.clientFamily, "generic_mcp_client");
+  const forbidden = await request("tools/call", { ...metadata, name: "get_match_stats", arguments: { matchId: 99 } });
+  assert.equal(forbidden.json.result.isError, true);
+  const forbiddenAudit = audit.find(({ event }) => event === "tool_forbidden");
+  assert.ok(forbiddenAudit);
+  assert.equal(mapGa4Event(forbiddenAudit, "test")?.params.client_family, "kitscout");
 });

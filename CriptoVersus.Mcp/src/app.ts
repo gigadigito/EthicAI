@@ -8,7 +8,7 @@ import express, {
 } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import { type Auditor } from "./audit/audit.js";
+import { clientAuditFields, type Auditor } from "./audit/audit.js";
 import { classifyClient } from "./audit/botClassifier.js";
 import { createMcpAuthMiddleware } from "./auth/tokenAuth.js";
 import type { AppConfig } from "./config.js";
@@ -21,7 +21,7 @@ import { registerAuthRoutes } from "./routes/authRoutes.js";
 import { registerTokenRoutes } from "./routes/tokenRoutes.js";
 import { registerWebRoutes } from "./routes/webRoutes.js";
 import type { Logger } from "./utils/logger.js";
-import { sanitizeText, sanitizeUserAgent } from "./utils/logger.js";
+import { sanitizeText } from "./utils/logger.js";
 import { FixedWindowLimiter, type RateLimitDecision } from "./utils/rateLimit.js";
 import {
   ForbiddenError,
@@ -106,6 +106,43 @@ function sendRateLimited(res: Response, decision: RateLimitDecision, message: st
   res.status(429).json({ error: message });
 }
 
+function mcpRequestBody(req: Request) {
+  return (req.body ?? {}) as {
+    method?: unknown;
+    params?: {
+      name?: unknown;
+      clientInfo?: { name?: unknown; version?: unknown };
+      _meta?: Record<string, unknown>;
+    };
+  };
+}
+
+function mcpClientInfo(body: ReturnType<typeof mcpRequestBody>) {
+  // The transport is stateless: client info is captured only when the
+  // current request carries it (initialize params or _meta hints).
+  const metaClientInfo = body.params?._meta?.["io.modelcontextprotocol/clientInfo"] as
+    | { name?: unknown; version?: unknown }
+    | undefined;
+  const clientInfo = body.params?.clientInfo ?? metaClientInfo;
+  const clientName = typeof clientInfo?.name === "string" ? sanitizeText(clientInfo.name, 80) : undefined;
+  const clientVersion =
+    typeof clientInfo?.version === "string" ? sanitizeText(clientInfo.version, 40) : undefined;
+
+  return { clientName, clientVersion };
+}
+
+function mcpRequestAuditFields(req: Request, authKind?: string) {
+  const body = mcpRequestBody(req);
+  const clientInfo = mcpClientInfo(body);
+  return {
+    ...clientInfo,
+    ...clientAuditFields(classifyClient({ userAgent: req.header("user-agent"), authKind, ...clientInfo })),
+    toolName: body.method === "tools/call" && typeof body.params?.name === "string"
+      ? sanitizeText(body.params.name, 80)
+      : undefined
+  };
+}
+
 export function createApp(deps: AppDependencies): Express {
   const { config, store, logger, auditor, cache, client } = deps;
   const now = deps.now ?? (() => new Date());
@@ -170,8 +207,7 @@ export function createApp(deps: AppDependencies): Express {
         endpoint,
         authKind: res.locals.authKind,
         credentialId: res.locals.credentialId,
-        uaCategory: classifyClient({ userAgent: req.header("user-agent") }).category,
-        uaDeclared: sanitizeUserAgent(req.header("user-agent")),
+        ...clientAuditFields(classifyClient({ userAgent: req.header("user-agent") })),
         httpStatus: 429
       });
       sendRateLimited(res, decision, "Too many requests. Retry later.");
@@ -198,7 +234,7 @@ export function createApp(deps: AppDependencies): Express {
     const ip = resolveClientIp(req, config.trustProxyHops);
     const isPublic = config.publicAccess.enabled && req.header("authorization") === undefined;
     const ipHash = isPublic ? publicOriginId(req, config) : ipHashOf(ip);
-    const uaCategory = classifyClient({ userAgent: req.header("user-agent") }).category;
+    const accessKind = isPublic ? "mcp-public" : undefined;
 
     const globalDecision = mcpGlobalLimiter.consume("global");
     if (!globalDecision.allowed) {
@@ -208,7 +244,8 @@ export function createApp(deps: AppDependencies): Express {
         event: "rate_limited",
         httpMethod: req.method,
         endpoint: "/mcp",
-        uaCategory,
+        ...mcpRequestAuditFields(req, accessKind),
+        authKind: accessKind,
         ipHash,
         httpStatus: 429
       });
@@ -225,7 +262,7 @@ export function createApp(deps: AppDependencies): Express {
         event: "request_rejected",
         httpMethod: req.method,
         endpoint: "/mcp",
-        uaCategory,
+        ...clientAuditFields(classifyClient({ userAgent: req.header("user-agent") })),
         ipHash,
         httpStatus: 400,
         errorCode: "batch_not_supported"
@@ -243,7 +280,8 @@ export function createApp(deps: AppDependencies): Express {
           event: "rate_limited",
           httpMethod: req.method,
           endpoint: "/mcp",
-          uaCategory,
+          ...mcpRequestAuditFields(req, accessKind),
+          authKind: accessKind,
           ipHash,
           httpStatus: 429
         });
@@ -271,14 +309,7 @@ export function createApp(deps: AppDependencies): Express {
       const originId = isPublic ? publicOriginId(req, config) : undefined;
       const credentialId = isPublic ? `public:origin:${originId}` : res.locals.credentialId ?? "unknown";
 
-      const body = (req.body ?? {}) as {
-        method?: unknown;
-        params?: {
-          name?: unknown;
-          clientInfo?: { name?: unknown; version?: unknown };
-          _meta?: Record<string, unknown>;
-        };
-      };
+      const body = mcpRequestBody(req);
 
       const jsonrpcMethod = typeof body.method === "string" ? sanitizeText(body.method, 64) : "";
       const toolName =
@@ -291,22 +322,15 @@ export function createApp(deps: AppDependencies): Express {
         ? getToolAccess(plan, body.method === "tools/call" ? body.params?.name : undefined, config, authKind)
         : getToolAccess(plan, toolName, config, authKind);
 
-      // The transport is stateless: client info is captured only when the
-      // current request carries it (initialize params or _meta hints).
-      const metaClientInfo = body.params?._meta?.["io.modelcontextprotocol/clientInfo"] as
-        | { name?: unknown; version?: unknown }
-        | undefined;
-      const clientInfo = body.params?.clientInfo ?? metaClientInfo;
-      const clientName = typeof clientInfo?.name === "string" ? sanitizeText(clientInfo.name, 80) : undefined;
-      const clientVersion =
-        typeof clientInfo?.version === "string" ? sanitizeText(clientInfo.version, 40) : undefined;
-
+      const { clientName, clientVersion } = mcpClientInfo(body);
       const classification = classifyClient({
         userAgent: req.header("user-agent"),
         clientName,
         clientVersion,
         authKind
       });
+
+      const identity = { clientName, clientVersion, ...clientAuditFields(classification) };
 
       const scope: RequestScope = {
         requestId,
@@ -330,10 +354,7 @@ export function createApp(deps: AppDependencies): Express {
         toolName,
         authKind,
         credentialId,
-        clientName,
-        clientVersion,
-        uaCategory: classification.category,
-        uaDeclared: classification.declaredIdentity,
+        ...identity,
         ipHash: originId ?? ipHashOf(resolveClientIp(req, config.trustProxyHops))
       });
 
@@ -345,7 +366,7 @@ export function createApp(deps: AppDependencies): Express {
         endpoint: "/mcp",
         authKind,
         credentialId,
-        uaCategory: classification.category
+        ...identity
       });
 
       if (jsonrpcMethod === "initialize") {
@@ -356,10 +377,7 @@ export function createApp(deps: AppDependencies): Express {
           jsonrpcMethod,
           authKind,
           credentialId,
-          clientName,
-          clientVersion,
-          uaCategory: classification.category,
-          uaDeclared: classification.declaredIdentity
+          ...identity
         });
       }
 
@@ -371,10 +389,7 @@ export function createApp(deps: AppDependencies): Express {
           jsonrpcMethod,
           authKind,
           credentialId,
-          clientName,
-          clientVersion,
-          uaCategory: classification.category,
-          uaDeclared: classification.declaredIdentity
+          ...identity
         });
       }
 
@@ -393,7 +408,7 @@ export function createApp(deps: AppDependencies): Express {
         if (!decision.allowed) {
           auditor.record({
             ts: now().toISOString(), requestId, event: "rate_limited", endpoint: "/mcp",
-            authKind, credentialId, toolName, httpStatus: 429
+            authKind, credentialId, toolName, ...identity, httpStatus: 429
           });
           sendRateLimited(res, decision, "Public rate limit reached. Retry later.");
           return;
@@ -409,7 +424,8 @@ export function createApp(deps: AppDependencies): Express {
             endpoint: "/mcp",
             authKind,
             credentialId,
-            uaCategory: classification.category,
+            toolName,
+            ...identity,
             httpStatus: 429
           });
           sendRateLimited(res, tokenDecision, "Per-credential request limit reached. Retry later.");
@@ -426,7 +442,7 @@ export function createApp(deps: AppDependencies): Express {
       if (toolAccess === "forbidden") {
         auditor.record({
           ts: now().toISOString(), requestId, event: "tool_forbidden", endpoint: "/mcp",
-          authKind, credentialId, toolName
+          authKind, credentialId, toolName, ...identity
         });
       }
 
@@ -440,7 +456,7 @@ export function createApp(deps: AppDependencies): Express {
           auditor.record({
             ts: now().toISOString(), requestId,
             event: quota === "global" ? "public_global_quota_exceeded" : "public_quota_exceeded",
-            authKind, credentialId, toolName, httpStatus: 429
+            authKind, credentialId, toolName, ...identity, httpStatus: 429
           });
           res.setHeader("Retry-After", String(secondsUntilNextUtcMidnight(now())));
           res.status(429).json({ error: "Public daily tool quota exceeded. Retry after the UTC reset." });
@@ -468,7 +484,7 @@ export function createApp(deps: AppDependencies): Express {
             toolName,
             authKind,
             credentialId,
-            uaCategory: classification.category,
+            ...identity,
             httpStatus: 429
           });
 
@@ -529,9 +545,7 @@ export function createApp(deps: AppDependencies): Express {
               toolName,
               authKind,
               credentialId,
-              uaCategory: classification.category,
-              clientName,
-              uaDeclared: classification.declaredIdentity,
+              ...identity,
               mcpResult: "not_executed",
               durationMs
             });
@@ -547,9 +561,7 @@ export function createApp(deps: AppDependencies): Express {
             toolName,
             authKind,
             credentialId,
-            clientName,
-            clientVersion,
-            uaCategory: classification.category,
+            ...identity,
             httpStatus: res.statusCode,
             mcpResult: res.statusCode < 400 ? "ok" : "error",
             durationMs
@@ -607,7 +619,7 @@ export function createApp(deps: AppDependencies): Express {
           event: "rate_limited",
           httpMethod: req.method,
           endpoint: "/mcp",
-          uaCategory: classifyClient({ userAgent: req.header("user-agent") }).category,
+          ...mcpRequestAuditFields(req),
           ipHash,
           httpStatus: 429,
           errorCode: "invalid_credential_flood"
@@ -638,10 +650,10 @@ export function createApp(deps: AppDependencies): Express {
       event,
       httpMethod: req.method,
       endpoint: sanitizeText(req.path, 120),
-      authKind: res.locals.authKind,
+      authKind: res.locals.authKind ?? (isPublic ? "mcp-public" : undefined),
       credentialId: res.locals.credentialId,
-      uaCategory: classifyClient({ userAgent: req.header("user-agent") }).category,
-      uaDeclared: sanitizeUserAgent(req.header("user-agent")),
+      ...(isMcp ? mcpRequestAuditFields(req, res.locals.authKind)
+        : clientAuditFields(classifyClient({ userAgent: req.header("user-agent") }))),
       ipHash,
       httpStatus: statusCode,
       mcpResult: "error",
