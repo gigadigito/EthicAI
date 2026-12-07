@@ -129,10 +129,10 @@ function registerMultiverseTool(
     description: (detailed
       ? "Inspect terminal return and spread distributions for a match using persisted Monte Carlo scenarios. " +
         "Returns outcome counts, P05/P50/P95, dispersion and bounded histograms when available. " +
-        "Use get_multiverse_forecast for a probability summary. Requires a personal bearer token. "
+        "Use get_multiverse_forecast for a probability summary. Requires a validated bearer token. "
       : "Summarize the latest persisted Futures Multiverse simulation for a cryptocurrency match. " +
         "Returns win and draw probabilities from correlated geometric Brownian motion scenarios, " +
-        "with universe count, horizon and snapshot freshness. " +
+        "with universe count, horizon and snapshot freshness. Completed matches and backtests are historical. " +
         "Use get_universe_distribution for detailed statistical aggregates. ") + disclaimer,
     inputSchema: { matchId },
     outputSchema: detailed ? distributionSchema : forecastSchema,

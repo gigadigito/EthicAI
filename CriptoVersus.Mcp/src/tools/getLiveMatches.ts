@@ -76,7 +76,7 @@ export function registerGetLiveMatchesTool(
       title: "Get Live Matches",
       description:
         "Find cryptocurrency arena matches currently in progress and compare their live scores, " +
-        "asset percentage changes and elapsed or remaining minutes. Use get_hot_matches for a shortlist ranked by arena activity. " +
+        "asset percentage changes and elapsed or remaining minutes from cached match snapshots. Use get_hot_matches for a shortlist ranked by arena activity. " +
         "Returns match IDs and localized public pages; an empty list means no ongoing matches were returned.",
       inputSchema: {
         limit: z.number().int().positive().max(maxResults).default(defaultLimit)

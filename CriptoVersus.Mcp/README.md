@@ -1,6 +1,8 @@
 # CriptoVersus MCP
 
-CriptoVersus MCP is a remote Streamable HTTP MCP server that allows AI agents to consume live public crypto battle, ranking and match data from CriptoVersus.
+CriptoVersus MCP is a remote Streamable HTTP server for read-only access to cryptocurrency arena matches, rankings and market snapshots.
+
+Integration reference: [English](INTEGRATION.md) · [Português](INTEGRATION.pt-BR.md) · [JSON-RPC examples](TOOL_EXAMPLES.md).
 
 Public developer portal:
 
@@ -26,18 +28,7 @@ Streamable HTTP (stateless, JSON responses)
 
 ## Access plans
 
-| Tool | Public when enabled | Developer | Premium policy (future) |
-|---|---|---|---|
-| `get_live_matches` | Yes | Yes | Yes |
-| `get_hot_matches` | Yes | Yes | Yes |
-| `get_match_stats` | — | Yes | Yes |
-| `get_rankings` | — | Yes | Yes |
-| `get_multiverse_forecast` (optional) | Yes | Yes | Yes |
-| `get_universe_distribution` (optional) | — | Yes | Yes |
-| `get_whale_activity` (optional) | Yes | Yes | Yes |
-| `get_money_flow` (optional) | — | Yes | Yes |
-| `get_arena_pressure` (optional) | Yes | Yes | Yes |
-| `get_market_dominance` (optional) | — | Yes | Yes |
+See the [tool and access matrix](INTEGRATION.md#tool-and-access-matrix).
 
 Public uses the same Streamable HTTP endpoint without a wallet, account or bearer token. It is disabled by default. Developer requires an individual token issued via Solana at the portal or by an operator using the CLI. The default Developer quota is 1,000 calls per UTC day. Premium has a permission tier reserved in code for future use. The admin fallback is reserved for operations and has its own quota.
 
@@ -219,71 +210,7 @@ No blockchain transactions are executed by the MCP server.
 
 ## Available Tools
 
-All tools are strictly read-only.
-
-
-### Candle Battles (arcade)
-
-| Tool | Access | Arguments |
-| --- | --- | --- |
-| `get_candle_battle` | Public with anonymous access enabled, or authenticated | `{"matchId":42}` |
-| `get_candle_battle_rounds` | Personal bearer token from the portal or developer CLI | `{"matchId":42,"offset":0,"limit":5}` |
-
-With public access and every optional feature enabled, discovery lists six anonymous tools and twelve tools for personal-token holders. Send the personal token as `Authorization: Bearer <personal-token>` to `POST /mcp`. Open development and the administrative fallback do not grant access to Candle Battle rounds. Follow `nextOffset` until it is null. Offsets are 0–18 and limits are 1–50 (default 20). API-confirmed history contains at most 18 rounds.
-
-Each result contains the same JSON in text and structured form. Times ending in `Ms` are UTC Unix milliseconds. The clock is a snapshot at `generatedAtMs`; cached answers can be up to 10 seconds old. `observedAtMs` is the latest persisted state update or round confirmation. Round offsets index confirmed rows; `roundNumber` identifies the original five-minute slot. On live matches, refresh from offset zero to see newly confirmed rounds.
-
-Each confirmed arcade round awards one point to its winner, with no points for a draw. The persisted arcade records support historical returns and replay, while pending/finale/resuming animation, goal events and Money Flow are outside this record. The summary exposes an arcade winner only after the Worker finishes and the eligible stored timeline is complete. See [Candle Battle operations](CANDLE_BATTLE_OPERATIONS.md) for flags, limitations and rollout.
-
-### `get_live_matches`
-
-Matches currently in progress.
-
-| Parameter | Type | Default | Range |
-|---|---|---|---|
-| `limit` | integer | 10 | 1–50 |
-
-Upstream: `GET /api/matches?status=Ongoing&take={limit}` (only `Ongoing` matches are returned).
-
-Result payload: `matches[]` with `matchId`, `homeSymbol`, `awaySymbol`, `score`, `status`, `minute` (elapsed), `elapsedMinutes`, `remainingMinutes`, `startTimeUtc`, `scheduledEndTimeUtc`, `scoreUpdatedAtUtc`, `pctA`, `pctB`, `publicUrl` and `publicUrls` (`en`/`pt`/`zh`), plus `cachedAt` and `cacheHit`.
-
-### `get_hot_matches`
-
-Hot matches for narrative analysis.
-
-| Parameter | Type | Default | Range |
-|---|---|---|---|
-| `limit` | integer | 5 | 1–50 |
-| `minHotScore` | number | 50 | 0–100 |
-
-Upstream: `GET /api/social/hot-matches`. Result payload: `matches[]` with `matchId`, `homeSymbol`, `awaySymbol`, `score`, `status`, `minute`, `hotScore`, `reason`, `publicUrl`, plus `cachedAt` and `cacheHit`. Unchanged contract.
-
-### `get_match_stats`
-
-Consolidated statistics for a match.
-
-| Parameter | Type | Default | Range |
-|---|---|---|---|
-| `matchId` | integer | — | ≥ 1 |
-
-Upstream: `GET /api/matches/{id}` and `GET /api/matches/{id}/score-events` (fetched in parallel and cached as one unit; the events list is summarized to keep the payload bounded — totals, counts per rule type and per team, and the 20 most recent events).
-
-Result payload: `match` (identification, assets, score, status, timing, percentage performance, quote volumes, scoring rule, Candle Battle wins, winner, end reason, `publicUrl`/`publicUrls`), `pool` (aggregate pool figures), `scoreEvents` (summary), `cachedAt`, `cacheHit`. A missing match returns `Match {id} was not found.`
-
-### `get_rankings`
-
-Arena ranking by asset.
-
-| Parameter | Type | Default | Range |
-|---|---|---|---|
-| `type` | string | `teams` | only `teams` |
-| `limit` | integer | 20 | 1–100 |
-
-Upstream: `GET /api/stats/teams?page=1&pageSize={max(10, limit)}` (default ranking order). Result payload: `type`, `rankings[]` (`rank`, `teamId`, `symbol`, `displaySymbol`, `displayName`, `matches`, `wins`, `losses`, `draws`, `winRate`, `averageScore`, `totalScore`, `currentStreak`, `momentum`, `lastMatchUtc`), `totalItems`, `cachedAt`, `cacheHit`.
-
-**Contract change (Phase 0):** the `type` parameter previously accepted `teams`, `assets` and `agents` and defaulted to `assets`, but only the arena ranking (`teams`) has a real backing implementation. The other categories now return an explicit error instead of a generic "endpoint not available" failure, and the default is `teams`.
-
----
+The [integration reference](INTEGRATION.md#tool-contracts) covers all registered tools. Use `tools/list` on the target deployment with the intended credential to obtain its descriptions and schemas.
 
 ## Limits and Quotas
 
@@ -359,7 +286,7 @@ Timestamp (UTC ISO), request id (also returned as `X-Request-Id`), HTTP method, 
 
 ### Traffic classification (indicative only)
 
-`moonglade`, `agent_evidence_scanner`, `mcp_ad_measurement`, `mcp_discovery_measurement`, `oai_searchbot`, `googlebot`, `vulnerability_scanner`, `generic_mcp_client`, `known_mcp_client`, `authenticated_client`, `unknown`. The User-Agent is never used for authorization, and an authenticated client is never automatically classified as an AI agent. Each record distinguishes the declared identity (User-Agent/clientInfo), the verified identity (valid credential) and the observed operation.
+`moonglade`, `agent_evidence_scanner`, `mcp_ad_measurement`, `mcp_discovery_measurement`, `oai_searchbot`, `googlebot`, `vulnerability_scanner`, `generic_mcp_client`, `known_mcp_client`, `authenticated_client`, `unknown`. The User-Agent is never used for authorization, and an authenticated client is never automatically classified as an AI agent. A valid credential authenticates the request. User-Agent and clientInfo names are self-reported. The classifier records normalized `clientFamily` and `clientRole` in structured logs, and optional GA4 exports `client_family` and `client_role` alongside `client_category`. See [telemetry and privacy](PHASE_2.md).
 
 ### What is never logged
 

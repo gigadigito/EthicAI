@@ -80,8 +80,8 @@ function register(server: Parameters<typeof registerInstrumentedTool>[0], ctx: T
   registerInstrumentedTool(server, ctx, detailed ? "get_market_dominance" : "get_arena_pressure", {
     title: detailed ? "Arena Pressure Visual Dominance" : "Arena Pressure",
     description: (detailed
-      ? "Inspect the inputs to Arena Pressure visual dominance, with observed ticker variations and optional quote volumes. Requires a bearer token. "
-      : "Read the Arena Pressure visual percentage split for a match, with availability, timestamps and localized links. ") +
+      ? "Inspect Arena Pressure inputs, score components, observed ticker variations and optional rolling 24-hour quote volumes. Use get_arena_pressure for the visual split, or get_money_flow for aggressor flow. Requires a validated bearer token. "
+      : "Read the Arena Pressure visual percentage split, with availability, observation timestamps and localized links. Completed matches use a reconstructed final snapshot. Use get_market_dominance for inputs. ") +
       interpretation,
     inputSchema: { matchId },
     outputSchema: detailed ? dominanceOutput : pressureOutput,

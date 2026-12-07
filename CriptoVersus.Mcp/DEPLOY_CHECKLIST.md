@@ -103,7 +103,7 @@ curl -sS https://mcp.criptoversus.com/health
 # esperado: {"status":"ok","name":"criptoversus-mcp","version":"0.1.0"}
 ```
 
-### 5.2 Autenticação (401 esperado sem token)
+### 5.2 Autenticação com acesso público desativado
 
 ```bash
 curl -sS -o /dev/null -w "%{http_code}\n" -X POST https://mcp.criptoversus.com/mcp \
@@ -123,7 +123,7 @@ curl -sS -X POST https://mcp.criptoversus.com/mcp \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
-# esperado: 4 tools (get_live_matches, get_hot_matches, get_match_stats, get_rankings)
+# esperado com os quatro pares opcionais desativados: 4 ferramentas base
 ```
 
 ### 5.4 Teste das quatro ferramentas
@@ -141,7 +141,7 @@ curl -sS -X POST https://mcp.criptoversus.com/mcp \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_hot_matches","arguments":{"minHotScore":0,"limit":5}}}'
 
-# get_match_stats (usar matchId existente; 404 claro para inexistente)
+# get_match_stats (usar matchId existente; inexistente retorna result.isError no MCP)
 curl -sS -X POST https://mcp.criptoversus.com/mcp \
   -H "Authorization: Bearer $TOKEN_TESTE" -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -250,7 +250,7 @@ O rollback da imagem pode conservar o SQLite migrado. A coluna nullable `mcp_tok
 ## Telemetria GA4 opcional
 
 - [ ] Validar o esquema de um lote sintético com `/debug/mp/collect`, conforme [PHASE_2.md](PHASE_2.md).
-- [ ] Cadastrar dimensões e métricas na propriedade GA4 e conferir os filtros aplicáveis.
+- [ ] Cadastrar dimensões e métricas na propriedade GA4. Na fase 4.6.5, cadastrar `client_family` e `client_role` no escopo Evento e confirmar sua presença em relatórios após processamento de tráfego legítimo.
 - [ ] Se a exportação for aprovada, configurar o fluxo MCP no ambiente privado do
   serviço e recriar o contêiner preservando suas duas redes.
 - [ ] Verificar `ga4_initialized`, os contadores locais de envio e descarte e,
@@ -266,3 +266,35 @@ O rollback da imagem pode conservar o SQLite migrado. A coluna nullable `mcp_tok
 - [ ] Ativar API antes do MCP. Confirmar 6 ferramentas públicas e 12 com token pessoal quando todos os opcionais estiverem ativos.
 - [ ] Conferir partida ao vivo, encerrada, incompleta, paginação, auditoria por ferramenta, quotas e uso de CPU, RAM e PostgreSQL.
 - [ ] Confirmar o procedimento de rollback em [Candle Battle operations](CANDLE_BATTLE_OPERATIONS.md).
+
+## Contratos e documentação (Fase 4.6.6)
+
+- [ ] Conferir o [guia em inglês](INTEGRATION.md), o [guia em português](INTEGRATION.pt-BR.md) e os [exemplos JSON-RPC](TOOL_EXAMPLES.md) com o catálogo retornado por `tools/list` para cada credencial em homologação.
+- [ ] Separar a verificação da versão implantada do MCP da confirmação do hotfix de ranking na API. O código local do hotfix é evidência de implementação.
+- [ ] Confirmar flags e limites do ambiente alvo antes de anunciar disponibilidade. O manifesto do Registry identifica o endpoint e o transporte. As ferramentas habilitadas são descobertas com `tools/list`.
+
+### Matriz de operação e fontes revisadas
+
+Com todos os opcionais ativos, a instância anuncia até 6 ferramentas anônimas
+quando Public está habilitado, 12 para token pessoal e 11 para Admin. O
+registro em `src/mcp/serverFactory.ts` admite Admin nas ferramentas base, de
+resumo e nos três agregados protegidos. `get_candle_battle_rounds` admite
+somente tokens pessoais de carteira e provisionados. Quota diária Admin padrão
+no código de 10.000 chamadas, separada da quota Developer.
+
+| Fonte protegida | Consumidores MCP |
+| --- | --- |
+| `GET /api/v1/futures-multiverse/{matchId}` | Forecast e Distribution, apenas último snapshot |
+| `GET /internal/whale-ocean/matches/{matchId}/summary` | Whale Activity e Money Flow |
+| `GET /internal/arena-pressure/matches/{matchId}/summary` | Arena Pressure e Market Dominance |
+| `GET /internal/candle-battle/matches/{matchId}/summary` e `/rounds` | Candle Battle e histórico confirmado |
+
+O guia anterior cobria principalmente as quatro ferramentas base. A matriz do
+README omitira Candle Battle, e a verificação antiga tratava o 404 upstream
+de Match Stats como erro HTTP externo. O guia em inglês centraliza contratos
+e unidades, enquanto o portal e o guia de agentes usam as flags da instância
+para exibir ferramentas. O manifesto estático descreve o endpoint. O ranking
+declara `type` como string no schema registrado e aplica `teams` no handler,
+mantendo o erro específico para tipos legados. Mudanças futuras para expressar
+esse valor como enum no schema alterariam onde o erro é produzido. O contrato
+atual está documentado como implementado.

@@ -96,7 +96,7 @@ a autenticação da requisição. A categoria ampla de auditoria e o parâmetro
 | `generic_client` | `generic_mcp_client` |
 | `unknown` | `ranksharkbot`, `toolquorum`, `sealkeeperbot`, `mcptry`, `legion_tlog`, `brickblue`, `stackduke_mcp_scanner`, `mcp2_research`, `agent_evidence_scanner`, `mcp_ad_measurement`, `unknown` |
 
-As novas dimensões aparecem nos logs estruturados e nos eventos GA4. O
+As novas dimensões aparecem nos logs estruturados e nos eventos GA4. A presença de `client_family` e `client_role` nos relatórios da propriedade de produção aguarda confirmação. Rótulos de indexador, monitor ou agente descrevem declarações de tráfego. A classificação comercial de consumidores exige evidência independente. O
 SQLite continua com o schema atual e guarda os campos de auditoria existentes,
 como `ua_category`. O `client_id` do exportador é compartilhado pelo
 servidor. As métricas de usuários únicos do GA4, portanto, não medem

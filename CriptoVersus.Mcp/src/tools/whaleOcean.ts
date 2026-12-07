@@ -98,8 +98,8 @@ function register(server: Parameters<typeof registerInstrumentedTool>[0], ctx: T
   registerInstrumentedTool(server, ctx, detailed ? "get_money_flow" : "get_whale_activity", {
     title: detailed ? "Whale Ocean Money Flow" : "Whale Ocean Activity",
     description: (detailed
-      ? "Inspect Whale Ocean aggressor buy and sell quote volumes, net flow, participation, and classified event counts for a match. Requires a bearer token. "
-      : "Summarize the latest 30-second Whale Ocean match window: aggregate trade counts, large-trade categories, financial dominance when supported, and visual Ocean Control. Use get_money_flow for quote volumes. ") +
+      ? "Inspect Whale Ocean aggressor buy and sell quote volumes, net flow and coverage in a retained match window of up to 30 seconds. Use get_whale_activity for activity counts and visual Ocean Control. Requires a validated bearer token. "
+      : "Summarize the latest Whale Ocean match window of up to 30 seconds: aggregate trade counts, large-trade categories, financial dominance when supported, and visual Ocean Control. Use get_money_flow for quote volumes. ") +
       "A completed match reports its final historical window. " + detail,
     inputSchema: { matchId },
     outputSchema: detailed ? flowOutput : activityOutput,

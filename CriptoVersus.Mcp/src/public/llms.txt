@@ -9,7 +9,7 @@
 
 ## Connect and choose access
 
-Add the endpoint as a remote Streamable HTTP server in an MCP client. Initialize the connection and run tools/list to discover the tools and input schemas available to your access level. Public access, when enabled, requires no wallet or bearer token. For all enabled tools, use a personal bearer token issued through the portal's wallet flow or by an administrator. Send the token in the Authorization header through the client's secure settings.
+Add the endpoint as a remote Streamable HTTP server in an MCP client. Initialize the connection and run tools/list to discover the tools and input schemas available to your access level. Public access, when enabled, requires no wallet or bearer token. A personal bearer token issued through the portal's wallet flow or by an operator can access the enabled Developer tools. Wallet session tokens are for token management. Send the token in the Authorization header through the client's secure settings.
 
 ## Public tools
 
@@ -25,7 +25,7 @@ Add the endpoint as a remote Streamable HTTP server in an MCP client. Initialize
 
 {{publicLimits}}
 {{developerLimits}}
-The result cap for authenticated live and hot match queries is 50. Daily quotas reset at 00:00 UTC. A shared origin budget may apply to anonymous requests.
+The result cap for authenticated live and hot match queries is 50. Daily quotas reset at 00:00 UTC. A shared origin budget may apply to anonymous requests. Cache hits still count toward daily tool quotas. Match results and market indicators can come from cached snapshots, reconstructed final data or simulations. Inspect coverage and freshness where available.
 
 ## Safety
 

@@ -60,7 +60,7 @@ export function registerGetHotMatchesTool(
     {
       title: "Get Hot Matches",
       description:
-        "Find ongoing cryptocurrency arena matches worth highlighting, ranked by the feed's 0–100 arena activity index. " +
+        "Find cryptocurrency arena matches highlighted by the cached social feed, in feed order, with a 0–100 arena activity index. " +
         "Use get_live_matches for an ongoing-match list without a hotness threshold. " +
         "Returns scores, elapsed minutes, feed reasons and localized public pages. No matches may meet the threshold.",
       inputSchema: {

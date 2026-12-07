@@ -88,8 +88,8 @@ function register(server: Parameters<typeof registerInstrumentedTool>[0], ctx: T
   registerInstrumentedTool(server, ctx, tool, {
     title: detailed ? "Candle Battle Confirmed Rounds" : "Candle Battle Summary",
     description: detailed
-      ? "Read paginated confirmed arcade rounds, candle returns and awarded points. Requires a personal token."
-      : "Read the arcade score, confirmed round count, match clock and coverage. Final results require durable confirmation. The phase describes the server feed.",
+      ? "Read paginated confirmed arcade rounds, percentage returns and awarded points. Use get_candle_battle for the summary without round history. Requires a personal bearer token."
+      : "Read the Candle Battle arcade score, confirmed round count, match clock and feed coverage. Final results require durable confirmation. Use get_candle_battle_rounds for confirmed round returns and points, or get_match_stats for general match statistics.",
     inputSchema: detailed ? { matchId, offset: count.default(0), limit: limit.default(20) } : { matchId },
     outputSchema: detailed ? historyOutput : summaryOutput,
     annotations
