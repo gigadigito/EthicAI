@@ -2,6 +2,16 @@ using DTOs;
 
 namespace CriptoVersus.Web.Services;
 
+public enum ArenaPressurePresentationMode
+{
+    Waiting,
+    Live,
+    Processing,
+    Replay,
+    FinalState,
+    Cancelled
+}
+
 /// <summary>
 /// Projects the official match lifecycle for the Arena Pressure presentation.
 /// The Worker owns completion; this class only reads persisted status, winner and
@@ -9,6 +19,37 @@ namespace CriptoVersus.Web.Services;
 /// </summary>
 public static class ArenaPressureLifecycle
 {
+    public static ArenaPressurePresentationMode ResolvePresentationMode(
+        MatchDto? match,
+        DateTimeOffset nowUtc,
+        bool hasValidHistory)
+    {
+        var lifecycle = match is null ? "pending" : State(match, nowUtc);
+        return lifecycle switch
+        {
+            "live" => ArenaPressurePresentationMode.Live,
+            "processing" => ArenaPressurePresentationMode.Processing,
+            "cancelled" => ArenaPressurePresentationMode.Cancelled,
+            "finished" => hasValidHistory
+                ? ArenaPressurePresentationMode.Replay
+                : ArenaPressurePresentationMode.FinalState,
+            _ => ArenaPressurePresentationMode.Waiting
+        };
+    }
+
+    public static bool IsReplayEligible(MatchDto? match, DateTimeOffset nowUtc)
+        => match is not null && State(match, nowUtc) == "finished";
+
+    public static bool CanUseReplay(MatchDto? match, DateTimeOffset nowUtc, bool hasValidHistory)
+        => ResolvePresentationMode(match, nowUtc, hasValidHistory) == ArenaPressurePresentationMode.Replay;
+
+    public static bool ShowReplayControls(
+        MatchDto? match,
+        DateTimeOffset nowUtc,
+        bool hasValidHistory,
+        bool videoCapture,
+        bool previewMode)
+        => !videoCapture && !previewMode && CanUseReplay(match, nowUtc, hasValidHistory);
     public static string State(MatchDto match, DateTimeOffset nowUtc)
     {
         var status = match.Status?.Trim() ?? string.Empty;

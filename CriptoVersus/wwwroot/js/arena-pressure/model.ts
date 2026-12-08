@@ -8,6 +8,8 @@ import type { ArenaEnvironmentConfig, FearGreedMood } from './arena-environment.
 
 export type DominanceKind = 'left' | 'right' | 'balanced';
 
+export type ArenaPressureMode = 'live' | 'replay';
+
 /**
  * Official match outcome as confirmed by the backend. 'pending' means the match is
  * finished but no winner/draw has been confirmed yet; 'cancelled' is an interrupted
@@ -61,6 +63,8 @@ export interface ArenaPressureOptions {
     reducedMotion?: boolean;
     isFinished?: boolean;
     isLive?: boolean;
+    /** Explicit presentation mode; live matches never enter replay even if history is present. */
+    mode?: ArenaPressureMode;
     officialResult?: ArenaPressureResult;
     /** Real reconstructed pressure history. Absent in live mode. */
     history?: ArenaPressureHistoryPoint[];
@@ -382,6 +386,31 @@ export function resolveHistoryDuration(
     const last = history && history.length > 0 ? history[history.length - 1].t : 0;
     const candidate = Number.isFinite(requested) && (requested as number) > 0 ? (requested as number) : last;
     return Math.max(candidate, 1);
+}
+
+export function hasValidReplayHistory(
+    history: readonly ArenaPressureHistoryPoint[] | undefined
+): boolean {
+    if (!Array.isArray(history) || history.length < 2) {
+        return false;
+    }
+    const last = history[history.length - 1];
+    return Number.isFinite(last?.t) && last.t > 0;
+}
+
+export function resolveEngineMode(
+    options: Pick<ArenaPressureOptions, 'mode' | 'isLive' | 'isFinished' | 'history'>
+): ArenaPressureMode {
+    if (options.mode === 'live') {
+        return 'live';
+    }
+    if (options.mode === 'replay') {
+        return options.isFinished && hasValidReplayHistory(options.history) ? 'replay' : 'live';
+    }
+    if (options.isLive || !options.isFinished) {
+        return 'live';
+    }
+    return hasValidReplayHistory(options.history) ? 'replay' : 'live';
 }
 
 export function clampPercent(value: number): number {

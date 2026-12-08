@@ -17,6 +17,16 @@ public static class ArenaPressureSource
     public const int MaxHistorySamples = 240;
 
     /// <summary>
+    /// Validates whether a reconstructed timeline has at least two samples spanning a
+    /// positive duration, making it eligible for deterministic Replay mode.
+    /// </summary>
+    public static bool HasValidReplayHistory(IReadOnlyList<ArenaPressureHistoryPoint>? history)
+        => history is not null
+           && history.Count >= 2
+           && double.IsFinite(history[^1].SecondsFromStart)
+           && history[^1].SecondsFromStart > 0d;
+
+    /// <summary>
     /// Normalizes a field-state possession pair exactly the way the Match Arena gauge does.
     /// </summary>
     public static (int Left, int Right) GetPair(TvFieldStateDto? fieldState)

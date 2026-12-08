@@ -410,6 +410,13 @@ test('compiled 20261208g runtime bundle exists alongside 20261208c..f rollback r
 
     const engineSource = readFileSync(engineBundleG, 'utf8');
     assert.ok(engineSource.includes('./arena-environment.20261208g.js'));
+
+    const envBundleH = new URL('../../dist/arena-pressure/arena-environment.20261208h.js', import.meta.url);
+    const engineBundleH = new URL('../../dist/arena-pressure/engine.20261208h.js', import.meta.url);
+    assert.ok(existsSync(envBundleH), 'Missing arena-environment.20261208h.js');
+    assert.ok(existsSync(engineBundleH), 'Missing engine.20261208h.js');
+    const engineSourceH = readFileSync(engineBundleH, 'utf8');
+    assert.ok(engineSourceH.includes('./arena-environment.20261208h.js'));
 });
 
 test('TeamLogoRenderer.setVisible hides and restores floating side badges cleanly for Dynamic Meme Arena', () => {

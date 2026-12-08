@@ -328,6 +328,144 @@ public class ArenaPressureLifecycleTests
         }
     }
 
+    [Fact]
+    public void PresentationModeSeparatesLiveFromReplayAcrossAllOfficialStatuses()
+    {
+        var pending = new MatchDto { Status = "Pending", StartTime = Now.AddMinutes(5).UtcDateTime };
+        Assert.Equal(ArenaPressurePresentationMode.Waiting, ArenaPressureLifecycle.ResolvePresentationMode(pending, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.IsReplayEligible(pending, Now));
+        Assert.False(ArenaPressureLifecycle.CanUseReplay(pending, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(pending, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+
+        var newlyStarted = new MatchDto
+        {
+            Status = "Ongoing",
+            StartTime = Now.UtcDateTime,
+            ScheduledEndTimeUtc = Now.AddMinutes(90).UtcDateTime
+        };
+        Assert.Equal(ArenaPressurePresentationMode.Live, ArenaPressureLifecycle.ResolvePresentationMode(newlyStarted, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.IsReplayEligible(newlyStarted, Now));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(newlyStarted, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+
+        var elapsed30Min = new MatchDto
+        {
+            Status = "Ongoing",
+            StartTime = Now.AddMinutes(-30).UtcDateTime,
+            ScheduledEndTimeUtc = Now.AddMinutes(60).UtcDateTime
+        };
+        Assert.Equal(ArenaPressurePresentationMode.Live, ArenaPressureLifecycle.ResolvePresentationMode(elapsed30Min, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(elapsed30Min, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+
+        var processing = new MatchDto
+        {
+            Status = "Ongoing",
+            StartTime = Now.AddMinutes(-90).UtcDateTime,
+            ScheduledEndTimeUtc = Now.UtcDateTime
+        };
+        Assert.Equal(ArenaPressurePresentationMode.Processing, ArenaPressureLifecycle.ResolvePresentationMode(processing, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.IsReplayEligible(processing, Now));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(processing, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+
+        var completedWithoutEndTime = new MatchDto { Status = "Completed", EndTime = null };
+        Assert.Equal(ArenaPressurePresentationMode.Processing, ArenaPressureLifecycle.ResolvePresentationMode(completedWithoutEndTime, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.IsReplayEligible(completedWithoutEndTime, Now));
+
+        var finishedWithHistory = new MatchDto
+        {
+            Status = "Completed",
+            StartTime = Now.AddMinutes(-90).UtcDateTime,
+            EndTime = Now.UtcDateTime,
+            TeamAId = 1,
+            TeamBId = 2,
+            WinnerTeamId = 1
+        };
+        Assert.Equal(ArenaPressurePresentationMode.Replay, ArenaPressureLifecycle.ResolvePresentationMode(finishedWithHistory, Now, hasValidHistory: true));
+        Assert.True(ArenaPressureLifecycle.IsReplayEligible(finishedWithHistory, Now));
+        Assert.True(ArenaPressureLifecycle.CanUseReplay(finishedWithHistory, Now, hasValidHistory: true));
+        Assert.True(ArenaPressureLifecycle.ShowReplayControls(finishedWithHistory, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(finishedWithHistory, Now, hasValidHistory: true, videoCapture: true, previewMode: false));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(finishedWithHistory, Now, hasValidHistory: true, videoCapture: false, previewMode: true));
+
+        Assert.Equal(ArenaPressurePresentationMode.FinalState, ArenaPressureLifecycle.ResolvePresentationMode(finishedWithHistory, Now, hasValidHistory: false));
+        Assert.True(ArenaPressureLifecycle.IsReplayEligible(finishedWithHistory, Now));
+        Assert.False(ArenaPressureLifecycle.CanUseReplay(finishedWithHistory, Now, hasValidHistory: false));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(finishedWithHistory, Now, hasValidHistory: false, videoCapture: false, previewMode: false));
+
+        var cancelled = new MatchDto { Status = "Cancelled", EndTime = Now.UtcDateTime };
+        Assert.Equal(ArenaPressurePresentationMode.Cancelled, ArenaPressureLifecycle.ResolvePresentationMode(cancelled, Now, hasValidHistory: true));
+        Assert.False(ArenaPressureLifecycle.IsReplayEligible(cancelled, Now));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(cancelled, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+    }
+
+    [Fact]
+    public void HasValidReplayHistoryRejectsSinglePointAndZeroSpanTimelines()
+    {
+        Assert.False(ArenaPressureSource.HasValidReplayHistory(null));
+        Assert.False(ArenaPressureSource.HasValidReplayHistory([]));
+        Assert.False(ArenaPressureSource.HasValidReplayHistory([new ArenaPressureHistoryPoint(0d, 55)]));
+        Assert.False(ArenaPressureSource.HasValidReplayHistory([
+            new ArenaPressureHistoryPoint(0d, 50),
+            new ArenaPressureHistoryPoint(0d, 60)
+        ]));
+        Assert.True(ArenaPressureSource.HasValidReplayHistory([
+            new ArenaPressureHistoryPoint(0d, 50),
+            new ArenaPressureHistoryPoint(12.5d, 64)
+        ]));
+
+        var match = new MatchDto
+        {
+            MatchId = 100,
+            TeamA = "BTCUSDT",
+            TeamB = "ETHUSDT",
+            TeamAId = 1,
+            TeamBId = 2,
+            Status = "Completed",
+            StartTime = Now.AddMinutes(-30).UtcDateTime,
+            EndTime = Now.UtcDateTime,
+            ScoreA = 2,
+            ScoreB = 1
+        };
+        var singleFallback = ArenaPressureSource.BuildHistory(match, [], []);
+        Assert.Single(singleFallback);
+        Assert.False(ArenaPressureSource.HasValidReplayHistory(singleFallback));
+
+        var withHistory = ArenaPressureSource.BuildHistory(
+            match,
+            [
+                new MatchScoreEventDto { MatchScoreEventId = 1, EventSequence = 1, TeamId = 1, TeamSymbol = "BTCUSDT", Points = 1, EventTimeUtc = Now.AddMinutes(-20).UtcDateTime },
+                new MatchScoreEventDto { MatchScoreEventId = 2, EventSequence = 2, TeamId = 1, TeamSymbol = "BTCUSDT", Points = 1, EventTimeUtc = Now.AddMinutes(-10).UtcDateTime }
+            ],
+            []);
+        Assert.True(ArenaPressureSource.HasValidReplayHistory(withHistory));
+    }
+
+    [Fact]
+    public void LiveToFinishedTransitionShowsFinalStateUntilConsolidatedHistoryUnlocksReplay()
+    {
+        var match = new MatchDto
+        {
+            Status = "Ongoing",
+            StartTime = Now.AddMinutes(-30).UtcDateTime,
+            ScheduledEndTimeUtc = Now.AddMinutes(60).UtcDateTime
+        };
+
+        Assert.Equal(ArenaPressurePresentationMode.Live, ArenaPressureLifecycle.ResolvePresentationMode(match, Now, hasValidHistory: false));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(match, Now, hasValidHistory: false, videoCapture: false, previewMode: false));
+
+        // Match completes while history is still consolidating: final state stays visible, replay controls hidden.
+        match.Status = "Completed";
+        match.EndTime = Now.UtcDateTime;
+        match.TeamAId = 1;
+        match.TeamBId = 2;
+        match.WinnerTeamId = 2;
+        Assert.Equal(ArenaPressurePresentationMode.FinalState, ArenaPressureLifecycle.ResolvePresentationMode(match, Now, hasValidHistory: false));
+        Assert.False(ArenaPressureLifecycle.ShowReplayControls(match, Now, hasValidHistory: false, videoCapture: false, previewMode: false));
+
+        // Once consolidated history is valid, replay controls become available.
+        Assert.Equal(ArenaPressurePresentationMode.Replay, ArenaPressureLifecycle.ResolvePresentationMode(match, Now, hasValidHistory: true));
+        Assert.True(ArenaPressureLifecycle.ShowReplayControls(match, Now, hasValidHistory: true, videoCapture: false, previewMode: false));
+    }
+
     private static string ResolveWebRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

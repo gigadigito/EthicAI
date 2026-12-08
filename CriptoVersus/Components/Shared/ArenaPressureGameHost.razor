@@ -70,7 +70,7 @@
         }
     </div>
 
-    @if (_hasHistory && !VideoCapture)
+    @if (ShowReplayControls)
     {
         <div class="arena-pressure__transport">
             <button type="button"
@@ -103,7 +103,7 @@
     @if (!VideoCapture)
     {
     <footer class="arena-pressure__footer">
-        <span>@(_hasHistory ? T("historyCaption") : T("liveCaption"))</span>
+        <span>@(ShowReplayControls ? T("historyCaption") : T("liveCaption"))</span>
         <span>@(_failed ? _status : Scoreline)</span>
     </footer>
     }
@@ -379,6 +379,13 @@
         "/games/arena-pressure/assets/meme-arena/meme-flag-cloth.webp"
     ];
 
+    private static readonly TimeSpan[] PostFinishHistoryRetryDelays =
+    [
+        TimeSpan.FromSeconds(3),
+        TimeSpan.FromSeconds(6),
+        TimeSpan.FromSeconds(10)
+    ];
+
     private ElementReference _stage;
     private IJSObjectReference? _module;
     private IJSObjectReference? _engine;
@@ -388,10 +395,11 @@
     private Task? _initialization;
     private Task? _liveLoop;
     private Task? _transportLoop;
+    private Task? _postFinishHistoryTask;
     private Task? _coalescedRefreshTask;
     private bool _disposed;
     private bool _failed;
-    private bool _hasHistory;
+    private bool _hasValidHistory;
     private bool _playing;
     private double _playheadSeconds;
     private double _durationSeconds;
@@ -416,6 +424,20 @@
     private MatchDto? ActiveMatch => PreviewMode ? PreviewMatch : Match;
     private string LifecycleState => ActiveMatch is null ? "pending" : ArenaPressureLifecycle.State(ActiveMatch, _clockUtc);
     private bool IsFinished => ActiveMatch is not null && LifecycleState is "finished" or "cancelled";
+    private bool ShowReplayControls => ArenaPressureLifecycle.ShowReplayControls(
+        ActiveMatch,
+        _clockUtc,
+        _hasValidHistory,
+        VideoCapture,
+        PreviewMode);
+    private string StatusLabelForLifecycle(string lifecycle) => lifecycle switch
+    {
+        "finished" => T("finished"),
+        "cancelled" => T("cancelled"),
+        "processing" => T("processing"),
+        "pending" => T("pending"),
+        _ => T("live")
+    };
     private string? OfficialResult => LifecycleState switch
     {
         "cancelled" => "cancelled",
@@ -543,12 +565,19 @@
         var stage = "module_import";
         try
         {
+            _hasValidHistory = false;
+            _playing = false;
+            _playheadSeconds = 0;
+            _durationSeconds = 0;
+            _matchSpanSeconds = 0;
+
             var moduleTask = _module is not null
                 ? Task.FromResult(_module)
-                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208g.js").AsTask();
-            var historyTask = PreviewMode
-                ? Task.FromResult<IReadOnlyList<ArenaPressureHistoryPoint>>([])
-                : LoadHistoryAsync(_lifetime.Token);
+                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208h.js").AsTask();
+            var shouldLoadHistory = !PreviewMode && ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc);
+            var historyTask = shouldLoadHistory
+                ? LoadHistoryAsync(_lifetime.Token)
+                : Task.FromResult<IReadOnlyList<ArenaPressureHistoryPoint>>([]);
 
             _module = await moduleTask;
             if (_disposed) return;
@@ -560,16 +589,29 @@
             stage = "engine_initialization";
             var pair = PreviewMode
                 ? (Left: Math.Clamp(PreviewLeftPressure, 0, 100), Right: 100 - Math.Clamp(PreviewLeftPressure, 0, 100))
-                : ArenaPressureSource.GetPair(Match, HotMatch);
-            _hasHistory = history.Count > 0;
-            _matchSpanSeconds = history.Count > 0 ? history[^1].SecondsFromStart : 0;
+                : ArenaPressureSource.GetPair(Match, LifecycleState == "live" ? HotMatch : null);
+            _hasValidHistory = shouldLoadHistory && ArenaPressureSource.HasValidReplayHistory(history);
+            var isReplay = _hasValidHistory && ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc);
+            if (isReplay)
+            {
+                _matchSpanSeconds = history[^1].SecondsFromStart;
 
-            // A match can span hours or days; the replay compresses that into a short
-            // watchable window while the transport still reports the real match clock.
-            _durationSeconds = VideoCapture ? _matchSpanSeconds : ResolvePlaybackSeconds(_matchSpanSeconds);
-            _playing = _hasHistory && !VideoCapture;
-            _speed = VideoCapture ? "4" : "1";
-            var scaledHistory = _hasHistory
+                // A match can span hours or days; the replay compresses that into a short
+                // watchable window while the transport still reports the real match clock.
+                _durationSeconds = VideoCapture ? _matchSpanSeconds : ResolvePlaybackSeconds(_matchSpanSeconds);
+                _playheadSeconds = 0;
+                _playing = !VideoCapture;
+                _speed = VideoCapture ? "4" : "1";
+            }
+            else
+            {
+                _matchSpanSeconds = 0;
+                _durationSeconds = 0;
+                _playheadSeconds = 0;
+                _playing = false;
+                _speed = VideoCapture ? "4" : "1";
+            }
+            var scaledHistory = isReplay
                 ? history.Select(p => new { t = ScaleToPlayback(p.SecondsFromStart, _matchSpanSeconds, _durationSeconds), l = p.LeftPercent }).ToArray()
                 : [];
             var spriteManifestUrl = AssetVersions.VersionedUrl(WheelManifestPath);
@@ -590,6 +632,7 @@
                     culture = Culture,
                     labels = LabelKeys.ToDictionary(k => k, T),
                     reducedMotion = false,
+                    mode = isReplay ? "replay" : "live",
                     isFinished = IsFinished,
                     isLive = LifecycleState == "live",
                     officialResult = OfficialResult,
@@ -610,17 +653,17 @@
             _lastPreviewSeed = PreviewMode ? PreviewSeed : null;
             _lastLiveEngineFrame = (pair.Left, IsFinished, OfficialResult);
             _failed = false;
-            _status = IsFinished ? T("finished") : T("live");
+            _status = StatusLabelForLifecycle(LifecycleState);
             _lastRenderedLiveState = (LifecycleState, OfficialResult, ActiveMatch?.ScoreA ?? 0, ActiveMatch?.ScoreB ?? 0, _status);
 
-            if (_hasHistory && !VideoCapture)
+            if (ShowReplayControls)
             {
                 // Transport only: keeps the scrubber in sync with the replay clock.
                 // It never recomputes pressure, so it cannot race the live update path.
                 _transportLoop ??= RunTransportLoopAsync(_lifetime.Token);
             }
 
-            if (!VideoCapture && !IsFinished && MatchId > 0)
+            if (!VideoCapture && !PreviewMode && !IsFinished && MatchId > 0)
             {
                 Hub.DashboardChanged -= OnDashboardChanged;
                 Hub.DashboardChanged += OnDashboardChanged;
@@ -770,7 +813,7 @@
         {
             while (!_disposed && await timer.WaitForNextTickAsync(ct))
             {
-                if (_disposed || _engine is null || !_hasHistory)
+                if (_disposed || _engine is null || !ShowReplayControls)
                     return;
 
                 // Skip JS interop round-trips while the replay is paused or finished.
@@ -843,15 +886,19 @@
             if (_disposed || match is null)
                 return;
 
-            TvHotMatchDto? hotMatch = HotMatch;
-            if (ArenaPressureLifecycle.State(match, DateTimeOffset.UtcNow) == "live")
+            if (match.ServerTimeUtc is { } serverTime)
+                _serverClockOffset = serverTime - DateTimeOffset.UtcNow;
+            var nowUtc = DateTimeOffset.UtcNow + _serverClockOffset;
+            var nextLifecycle = ArenaPressureLifecycle.State(match, nowUtc);
+
+            TvHotMatchDto? hotMatch = null;
+            if (nextLifecycle == "live")
             {
                 try
                 {
                     var hotMatches = await HotMatches.GetHotMatchesAsync(_lifetime.Token);
                     var current = hotMatches.FirstOrDefault(x => x.MatchId == MatchId);
-                    if (current is not null)
-                        hotMatch = HotMatches.ToTvHotMatch(current, Culture, RouteLocalization);
+                    hotMatch = current is not null ? HotMatches.ToTvHotMatch(current, Culture, RouteLocalization) : null;
                 }
                 catch (OperationCanceledException)
                 {
@@ -859,6 +906,7 @@
                 }
                 catch (Exception ex)
                 {
+                    hotMatch = HotMatch;
                     Logger.LogDebug(ex, "Arena Pressure hot match refresh failed. MatchId={MatchId}", MatchId);
                 }
             }
@@ -866,9 +914,7 @@
             Match = match;
             _clockSource = match;
             HotMatch = hotMatch;
-            if (match.ServerTimeUtc is { } serverTime)
-                _serverClockOffset = serverTime - DateTimeOffset.UtcNow;
-            _clockUtc = DateTimeOffset.UtcNow + _serverClockOffset;
+            _clockUtc = nowUtc;
 
             var pair = ArenaPressureSource.GetPair(match, hotMatch);
             var engineFrame = (pair.Left, IsFinished, OfficialResult);
@@ -877,7 +923,7 @@
                 await _engine.InvokeVoidAsync("updatePressure", pair.Left, IsFinished, OfficialResult);
                 _lastLiveEngineFrame = engineFrame;
             }
-            _status = IsFinished ? T("finished") : T("live");
+            _status = StatusLabelForLifecycle(LifecycleState);
             Interlocked.Exchange(ref _lastRefreshTickMs, Environment.TickCount64);
 
             if (IsFinished)
@@ -891,6 +937,16 @@
             {
                 _lastRenderedLiveState = renderedState;
                 await InvokeAsync(StateHasChanged);
+            }
+
+            if (IsFinished
+                && !VideoCapture
+                && !PreviewMode
+                && ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc)
+                && !_hasValidHistory
+                && _postFinishHistoryTask is null)
+            {
+                _postFinishHistoryTask = LoadReplayAfterFinishAsync(_lifetime.Token);
             }
         }
         catch (OperationCanceledException)
@@ -914,8 +970,63 @@
             OnDashboardChanged(null);
     }
 
+    private async Task LoadReplayAfterFinishAsync(CancellationToken ct)
+    {
+        try
+        {
+            for (var attempt = 0; attempt <= PostFinishHistoryRetryDelays.Length; attempt++)
+            {
+                if (attempt > 0)
+                    await Task.Delay(PostFinishHistoryRetryDelays[attempt - 1], ct);
+
+                if (_disposed || ct.IsCancellationRequested || _engine is null || !ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc))
+                    return;
+
+                var history = await LoadHistoryAsync(ct);
+                if (!ArenaPressureSource.HasValidReplayHistory(history))
+                    continue;
+
+                if (_disposed || ct.IsCancellationRequested || _engine is null || !ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc))
+                    return;
+
+                var matchSpan = history[^1].SecondsFromStart;
+                var duration = ResolvePlaybackSeconds(matchSpan);
+                var scaledHistory = history
+                    .Select(p => new { t = ScaleToPlayback(p.SecondsFromStart, matchSpan, duration), l = p.LeftPercent })
+                    .ToArray();
+
+                var enabled = await _engine.InvokeAsync<bool>("enableReplay", ct, scaledHistory, duration, false);
+                if (!enabled || _disposed)
+                    return;
+
+                _matchSpanSeconds = matchSpan;
+                _durationSeconds = duration;
+                _playheadSeconds = duration;
+                _playing = false;
+                _speed = "1";
+                _hasValidHistory = true;
+                _transportLoop ??= RunTransportLoopAsync(_lifetime.Token);
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Arena Pressure post-finish replay load failed. MatchId={MatchId}", MatchId);
+        }
+    }
+
     private async Task TogglePlaybackAsync()
     {
+        if (!ShowReplayControls)
+            return;
+
         _playing = !_playing;
         if (_playing && _playheadSeconds >= _durationSeconds)
             _playheadSeconds = 0;
@@ -924,7 +1035,10 @@
 
     private async Task SeekAsync(ChangeEventArgs e)
     {
-        if (!double.TryParse(Convert.ToString(e.Value), out var seconds))
+        if (!ShowReplayControls)
+            return;
+
+        if (!double.TryParse(Convert.ToString(e.Value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
             return;
 
         _playheadSeconds = seconds;
@@ -933,8 +1047,11 @@
 
     private async Task ChangeSpeedAsync(ChangeEventArgs e)
     {
-        var value = Convert.ToString(e.Value);
-        if (string.IsNullOrWhiteSpace(value) || !double.TryParse(value, out var speed))
+        if (!ShowReplayControls)
+            return;
+
+        var value = Convert.ToString(e.Value, CultureInfo.InvariantCulture);
+        if (string.IsNullOrWhiteSpace(value) || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed))
             return;
 
         _speed = value;
@@ -1082,6 +1199,10 @@
         if (_transportLoop is not null)
         {
             try { await _transportLoop; } catch (OperationCanceledException) { }
+        }
+        if (_postFinishHistoryTask is not null)
+        {
+            try { await _postFinishHistoryTask; } catch (OperationCanceledException) { }
         }
         if (_clockLoop is not null)
         {

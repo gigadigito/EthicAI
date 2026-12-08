@@ -220,6 +220,25 @@ export function resolveHistoryDuration(history, requested) {
     const candidate = Number.isFinite(requested) && requested > 0 ? requested : last;
     return Math.max(candidate, 1);
 }
+export function hasValidReplayHistory(history) {
+    if (!Array.isArray(history) || history.length < 2) {
+        return false;
+    }
+    const last = history[history.length - 1];
+    return Number.isFinite(last?.t) && last.t > 0;
+}
+export function resolveEngineMode(options) {
+    if (options.mode === 'live') {
+        return 'live';
+    }
+    if (options.mode === 'replay') {
+        return options.isFinished && hasValidReplayHistory(options.history) ? 'replay' : 'live';
+    }
+    if (options.isLive || !options.isFinished) {
+        return 'live';
+    }
+    return hasValidReplayHistory(options.history) ? 'replay' : 'live';
+}
 export function clampPercent(value) {
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) {

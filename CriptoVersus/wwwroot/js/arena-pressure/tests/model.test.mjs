@@ -14,7 +14,9 @@ import {
     clampPercent,
     formatWinnerLabel,
     resolveHudStatus,
-    shouldRevealResult
+    shouldRevealResult,
+    hasValidReplayHistory,
+    resolveEngineMode
 } from '../../dist/arena-pressure/model.js';
 
 test('normalizePressure handles balanced defaults when empty or null', () => {
@@ -250,4 +252,32 @@ test('capture playhead supports non-zero segment offsets and dynamic speeds acro
     // Slow dynamic speed (0.5x) and high dynamic speed (120x)
     assert.equal(resolveCapturePlayhead(10, 1_000, 11_000, 0.5, 100), 15);
     assert.equal(resolveCapturePlayhead(100, 1_000, 6_000, 120, 1000), 700);
+});
+
+test('hasValidReplayHistory requires at least two points with a positive span', () => {
+    assert.equal(hasValidReplayHistory(undefined), false);
+    assert.equal(hasValidReplayHistory([]), false);
+    assert.equal(hasValidReplayHistory([{ t: 0, l: 55 }]), false);
+    assert.equal(hasValidReplayHistory([{ t: 0, l: 50 }, { t: 0, l: 60 }]), false);
+    assert.equal(hasValidReplayHistory([{ t: 0, l: 50 }, { t: 10, l: 60 }]), true);
+});
+
+test('resolveEngineMode strictly separates Ongoing/Pending/Cancelled from finished Replay', () => {
+    const validHistory = [{ t: 0, l: 42 }, { t: 120, l: 68 }];
+
+    // Ongoing match stays live even if history points were passed.
+    assert.equal(resolveEngineMode({ isLive: true, isFinished: false, history: validHistory }), 'live');
+    assert.equal(resolveEngineMode({ mode: 'replay', isLive: true, isFinished: false, history: validHistory }), 'live');
+    assert.equal(resolveEngineMode({ mode: 'live', isLive: false, isFinished: true, history: validHistory }), 'live');
+
+    // Pending / processing match stays live.
+    assert.equal(resolveEngineMode({ isLive: false, isFinished: false, history: validHistory }), 'live');
+
+    // Finished match without valid history stays live (final state without replay timeline).
+    assert.equal(resolveEngineMode({ isLive: false, isFinished: true, history: [{ t: 0, l: 68 }] }), 'live');
+    assert.equal(resolveEngineMode({ isLive: false, isFinished: true, history: [] }), 'live');
+
+    // Finished match with valid history enters replay.
+    assert.equal(resolveEngineMode({ isLive: false, isFinished: true, history: validHistory }), 'replay');
+    assert.equal(resolveEngineMode({ mode: 'replay', isLive: false, isFinished: true, history: validHistory }), 'replay');
 });

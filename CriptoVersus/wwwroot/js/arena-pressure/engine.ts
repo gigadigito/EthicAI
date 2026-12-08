@@ -3,6 +3,7 @@ import {
     ArenaPressureCapturePrepareResult,
     ArenaPressureCaptureStartOptions,
     ArenaPressureHistoryPoint,
+    ArenaPressureMode,
     ArenaPressureOptions,
     ArenaPressureResult,
     ARENA_COLORS,
@@ -10,7 +11,9 @@ import {
     clampPercent,
     DEFAULT_LABELS,
     determineDominance,
+    hasValidReplayHistory,
     normalizePressure,
+    resolveEngineMode,
     resolveHistoryDuration,
     resolveCapturePlayhead,
     sampleHistory,
@@ -166,7 +169,7 @@ declare global {
     }
 }
 
-type EngineMode = 'live' | 'replay';
+type EngineMode = ArenaPressureMode;
 
 export class ArenaPressureEngine {
     public readonly ready: Promise<void>;
@@ -206,10 +209,10 @@ export class ArenaPressureEngine {
     private isDisposed: boolean = false;
 
     // Replay state (only used in 'replay' mode)
-    private readonly mode: EngineMode;
-    private readonly history: ArenaPressureHistoryPoint[];
-    private readonly historyDurationSeconds: number;
-    private readonly historySpanSeconds: number;
+    private mode: EngineMode;
+    private history: ArenaPressureHistoryPoint[];
+    private historyDurationSeconds: number;
+    private historySpanSeconds: number;
     private playheadSeconds: number = 0;
     private playing: boolean = true;
     private speed: number = 1;
@@ -267,12 +270,18 @@ export class ArenaPressureEngine {
             ...(initialMood ? { fearGreedMood: initialMood } : {})
         });
 
-        this.history = Array.isArray(options.history) ? options.history : [];
-        this.historyDurationSeconds = resolveHistoryDuration(this.history, options.historyDurationSeconds);
-        this.historySpanSeconds = this.history.length >= 2
-            ? Math.max(0, this.history[this.history.length - 1].t)
-            : 0;
-        this.mode = this.history.length > 0 ? 'replay' : 'live';
+        this.mode = resolveEngineMode(options);
+        if (this.mode === 'replay') {
+            this.history = Array.isArray(options.history) ? options.history.slice() : [];
+            this.historyDurationSeconds = resolveHistoryDuration(this.history, options.historyDurationSeconds);
+            this.historySpanSeconds = this.history.length >= 2
+                ? Math.max(0, this.history[this.history.length - 1].t)
+                : 0;
+        } else {
+            this.history = [];
+            this.historyDurationSeconds = 0;
+            this.historySpanSeconds = 0;
+        }
 
         const initial = normalizePressure(options.initialLeft, options.initialRight);
         if (this.mode === 'replay') {
@@ -281,6 +290,8 @@ export class ArenaPressureEngine {
             this.playing = !this.isFinished || this.historyDurationSeconds > 1;
             this.targetPressure = clampPercent(sampled ?? initial.left);
         } else {
+            this.playheadSeconds = 0;
+            this.playing = true;
             this.targetPressure = initial.left;
         }
         this.currentPressure = this.targetPressure;
@@ -557,12 +568,13 @@ export class ArenaPressureEngine {
                     // current dominance. Stable 70/30 pressure therefore coasts to rest.
                     const pressureDelta = self.consumePressureSampleDelta();
                     const wheelStartedAt = collectPerf ? performance.now() : 0;
+                    const wheelMotionActive = self.mode === 'live' ? true : self.playing;
                     self.wheel.update(
                         self.currentPressure,
                         self.targetPressure,
                         safeDelta,
                         pressureDelta,
-                        self.playing
+                        wheelMotionActive
                     );
                     if (collectPerf) {
                         self.perfCollector.wheelWorkMs.push(Math.max(0, performance.now() - wheelStartedAt));
@@ -727,7 +739,7 @@ export class ArenaPressureEngine {
      * or replace a confirmed winner with an older state.
      */
     public updatePressure(leftPercent: number, isFinished: boolean = false, officialResult: ArenaPressureResult = null): void {
-        if (this.isDisposed) {
+        if (this.isDisposed || this.mode === 'replay') {
             return;
         }
         if (this.isFinished) {
@@ -740,6 +752,50 @@ export class ArenaPressureEngine {
         this.targetPressure = normalized.left;
         this.isFinished = isFinished;
         this.officialResult = officialResult;
+    }
+
+    /**
+     * Enables Replay mode after a live match finishes and its historical timeline is
+     * ready. Unless `autoPlay` is requested, keeps the playhead parked at the final
+     * result so the winner celebration is never interrupted.
+     */
+    public enableReplay(
+        history: ArenaPressureHistoryPoint[],
+        durationSeconds?: number,
+        autoPlay: boolean = false
+    ): boolean {
+        if (this.isDisposed
+            || !this.isFinished
+            || this.officialResult === 'cancelled'
+            || !hasValidReplayHistory(history)) {
+            return false;
+        }
+
+        this.history = history.slice();
+        this.historyDurationSeconds = resolveHistoryDuration(this.history, durationSeconds);
+        this.historySpanSeconds = Math.max(0, this.history[this.history.length - 1].t);
+        this.mode = 'replay';
+        this.speed = 1;
+
+        if (autoPlay) {
+            this.playheadSeconds = 0;
+            this.playing = true;
+            this.liveVisualTimeMs = 0;
+            const sampled = sampleHistory(this.history, 0);
+            if (sampled !== null) {
+                this.targetPressure = sampled;
+                this.currentPressure = sampled;
+                this.previousPressureSample = sampled;
+                this.wheel?.resetMotion();
+                this.pressureArt?.snapToPressure(sampled, 100 - sampled, 0);
+                this.environment?.syncToState(0, sampled, 100 - sampled, this.isVisualFinished(), this.officialResult);
+            }
+        } else {
+            this.playheadSeconds = this.historyDurationSeconds;
+            this.playing = false;
+        }
+
+        return true;
     }
 
     /**
@@ -827,9 +883,13 @@ export class ArenaPressureEngine {
                 }
                 break;
             case 'play':
+                if (this.mode !== 'replay') {
+                    break;
+                }
                 this.playing = true;
-                if (this.mode === 'replay' && this.playheadSeconds >= this.historyDurationSeconds) {
+                if (this.playheadSeconds >= this.historyDurationSeconds) {
                     this.playheadSeconds = 0;
+                    this.liveVisualTimeMs = 0;
                     const sampled = sampleHistory(this.history, 0);
                     if (sampled !== null) {
                         this.targetPressure = sampled;
@@ -846,11 +906,18 @@ export class ArenaPressureEngine {
                 }
                 break;
             case 'pause':
+                if (this.mode !== 'replay') {
+                    break;
+                }
                 this.playing = false;
                 break;
             case 'seek':
+                if (this.mode !== 'replay') {
+                    break;
+                }
                 if (typeof value === 'number' && Number.isFinite(value)) {
                     this.playheadSeconds = Math.max(0, Math.min(this.historyDurationSeconds, value));
+                    this.liveVisualTimeMs = this.playheadSeconds * 1000;
                     const sampled = sampleHistory(this.history, this.playheadSeconds);
                     if (sampled !== null) {
                         this.targetPressure = sampled;
@@ -869,6 +936,9 @@ export class ArenaPressureEngine {
                 }
                 break;
             case 'speed':
+                if (this.mode !== 'replay') {
+                    break;
+                }
                 if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
                     this.speed = Math.max(0.1, Math.min(16, value));
                 }
@@ -1045,11 +1115,17 @@ export class ArenaPressureEngine {
             return this.captureVisualBaseMs;
         }
         if (this.mode === 'replay') {
+            if (this.playing) {
+                this.liveVisualTimeMs = this.playheadSeconds * 1000;
+                return this.liveVisualTimeMs;
+            }
+            if (this.isVisualFinished()) {
+                this.liveVisualTimeMs += safeDelta;
+                return this.liveVisualTimeMs;
+            }
             return this.playheadSeconds * 1000;
         }
-        if (this.playing) {
-            this.liveVisualTimeMs += safeDelta;
-        }
+        this.liveVisualTimeMs += safeDelta;
         return this.liveVisualTimeMs;
     }
 
