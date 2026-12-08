@@ -116,7 +116,6 @@ export class PressureArt {
     private readonly transitionActive: Record<Side, boolean> = { buy: false, sell: false };
     private readonly transitionStartedAt: Record<Side, number> = { buy: 0, sell: 0 };
     private readonly transitionDuration: Record<Side, number> = { buy: 0, sell: 0 };
-    private readonly emptyGrips: RopePoint[] = [];
     private readonly available: boolean;
     private readonly motionFrame: ArenaMicroMotionFrame = createArenaMicroMotionFrame();
     private microMotionSeed: number;
@@ -214,7 +213,6 @@ export class PressureArt {
     getRopeGripPoints(side: Side): RopePoint[] | undefined {
         const trio = this.active[side];
         if (!trio) return undefined;
-        if (trio.key === 'sell_state_4_extreme') return this.emptyGrips;
         const out = this.gripScratch[side];
         this.computeTrioGrips(side, trio, out);
 
@@ -369,7 +367,7 @@ export class PressureArt {
 
     private show(side: Side, key: string, duration: number): void {
         const old = this.active[side];
-        if (duration > 0 && !this.reducedMotion && old && old.key !== 'sell_state_4_extreme' && key !== 'sell_state_4_extreme') {
+        if (duration > 0 && !this.reducedMotion && old) {
             const currentGrips = this.getRopeGripPoints(side);
             if (currentGrips && currentGrips.length === 3) {
                 for (let i = 0; i < 3; i++) {

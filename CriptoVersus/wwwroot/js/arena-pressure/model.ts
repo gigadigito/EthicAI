@@ -4,6 +4,7 @@
  */
 
 import type { MicroMotionConfig } from './micro-motion.js';
+import type { ArenaEnvironmentConfig, FearGreedMood } from './arena-environment.js';
 
 export type DominanceKind = 'left' | 'right' | 'balanced';
 
@@ -75,6 +76,10 @@ export interface ArenaPressureOptions {
     microMotion?: Partial<MicroMotionConfig>;
     /** Optional deterministic seed for Layer-3 micro-movements. */
     microMotionSeed?: number;
+    /** Optional Dynamic Meme Arena environment configuration and feature flag. */
+    environment?: Partial<ArenaEnvironmentConfig>;
+    /** Optional Fear & Greed market sentiment from match context (defaults to 'neutral'). */
+    marketSentiment?: FearGreedMood | number | string | null;
 }
 
 export const CAPTURE_MIN_SPEED = 0.1;

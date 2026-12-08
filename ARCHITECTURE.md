@@ -1109,6 +1109,21 @@ Frontend:
   Phaser visibility guard pauses the render loop for hidden tabs, and reduced-motion detection
   dampens wobble/pulses without hiding pressure data. The host passes the exact same live or
   replay pressure samples to the engine; the wheel never calculates a new market signal.
+- Dynamic Meme Arena (`wwwroot/js/arena-pressure/arena-environment.ts`, runtime bundle revision
+  `20261208g`) adds an optional layered background renderer strictly behind hero elements
+  (depths `0.2..4.8` vs wheel `6`, ropes `9`, characters `10..13`, logos `16..17`, HUD `20..22`).
+  When Dynamic Meme Arena is active, `TeamLogoRenderer` floating side badges (`16..17`) are hidden
+  so the stadium banners remain the primary visual coin identifiers without cluttering the stage;
+  classic mode retains the floating badges.
+  It is gated by `ArenaPressure:DynamicMemeArena:Enabled` (default `false`, preserving the classic
+  `arena-background.webp` backdrop in production) and enabled by default in the DEV sandbox at
+  `/dev/arena-pressure-preview`. Dynamic flags reuse `/futurebol/team-logo/{SYMBOL}` with text
+  fallback; Fear & Greed environmental mood defaults to `neutral` unless an explicit Fear & Greed
+  context value is supplied (`ArenaSentimentService` match pressure is never conflated with the
+  global Fear & Greed Index). Asset requirements and generation prompts for
+  `wwwroot/games/arena-pressure/assets/meme-arena/` are documented in
+  `docs/arena-pressure-dynamic-meme-arena-assets.md`, with per-layer graceful fallback when
+  illustrated WebP files are absent.
 
 ## Price Crossover Social Flow
 

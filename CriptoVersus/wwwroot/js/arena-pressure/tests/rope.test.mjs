@@ -61,7 +61,7 @@ test('sampleRopeSpan pins endpoints cleanly under sag, vibration, and surge harm
     assert.ok(length >= Math.hypot(p2.x - p1.x, p2.y - p1.y));
 });
 
-test('RopeRenderer creates one shared braided texture, renders upright segments, hides empty sides, and disposes cleanly', () => {
+function createRopeHarness() {
     const prevDocument = globalThis.document;
     let putImageCalls = 0;
     const addedTextures = new Map();
@@ -152,11 +152,24 @@ test('RopeRenderer creates one shared braided texture, renders upright segments,
         }
     };
 
+    return {
+        scene,
+        images,
+        graphicsObjects,
+        addedTextures,
+        removedTextures,
+        getPutImageCalls: () => putImageCalls,
+        restore: () => { globalThis.document = prevDocument; }
+    };
+}
+
+test('RopeRenderer creates one shared braided texture, renders upright segments, hides empty sides, and disposes cleanly', () => {
+    const h = createRopeHarness();
     try {
-        const rope = new RopeRenderer(scene, 9);
-        assert.equal(putImageCalls, 1);
-        assert.equal(addedTextures.size, 1);
-        const tex = [...addedTextures.values()][0];
+        const rope = new RopeRenderer(h.scene, 9);
+        assert.equal(h.getPutImageCalls(), 1);
+        assert.equal(h.addedTextures.size, 1);
+        const tex = [...h.addedTextures.values()][0];
         assert.equal(tex.frames.size, ROPE_FRAME_COUNT);
 
         const leftAnchor = { x: 298, y: 279 };
@@ -174,7 +187,7 @@ test('RopeRenderer creates one shared braided texture, renders upright segments,
             tensionMultiplier: 1.0
         });
 
-        const visibleBoth = images.filter(img => img.visible);
+        const visibleBoth = h.images.filter(img => img.visible);
         assert.ok(visibleBoth.length >= 20);
         // Every segment stays upright (rotation in (-PI/2, PI/2)) so top highlights match on BUY and SELL.
         assert.ok(visibleBoth.every(img => Math.abs(img.rotation) < Math.PI / 2));
@@ -182,16 +195,44 @@ test('RopeRenderer creates one shared braided texture, renders upright segments,
 
         // When SELL reaches collapsed extreme (empty grips), pooled right-side segments are hidden cleanly.
         rope.render(1400, leftAnchor, rightAnchor, leftHands, [], 95, 5);
-        const visibleLeftOnly = images.filter(img => img.visible);
+        const visibleLeftOnly = h.images.filter(img => img.visible);
         assert.ok(visibleLeftOnly.length < visibleBoth.length);
         assert.ok(visibleLeftOnly.length >= 10);
 
         rope.destroy();
-        assert.ok(graphicsObjects.every(g => g.destroyed));
-        assert.ok(images.every(img => img.destroyed));
-        assert.equal(removedTextures.length, 1);
-        assert.equal(addedTextures.size, 0);
+        assert.ok(h.graphicsObjects.every(g => g.destroyed));
+        assert.ok(h.images.every(img => img.destroyed));
+        assert.equal(h.removedTextures.length, 1);
+        assert.equal(h.addedTextures.size, 0);
     } finally {
-        globalThis.document = prevDocument;
+        h.restore();
+    }
+});
+
+test('RopeRenderer keeps both BUY and SELL braided rope segments visible and anchored at 0/100 and 100/0 extremes', () => {
+    const h = createRopeHarness();
+    try {
+        const rope = new RopeRenderer(h.scene, 9);
+        const wheelCenterX = 480;
+        const leftAnchor = { x: 298, y: 279 };
+        const rightAnchor = { x: 662, y: 279 };
+        const leftHands = [{ x: 106, y: 350 }, { x: 155, y: 350 }, { x: 204, y: 350 }];
+        const rightHands = [{ x: 841, y: 350 }, { x: 790, y: 350 }, { x: 740, y: 350 }];
+
+        for (const [left, right] of [[0, 100], [100, 0]]) {
+            rope.render(2000 + left, leftAnchor, rightAnchor, leftHands, rightHands, left, right);
+            const visible = h.images.filter(img => img.visible);
+            const leftSegments = visible.filter(img => img.x < wheelCenterX);
+            const rightSegments = visible.filter(img => img.x > wheelCenterX);
+
+            assert.ok(leftSegments.length >= 10, `Expected >= 10 visible left segments at ${left}/${right}`);
+            assert.ok(rightSegments.length >= 10, `Expected >= 10 visible right segments at ${left}/${right}`);
+            assert.ok(rightSegments.some(img => img.x > 640 && img.x <= rightHands[0].x));
+            assert.ok(leftSegments.some(img => img.x < 320 && img.x >= leftHands[0].x));
+        }
+
+        rope.destroy();
+    } finally {
+        h.restore();
     }
 });

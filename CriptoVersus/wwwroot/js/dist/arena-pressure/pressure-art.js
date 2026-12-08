@@ -73,7 +73,6 @@ export class PressureArt {
         this.transitionActive = { buy: false, sell: false };
         this.transitionStartedAt = { buy: 0, sell: 0 };
         this.transitionDuration = { buy: 0, sell: 0 };
-        this.emptyGrips = [];
         this.motionFrame = createArenaMicroMotionFrame();
         this.lastTime = 0;
         this.hasUpdated = false;
@@ -149,8 +148,6 @@ export class PressureArt {
         const trio = this.active[side];
         if (!trio)
             return undefined;
-        if (trio.key === 'sell_state_4_extreme')
-            return this.emptyGrips;
         const out = this.gripScratch[side];
         this.computeTrioGrips(side, trio, out);
         if (this.transitionActive[side]) {
@@ -279,7 +276,7 @@ export class PressureArt {
     }
     show(side, key, duration) {
         const old = this.active[side];
-        if (duration > 0 && !this.reducedMotion && old && old.key !== 'sell_state_4_extreme' && key !== 'sell_state_4_extreme') {
+        if (duration > 0 && !this.reducedMotion && old) {
             const currentGrips = this.getRopeGripPoints(side);
             if (currentGrips && currentGrips.length === 3) {
                 for (let i = 0; i < 3; i++) {

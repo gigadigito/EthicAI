@@ -73,7 +73,8 @@ test('all fourteen pressure states face their opponent at the enlarged size', ()
     for (const left of [50, 65, 80, 95, 35, 20, 5]) {
         const h = harness();
         const art = new PressureArt(h.scene, h.candles, true, left);
-        assert.equal(art.getRopeGripPoints('sell').length, left === 5 ? 0 : 3);
+        assert.equal(art.getRopeGripPoints('buy').length, 3);
+        assert.equal(art.getRopeGripPoints('sell').length, 3);
         for (const image of h.images) {
             seen.add(image.key);
             assert.equal(image.flipX, true, image.key);
@@ -101,6 +102,10 @@ test('versioned runtime includes pressure modules across rollback and current re
     for (const module of ['micro-motion', 'pressure-art', 'pressure-visual', 'rope', 'engine']) {
         assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208b.js`, import.meta.url)));
         assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208c.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208d.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208e.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208f.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208g.js`, import.meta.url)));
     }
 });
 
@@ -286,6 +291,57 @@ test('PressureArt Layer-3 micro-motions keep grips locked, respond to calibratio
     );
     assert.ok(Math.abs(intactGrips[1].x - expectedMid.x) < 1e-6);
     assert.ok(Math.abs(intactGrips[1].y - expectedMid.y) < 1e-6);
+
+    art.destroy();
+});
+
+test('extreme BUY and SELL states both expose 3 finite grip points across 0..100 pressure and transitions', () => {
+    const h = harness();
+    const art = new PressureArt(h.scene, h.candles, true, 50);
+
+    const pressurePairs = [
+        [0, 100],
+        [1, 99],
+        [5, 95],
+        [10, 90],
+        [50, 50],
+        [90, 10],
+        [95, 5],
+        [99, 1],
+        [100, 0]
+    ];
+
+    for (let i = 0; i < pressurePairs.length; i++) {
+        const [left, right] = pressurePairs[i];
+        art.snapToPressure(left, right, 1000 + i * 250);
+
+        const buyGrips = art.getRopeGripPoints('buy');
+        const sellGrips = art.getRopeGripPoints('sell');
+
+        assert.equal(buyGrips?.length, 3, `Expected 3 BUY grip points at ${left}/${right}`);
+        assert.equal(sellGrips?.length, 3, `Expected 3 SELL grip points at ${left}/${right}`);
+        assert.ok(buyGrips.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)), `Invalid BUY grip at ${left}/${right}`);
+        assert.ok(sellGrips.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)), `Invalid SELL grip at ${left}/${right}`);
+    }
+
+    // Continuous transition updates into and out of extreme SELL (0/100) keep valid grips during tweening
+    art.snapToPressure(50, 50, 5000);
+    for (let t = 5050; t <= 5800; t += 75) {
+        art.update(t, 0, 100);
+        const buyGrips = art.getRopeGripPoints('buy');
+        const sellGrips = art.getRopeGripPoints('sell');
+        assert.equal(buyGrips?.length, 3);
+        assert.equal(sellGrips?.length, 3);
+        assert.ok(sellGrips.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+    }
+    for (let t = 5875; t <= 6600; t += 75) {
+        art.update(t, 100, 0);
+        const buyGrips = art.getRopeGripPoints('buy');
+        const sellGrips = art.getRopeGripPoints('sell');
+        assert.equal(buyGrips?.length, 3);
+        assert.equal(sellGrips?.length, 3);
+        assert.ok(buyGrips.every(p => Number.isFinite(p.x) && Number.isFinite(p.y)));
+    }
 
     art.destroy();
 });

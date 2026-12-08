@@ -174,7 +174,7 @@ test('compiled 20261208a, 20261208b and 20261208c runtime bundles exist and cont
         assert.equal(content.includes('OIL WINS'), false);
         assert.equal(content.includes('LEMON WINS'), false);
     }
-    for (const revision of ['20261208b', '20261208c']) {
+    for (const revision of ['20261208b', '20261208c', '20261208d', '20261208e', '20261208f', '20261208g']) {
         for (const moduleName of ['engine', 'hud', 'model', 'micro-motion', 'pressure-art', 'rope', 'wheel']) {
             const url = new URL(`../../dist/arena-pressure/${moduleName}.${revision}.js`, import.meta.url);
             assert.ok(existsSync(url), `Missing ${moduleName}.${revision}.js`);

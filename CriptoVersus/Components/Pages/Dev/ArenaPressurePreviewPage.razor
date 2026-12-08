@@ -16,7 +16,7 @@
 {
     <main class="arena-dev">
         <div class="arena-dev__preview" style="@PreviewStyle" @ref="_previewElement">
-            <ArenaPressureGameHost @key="_cycleGeneration" PreviewMode="true" PreviewLeftPressure="@Simulator.LeftPercent" PreviewMatch="@PreviewMatch" PreviewNowUtc="@Simulator.NowUtc" PreviewMicroMotion="@CurrentMicroMotion" PreviewSeed="@_seed" Culture="pt-BR" />
+            <ArenaPressureGameHost @key="_cycleGeneration" PreviewMode="true" PreviewLeftPressure="@Simulator.LeftPercent" PreviewMatch="@PreviewMatch" PreviewNowUtc="@Simulator.NowUtc" PreviewMicroMotion="@CurrentMicroMotion" PreviewEnvironment="@CurrentEnvironment" PreviewSeed="@_seed" Culture="pt-BR" />
         </div>
         <details class="arena-dev__panel" open>
             <summary>Controles DEV</summary>
@@ -85,6 +85,71 @@
             </div>
             <output>Estado BUY: @ActiveBuyStateName · Estado SELL: @ActiveSellStateName · Porcentagem: @(_freezePressure ? "Congelada" : "Dinâmica") · Seed @_seed</output>
         </details>
+        <details class="arena-dev__panel" open>
+            <summary>Dynamic Meme Arena</summary>
+            <div class="arena-dev__controls">
+                <label><input type="checkbox" @bind="_envEnabled" /> Dynamic Meme Arena ativa</label>
+                <label>Fundo
+                    <select @bind="_envTheme">
+                        <option value="meme-arena">Meme Arena</option>
+                        <option value="classic">Clássico</option>
+                    </select>
+                </label>
+                <label><input type="checkbox" @bind="_envCrowdEnabled" /> Torcida dinâmica</label>
+                <label><input type="checkbox" @bind="_envFlagsEnabled" /> Bandeiras dinâmicas</label>
+                <label><input type="checkbox" @bind="_freezePressure" /> Congelar porcentagem</label>
+                <button @onclick="ResetEnvironmentDefaults">Restaurar valores padrão</button>
+            </div>
+            <div class="arena-dev__controls">
+                <label>Bandeira esquerda
+                    <select @bind="_envLeftFlagSymbol">
+                        @foreach (var sym in FlagTestSymbols)
+                        {
+                            <option value="@sym">@sym</option>
+                        }
+                    </select>
+                </label>
+                <label>Bandeira direita
+                    <select @bind="_envRightFlagSymbol">
+                        @foreach (var sym in FlagTestSymbols)
+                        {
+                            <option value="@sym">@sym</option>
+                        }
+                    </select>
+                </label>
+                <label>Movimento torcida (@Fmt(_envCrowdMotion)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_envCrowdMotion)" @oninput="e => _envCrowdMotion = ParseRange(e, _envCrowdMotion)" /></label>
+                <label>Densidade torcida (@FmtPct(_envCrowdDensity)) <input type="range" min="0" max="1" step="0.05" value="@FmtRaw(_envCrowdDensity)" @oninput="e => _envCrowdDensity = ParseRange(e, _envCrowdDensity, 0, 1)" /></label>
+                <label>Movimento bandeiras (@Fmt(_envFlagMotion)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_envFlagMotion)" @oninput="e => _envFlagMotion = ParseRange(e, _envFlagMotion)" /></label>
+                <label>Iluminação ambiental (@Fmt(_envLighting)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_envLighting)" @oninput="e => _envLighting = ParseRange(e, _envLighting)" /></label>
+                <label>Desfoque visual (@FmtPct(_envBlurLevel)) <input type="range" min="0" max="1" step="0.05" value="@FmtRaw(_envBlurLevel)" @oninput="e => _envBlurLevel = ParseRange(e, _envBlurLevel, 0, 1)" /></label>
+                <label>Efeitos especiais (@Fmt(_envEffects)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_envEffects)" @oninput="e => _envEffects = ParseRange(e, _envEffects)" /></label>
+            </div>
+            <div class="arena-dev__controls">
+                <span>Fear &amp; Greed Index:</span>
+                <button @onclick='() => _envMood = "extreme-fear"'>Medo Extremo</button>
+                <button @onclick='() => _envMood = "fear"'>Medo</button>
+                <button @onclick='() => _envMood = "neutral"'>Neutro</button>
+                <button @onclick='() => _envMood = "greed"'>Ganância</button>
+                <button @onclick='() => _envMood = "extreme-greed"'>Ganância Extrema</button>
+                <label>Estado
+                    <select @bind="_envMood">
+                        <option value="extreme-fear">Medo Extremo</option>
+                        <option value="fear">Medo</option>
+                        <option value="neutral">Neutro</option>
+                        <option value="greed">Ganância</option>
+                        <option value="extreme-greed">Ganância Extrema</option>
+                    </select>
+                </label>
+            </div>
+            <div class="arena-dev__controls">
+                <span>Resultado oficial simulado:</span>
+                <button @onclick="() => Simulator.Finish(0)">Vitória Esquerda</button>
+                <button @onclick="() => Simulator.Finish(1)">Vitória Direita</button>
+                <button @onclick="() => Simulator.Finish(null)">Empate</button>
+                <button @onclick="Simulator.Start">Em andamento</button>
+            </div>
+            <output>Tema: @(_envEnabled && _envTheme == "meme-arena" ? "Dynamic Meme Arena" : "Clássico") · Fear &amp; Greed: @_envMood · Bandeiras: @_envLeftFlagSymbol × @_envRightFlagSymbol · Resultado: @Simulator.MatchStatus (@(Simulator.WinnerSide switch { 0 => "Esquerda", 1 => "Direita", _ => Simulator.MatchStatus == "Completed" ? "Empate" : "Ao vivo" })) · Assets: @MemeAssetSummary</output>
+        </details>
     </main>
 }
 
@@ -128,6 +193,50 @@
     private double _mmBodyDeform = 1.0;
     private double _mmOpponentReaction = 1.0;
     private double _mmRopeTension = 1.0;
+
+    private static readonly string[] FlagTestSymbols =
+    [
+        "BTC", "ETH", "SOL", "DOGE", "PEPE", "XRP", "BNB", "ADA", "AVAX", "SHIB", "WIF", "LINK", "NOICON"
+    ];
+
+    private bool _envEnabled = true;
+    private string _envTheme = "meme-arena";
+    private bool _envCrowdEnabled = true;
+    private double _envCrowdMotion = 1.0;
+    private double _envCrowdDensity = 0.75;
+    private bool _envFlagsEnabled = true;
+    private double _envFlagMotion = 1.0;
+    private string _envLeftFlagSymbol = "BTC";
+    private string _envRightFlagSymbol = "ETH";
+    private double _envLighting = 1.0;
+    private double _envBlurLevel = 0.28;
+    private double _envEffects = 1.0;
+    private string _envMood = "neutral";
+
+    private ArenaPressureEnvironmentOptions CurrentEnvironment => new(
+        Enabled: _envEnabled,
+        Theme: _envTheme,
+        CrowdEnabled: _envCrowdEnabled,
+        CrowdMotionIntensity: _envCrowdMotion,
+        CrowdDensity: _envCrowdDensity,
+        FlagsEnabled: _envFlagsEnabled,
+        FlagMotionIntensity: _envFlagMotion,
+        LightingIntensity: _envLighting,
+        BlurLevel: _envBlurLevel,
+        EffectsIntensity: _envEffects,
+        FearGreedMood: _envMood,
+        LeftFlagSymbol: _envLeftFlagSymbol,
+        RightFlagSymbol: _envRightFlagSymbol);
+
+    private string MemeAssetSummary
+    {
+        get
+        {
+            var avail = ArenaPressureEnvironmentOptions.DetectAvailableAssets(Environment.WebRootFileProvider);
+            return $"bg={(avail.Bg ? "ok" : "pendente")}, bgSoft={(avail.BgSoft ? "ok" : "pendente")}, crowd={(avail.CrowdAtlas ? "ok" : "pendente")}, flagCloth={(avail.FlagCloth ? "ok" : "pendente")}";
+        }
+    }
+
     private ArenaPressureMicroMotionOptions CurrentMicroMotion => new(
         _mmEnabled,
         _mmGlobalIntensity,
@@ -239,6 +348,23 @@
         _mmOpponentReaction = 1.0;
         _mmRopeTension = 1.0;
     }
+    private void ResetEnvironmentDefaults()
+    {
+        _envEnabled = true;
+        _envTheme = "meme-arena";
+        _envCrowdEnabled = true;
+        _envCrowdMotion = 1.0;
+        _envCrowdDensity = 0.75;
+        _envFlagsEnabled = true;
+        _envFlagMotion = 1.0;
+        _envLeftFlagSymbol = "BTC";
+        _envRightFlagSymbol = "ETH";
+        _envLighting = 1.0;
+        _envBlurLevel = 0.28;
+        _envEffects = 1.0;
+        _envMood = "neutral";
+    }
+    private static string FmtPct(double value) => $"{Math.Round(value * 100)}%";
     private static double ParseRange(ChangeEventArgs e, double fallback, double min = 0.0, double max = 2.0)
         => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
             ? Math.Clamp(parsed, min, max)

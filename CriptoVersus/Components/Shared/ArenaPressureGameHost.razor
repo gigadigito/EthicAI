@@ -13,6 +13,7 @@
 @inject DashboardHubClient Hub
 @inject LocalizationService L
 @inject StaticAssetVersionService AssetVersions
+@inject IWebHostEnvironment HostEnvironment
 @inject IJSRuntime JS
 @inject ILogger<ArenaPressureGameHost> Logger
 @implements IAsyncDisposable
@@ -335,6 +336,8 @@
     [Parameter] public MatchDto? PreviewMatch { get; set; }
     [Parameter] public DateTimeOffset? PreviewNowUtc { get; set; }
     [Parameter] public ArenaPressureMicroMotionOptions? PreviewMicroMotion { get; set; }
+    [Parameter] public ArenaPressureEnvironmentOptions? PreviewEnvironment { get; set; }
+    [Parameter] public string? MarketSentiment { get; set; }
     [Parameter] public int? PreviewSeed { get; set; }
     [Parameter] public bool VideoCapture { get; set; }
 
@@ -369,7 +372,11 @@
         "/games/arena-pressure/assets/pressure-states/runtime/sell_state_3_dominant.webp",
         "/games/arena-pressure/assets/pressure-states/runtime/sell_state_3_struggling.webp",
         "/games/arena-pressure/assets/pressure-states/runtime/sell_state_4_collapsed.webp",
-        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_4_extreme.webp"
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_4_extreme.webp",
+        "/games/arena-pressure/assets/meme-arena/meme-arena-bg.webp",
+        "/games/arena-pressure/assets/meme-arena/meme-arena-bg-soft.webp",
+        "/games/arena-pressure/assets/meme-arena/meme-crowd-atlas.webp",
+        "/games/arena-pressure/assets/meme-arena/meme-flag-cloth.webp"
     ];
 
     private ElementReference _stage;
@@ -394,6 +401,7 @@
     private string? _lastAppliedCulture;
     private (int Pressure, string State, string? Result)? _lastPreviewFrame;
     private ArenaPressureMicroMotionOptions? _lastPreviewMicroMotion;
+    private ArenaPressureEnvironmentOptions? _lastPreviewEnvironment;
     private int? _lastPreviewSeed;
     private (int Pressure, bool Finished, string? Result)? _lastLiveEngineFrame;
     private (string Lifecycle, string? Result, int ScoreA, int ScoreB, string Status)? _lastRenderedLiveState;
@@ -469,6 +477,12 @@
             catch (JSDisconnectedException) { }
             _lastPreviewMicroMotion = PreviewMicroMotion;
         }
+        if (PreviewMode && _engine is not null && !_disposed && PreviewEnvironment is not null && _lastPreviewEnvironment != PreviewEnvironment)
+        {
+            try { await _engine.InvokeVoidAsync("setEnvironmentConfig", EffectiveEnvironment); }
+            catch (JSDisconnectedException) { }
+            _lastPreviewEnvironment = PreviewEnvironment;
+        }
         if (PreviewMode && _engine is not null && !_disposed && PreviewSeed.HasValue && _lastPreviewSeed != PreviewSeed)
         {
             try { await _engine.InvokeVoidAsync("setMicroMotionSeed", PreviewSeed.Value); }
@@ -531,7 +545,7 @@
         {
             var moduleTask = _module is not null
                 ? Task.FromResult(_module)
-                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208c.js").AsTask();
+                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208g.js").AsTask();
             var historyTask = PreviewMode
                 ? Task.FromResult<IReadOnlyList<ArenaPressureHistoryPoint>>([])
                 : LoadHistoryAsync(_lifetime.Token);
@@ -584,12 +598,15 @@
                     videoCapture = VideoCapture,
                     captureFinalHoldMs = 2000,
                     microMotion = PreviewMode ? PreviewMicroMotion : null,
-                    microMotionSeed = PreviewMode ? (PreviewSeed ?? 20261120) : MatchId
+                    microMotionSeed = PreviewMode ? (PreviewSeed ?? 20261120) : MatchId,
+                    environment = EffectiveEnvironment,
+                    marketSentiment = MarketSentiment
                 });
 
             if (_disposed) return;
             _lastAppliedCulture = Culture;
             _lastPreviewMicroMotion = PreviewMode ? PreviewMicroMotion : null;
+            _lastPreviewEnvironment = PreviewMode ? PreviewEnvironment : null;
             _lastPreviewSeed = PreviewMode ? PreviewSeed : null;
             _lastLiveEngineFrame = (pair.Left, IsFinished, OfficialResult);
             _failed = false;
@@ -1010,6 +1027,20 @@
         double DurationSeconds,
         double Speed,
         int LeftPercent);
+
+    private ArenaPressureEnvironmentOptions EffectiveEnvironment
+    {
+        get
+        {
+            var available = ArenaPressureEnvironmentOptions.DetectAvailableAssets(HostEnvironment.WebRootFileProvider);
+            if (PreviewMode)
+            {
+                var baseOptions = PreviewEnvironment ?? ArenaPressureEnvironmentOptions.SandboxDefault;
+                return baseOptions with { AvailableAssets = available };
+            }
+            return ArenaPressureEnvironmentOptions.FromConfiguration(Config, MarketSentiment, HostEnvironment.WebRootFileProvider);
+        }
+    }
 
     private string ComputeRuntimeAssetVersion()
     {

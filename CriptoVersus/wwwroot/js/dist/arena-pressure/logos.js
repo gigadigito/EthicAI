@@ -7,6 +7,7 @@ export class TeamLogoRenderer {
     constructor(scene, leftSymbol, rightSymbol) {
         this.loading = new Set();
         this.ownedTextures = new Set();
+        this.visible = true;
         this.disposed = false;
         this.scene = scene;
         this.badges = {
@@ -20,6 +21,18 @@ export class TeamLogoRenderer {
         this.setSymbol(this.badges.left, leftSymbol);
         this.setSymbol(this.badges.right, rightSymbol);
     }
+    setVisible(visible) {
+        const next = Boolean(visible);
+        if (this.visible === next) {
+            return;
+        }
+        this.visible = next;
+        for (const badge of Object.values(this.badges)) {
+            badge.frame.setVisible(this.visible);
+            badge.image?.setVisible(this.visible);
+            badge.fallback?.setVisible(this.visible);
+        }
+    }
     update(_time, leftAnchor, rightAnchor) {
         this.updateBadge(this.badges.left, leftAnchor);
         this.updateBadge(this.badges.right, rightAnchor);
@@ -27,7 +40,7 @@ export class TeamLogoRenderer {
     createBadge(side) {
         const badge = {
             side,
-            frame: this.scene.add.graphics().setDepth(16),
+            frame: this.scene.add.graphics().setDepth(16).setVisible(this.visible),
             symbol: '',
             displaySymbol: '?'
         };
@@ -96,7 +109,7 @@ export class TeamLogoRenderer {
         badge.fallback?.destroy();
         badge.fallback = undefined;
         badge.image?.destroy();
-        const image = this.scene.add.image(0, 0, key).setDepth(17).setAlpha(0.98);
+        const image = this.scene.add.image(0, 0, key).setDepth(17).setAlpha(0.98).setVisible(this.visible);
         const source = image.texture.getSourceImage();
         const width = Math.max(1, Number(source.width) || 1);
         const height = Math.max(1, Number(source.height) || 1);
@@ -111,7 +124,7 @@ export class TeamLogoRenderer {
             fontStyle: '900',
             color,
             align: 'center'
-        }).setOrigin(0.5).setDepth(17);
+        }).setOrigin(0.5).setDepth(17).setVisible(this.visible);
     }
     updateBadge(badge, anchor) {
         const x = anchor.x;

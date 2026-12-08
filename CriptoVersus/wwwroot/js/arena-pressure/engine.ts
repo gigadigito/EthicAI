@@ -29,6 +29,16 @@ import {
     MicroMotionConfig,
     normalizeMicroMotionConfig
 } from './micro-motion.js';
+import {
+    ArenaEnvironmentConfig,
+    ArenaEnvironmentRenderer,
+    ArenaEnvironmentStatus,
+    FearGreedMood,
+    MEME_ARENA_ASSET_KEYS,
+    MEME_ARENA_ASSET_PATHS,
+    normalizeArenaEnvironmentConfig,
+    resolveFearGreedMood
+} from './arena-environment.js';
 
 export async function create(
     host: HTMLElement,
@@ -173,6 +183,7 @@ export class ArenaPressureEngine {
 
     private game?: PhaserTypes.Game;
     private scene?: PhaserTypes.Scene;
+    private classicBg?: PhaserTypes.GameObjects.Image;
 
     // Subsystems
     private wheel?: WheelMechanism;
@@ -182,6 +193,7 @@ export class ArenaPressureEngine {
     private logos?: TeamLogoRenderer;
     private hud?: ArenaPressureHud;
     private particles?: ArenaParticleSystem;
+    private environment?: ArenaEnvironmentRenderer;
 
     // Pressure state
     private targetPressure: number = 50;
@@ -212,6 +224,9 @@ export class ArenaPressureEngine {
     // Layer-3 micro-motion state
     private microMotionSeed: number;
     private microMotionConfig: MicroMotionConfig;
+    private environmentConfig: ArenaEnvironmentConfig;
+    private readonly failedMemeAssets = new Set<string>();
+    private memeFileCompleteHandler?: (key: string) => void;
     private liveVisualTimeMs: number = 0;
 
     private visibilityHandler?: () => void;
@@ -244,6 +259,13 @@ export class ArenaPressureEngine {
         this.officialResult = options.officialResult ?? null;
         this.microMotionSeed = deriveMicroMotionSeed(this.leftSymbol, this.rightSymbol, options.microMotionSeed);
         this.microMotionConfig = normalizeMicroMotionConfig(options.microMotion);
+        const initialMood = options.marketSentiment !== undefined && options.marketSentiment !== null
+            ? resolveFearGreedMood(options.marketSentiment)
+            : options.environment?.fearGreedMood;
+        this.environmentConfig = normalizeArenaEnvironmentConfig({
+            ...options.environment,
+            ...(initialMood ? { fearGreedMood: initialMood } : {})
+        });
 
         this.history = Array.isArray(options.history) ? options.history : [];
         this.historyDurationSeconds = resolveHistoryDuration(this.history, options.historyDurationSeconds);
@@ -345,6 +367,10 @@ export class ArenaPressureEngine {
                                 return;
                             }
                         }
+                        if (key?.startsWith('meme-')) {
+                            self.failedMemeAssets.add(key);
+                            return;
+                        }
                         if (!key?.startsWith('buy_state_') && !key?.startsWith('sell_state_')) {
                             loadFailure = new Error(`arena_pressure_asset_load_failed:${key ?? 'unknown'}`);
                         }
@@ -374,6 +400,24 @@ export class ArenaPressureEngine {
                     for (const img of images) {
                         this.load.image(img, `${baseUrl}${img}.webp${assetQuery}`);
                     }
+
+                    if (self.environmentConfig.enabled
+                        || self.environmentConfig.theme === 'meme-arena'
+                        || self.options.diagnostics) {
+                        const avail = self.environmentConfig.availableAssets;
+                        if (avail?.bg ?? true) {
+                            this.load.image(MEME_ARENA_ASSET_KEYS.bg, `${baseUrl}${MEME_ARENA_ASSET_PATHS.bg}${assetQuery}`);
+                        }
+                        if (avail?.bgSoft ?? true) {
+                            this.load.image(MEME_ARENA_ASSET_KEYS.bgSoft, `${baseUrl}${MEME_ARENA_ASSET_PATHS.bgSoft}${assetQuery}`);
+                        }
+                        if (avail?.crowdAtlas ?? true) {
+                            this.load.image(MEME_ARENA_ASSET_KEYS.crowdAtlas, `${baseUrl}${MEME_ARENA_ASSET_PATHS.crowdAtlas}${assetQuery}`);
+                        }
+                        if (avail?.flagCloth ?? true) {
+                            this.load.image(MEME_ARENA_ASSET_KEYS.flagCloth, `${baseUrl}${MEME_ARENA_ASSET_PATHS.flagCloth}${assetQuery}`);
+                        }
+                    }
                 },
                 create(this: PhaserTypes.Scene) {
                     if (loadFailure) {
@@ -384,8 +428,25 @@ export class ArenaPressureEngine {
                     try {
                         self.scene = this;
 
-                        // Background
-                        this.add.image(480, 270, 'arena-bg').setDisplaySize(960, 540);
+                        // Background (classic depth 0; Dynamic Meme Arena layers sit strictly in 0.2..4.8)
+                        self.classicBg = this.add.image(480, 270, 'arena-bg')
+                            .setDisplaySize(960, 540)
+                            .setDepth(0);
+                        self.environment = new ArenaEnvironmentRenderer(
+                            this,
+                            self.classicBg,
+                            self.leftSymbol,
+                            self.rightSymbol,
+                            self.microMotionSeed,
+                            self.reducedMotion,
+                            self.environmentConfig
+                        );
+                        self.memeFileCompleteHandler = (key: string) => {
+                            if (!self.isDisposed && (key.startsWith('meme-') || key.startsWith('arena-coin-'))) {
+                                self.environment?.notifyTextureLoaded(key);
+                            }
+                        };
+                        this.load.on('filecomplete', self.memeFileCompleteHandler);
 
                         // Fixed mechanism + teams + ropes + effects + HUD.
                         // Display size on the 960x540 canvas is 410x410; 0.65 scale (815x815)
@@ -413,6 +474,7 @@ export class ArenaPressureEngine {
                         );
                         self.rope = new RopeRenderer(this, 9);
                         self.logos = new TeamLogoRenderer(this, self.leftSymbol, self.rightSymbol);
+                        self.syncTeamLogoVisibility();
                         self.particles = new ArenaParticleSystem(this, self.reducedMotion);
                         self.hud = new ArenaPressureHud(
                             this,
@@ -480,6 +542,16 @@ export class ArenaPressureEngine {
 
                     const dominance = determineDominance(self.currentPressure, 100 - self.currentPressure);
 
+                    // 1b. Dynamic Meme Arena environment (strictly behind wheel/characters/ropes/HUD)
+                    const visualFinished = self.isVisualFinished();
+                    self.environment?.update(
+                        visualTime,
+                        self.currentPressure,
+                        100 - self.currentPressure,
+                        visualFinished,
+                        self.officialResult
+                    );
+
                     // 2. Central mechanism stays fixed; only the inner disc and LEDs react.
                     // The wheel receives the change in the real pressure sample, not the
                     // current dominance. Stable 70/30 pressure therefore coasts to rest.
@@ -497,7 +569,6 @@ export class ArenaPressureEngine {
                     }
 
                     // 3. Character pull teams
-                    const visualFinished = self.isVisualFinished();
                     self.candles.update(
                         visualTime,
                         self.currentPressure,
@@ -678,6 +749,7 @@ export class ArenaPressureEngine {
         this.leftSymbol = left || 'LSK';
         this.rightSymbol = right || 'BMT';
         this.logos?.setSymbols(this.leftSymbol, this.rightSymbol);
+        this.environment?.setSymbols(this.leftSymbol, this.rightSymbol);
     }
 
     /**
@@ -705,6 +777,42 @@ export class ArenaPressureEngine {
     }
 
     /**
+     * Updates Dynamic Meme Arena environment configuration (feature flag, theme,
+     * Fear & Greed mood, crowd/flags/lighting/effects calibration).
+     */
+    public setEnvironmentConfig(config: Partial<ArenaEnvironmentConfig>): void {
+        this.environmentConfig = normalizeArenaEnvironmentConfig({
+            ...this.environmentConfig,
+            ...config,
+            availableAssets: config.availableAssets ?? this.environmentConfig.availableAssets
+        });
+        this.environment?.setConfig(this.environmentConfig);
+        this.syncTeamLogoVisibility();
+    }
+
+    private syncTeamLogoVisibility(): void {
+        const isMemeArenaActive = Boolean(this.environmentConfig.enabled && this.environmentConfig.theme === 'meme-arena');
+        this.logos?.setVisible(!isMemeArenaActive);
+    }
+
+    public getEnvironmentConfig(): ArenaEnvironmentConfig {
+        return this.environment?.getConfig() ?? { ...this.environmentConfig };
+    }
+
+    public setMarketSentiment(sentiment: FearGreedMood | number | string | null | undefined): void {
+        const mood = resolveFearGreedMood(sentiment);
+        this.environmentConfig = normalizeArenaEnvironmentConfig({
+            ...this.environmentConfig,
+            fearGreedMood: mood
+        });
+        this.environment?.setMarketSentiment(mood);
+    }
+
+    public getEnvironmentStatus(): ArenaEnvironmentStatus | null {
+        return this.environment?.getStatus() ?? null;
+    }
+
+    /**
      * External control surface: live pressure, replay transport and scene pause.
      */
     public command(action: string, value?: number): void {
@@ -729,6 +837,7 @@ export class ArenaPressureEngine {
                         this.previousPressureSample = sampled;
                         this.wheel?.resetMotion();
                         this.pressureArt?.snapToPressure(sampled, 100 - sampled, 0);
+                        this.environment?.syncToState(0, sampled, 100 - sampled, this.isVisualFinished(), this.officialResult);
                     }
                 }
                 if (this.scene && this.autoPaused) {
@@ -749,6 +858,13 @@ export class ArenaPressureEngine {
                         this.previousPressureSample = sampled;
                         this.wheel?.resetMotion();
                         this.pressureArt?.snapToPressure(sampled, 100 - sampled, this.playheadSeconds * 1000);
+                        this.environment?.syncToState(
+                            this.playheadSeconds * 1000,
+                            sampled,
+                            100 - sampled,
+                            this.isVisualFinished(),
+                            this.officialResult
+                        );
                     }
                 }
                 break;
@@ -954,6 +1070,13 @@ export class ArenaPressureEngine {
         this.particles?.clear();
         this.pressureArt?.snapToPressure(resolvedPressure, 100 - resolvedPressure, visualBaseMs);
         const visualFinished = this.isVisualFinished();
+        this.environment?.syncToState(
+            visualBaseMs,
+            resolvedPressure,
+            100 - resolvedPressure,
+            visualFinished,
+            this.officialResult
+        );
         this.candles?.syncToPressure(
             resolvedPressure,
             100 - resolvedPressure,
@@ -1163,6 +1286,11 @@ export class ArenaPressureEngine {
         }
         this.progressiveFileHandler = undefined;
 
+        if (this.scene && this.memeFileCompleteHandler) {
+            this.scene.load.off('filecomplete', this.memeFileCompleteHandler);
+        }
+        this.memeFileCompleteHandler = undefined;
+
         if (this.scene && this.loadErrorHandler) {
             this.scene.load.off('loaderror', this.loadErrorHandler);
         }
@@ -1195,6 +1323,8 @@ export class ArenaPressureEngine {
         this.candles?.destroy();
         this.pressureArt?.destroy();
         this.wheel?.destroy();
+        this.environment?.destroy();
+        this.classicBg?.destroy();
         this.particles = undefined;
         this.hud = undefined;
         this.logos = undefined;
@@ -1202,6 +1332,8 @@ export class ArenaPressureEngine {
         this.candles = undefined;
         this.pressureArt = undefined;
         this.wheel = undefined;
+        this.environment = undefined;
+        this.classicBg = undefined;
         this.scene = undefined;
 
         if (this.game) {
