@@ -4,9 +4,12 @@ using BLL.Blockchain;
 using CriptoVersus.Web.Components;
 using CriptoVersus.Web.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using System.Globalization;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,6 +58,27 @@ if (builder.Environment.IsDevelopment())
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+    [
+        "application/javascript",
+        "text/javascript",
+        "application/json",
+        "image/svg+xml"
+    ]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpContextAccessor();
 
@@ -288,10 +312,33 @@ app.Use(async (context, next) =>
     await next();
 });
 
+app.UseResponseCompression();
 MapPublicAudioFiles(app, mediaContentTypeProvider);
 app.UseStaticFiles(new StaticFileOptions
 {
-    ContentTypeProvider = mediaContentTypeProvider
+    ContentTypeProvider = mediaContentTypeProvider,
+    OnPrepareResponse = ctx =>
+    {
+        // Never overwrite explicit no-cache headers (e.g., push service workers).
+        if (!string.IsNullOrEmpty(ctx.Context.Response.Headers.CacheControl))
+            return;
+
+        var path = ctx.Context.Request.Path.Value ?? string.Empty;
+        var hasVersionQuery = !string.IsNullOrWhiteSpace(ctx.Context.Request.Query["v"]);
+
+        if (hasVersionQuery
+            || IsImmutableVersionedStaticAsset(path))
+        {
+            ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+            return;
+        }
+
+        if (path.StartsWith("/games/arena-pressure/", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/games/candle-battles/vendor/", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Context.Response.Headers.CacheControl = "public, max-age=604800";
+        }
+    }
 });
 app.UseAntiforgery();
 
@@ -430,7 +477,32 @@ static FileExtensionContentTypeProvider CreateMediaContentTypeProvider()
     provider.Mappings[".mp3"] = "audio/mpeg";
     provider.Mappings[".wav"] = "audio/wav";
     provider.Mappings[".glb"] = "model/gltf-binary";
+    provider.Mappings[".webp"] = "image/webp";
+    provider.Mappings[".avif"] = "image/avif";
     return provider;
+}
+
+static bool IsImmutableVersionedStaticAsset(string path)
+{
+    if (path.StartsWith("/games/arena-pressure/sprites/opt/", StringComparison.OrdinalIgnoreCase)
+        && Regex.IsMatch(path, @"\.[0-9a-f]{8}\.(?:webp|png|avif)$", RegexOptions.IgnoreCase))
+    {
+        return true;
+    }
+
+    if (path.StartsWith("/js/dist/arena-pressure/", StringComparison.OrdinalIgnoreCase)
+        && Regex.IsMatch(path, @"\.\d{8}[a-z]\.js$", RegexOptions.IgnoreCase))
+    {
+        return true;
+    }
+
+    if (path.StartsWith("/games/candle-battles/vendor/", StringComparison.OrdinalIgnoreCase)
+        && Regex.IsMatch(path, @"-\d+\.\d+\.\d+\.", RegexOptions.IgnoreCase))
+    {
+        return true;
+    }
+
+    return false;
 }
 
 static void MapPublicAudioFiles(WebApplication app, FileExtensionContentTypeProvider contentTypeProvider)

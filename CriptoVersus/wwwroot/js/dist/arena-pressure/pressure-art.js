@@ -44,22 +44,52 @@ export class PressureArt {
         this.candles = candles;
         this.reducedMotion = reducedMotion;
         this.active = {};
+        this.pending = {};
+        this.slicedKeys = new Set();
         this.fading = new Set();
+        this.gripScratch = {
+            buy: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
+            sell: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }]
+        };
+        this.emptyGrips = [];
+        this.destroyed = false;
         this.machine = new PressureVisualStateMachine(initialBuy, 100 - initialBuy);
-        this.available = PRESSURE_SPRITE_KEYS.every(key => this.scene.textures.exists(key));
+        const initial = this.machine.state;
+        this.available = this.scene.textures.exists(initial.buy) && this.scene.textures.exists(initial.sell);
         if (this.available) {
             for (const key of PRESSURE_SPRITE_KEYS) {
-                const texture = this.scene.textures.get(key);
-                const boundaries = [0, ...SECTIONS[key].cuts, SOURCE_WIDTH];
-                for (let index = 0; index < 3; index++)
-                    texture.add(`member-${index}`, 0, boundaries[index], 0, boundaries[index + 1] - boundaries[index], SOURCE_HEIGHT);
+                if (this.scene.textures.exists(key)) {
+                    this.ensureSliced(key);
+                }
             }
             this.candles.setCharactersVisible(false);
-            this.show('buy', this.machine.state.buy, 0);
-            this.show('sell', this.machine.state.sell, 0);
+            this.show('buy', initial.buy, 0);
+            this.show('sell', initial.sell, 0);
         }
     }
     get state() { return this.machine.state; }
+    /** Registers slices for a texture loaded progressively after scene start and applies any pending state. */
+    notifyTextureLoaded(key) {
+        if (this.destroyed || !this.available || !SECTIONS[key] || !this.scene.textures.exists(key))
+            return;
+        this.ensureSliced(key);
+        for (const side of ['buy', 'sell']) {
+            const waiting = this.pending[side];
+            if (waiting && waiting.key === key) {
+                this.requestShow(side, key, waiting.duration);
+            }
+        }
+    }
+    ensureSliced(key) {
+        if (this.slicedKeys.has(key) || !SECTIONS[key] || !this.scene.textures.exists(key))
+            return;
+        const texture = this.scene.textures.get(key);
+        const boundaries = [0, ...SECTIONS[key].cuts, SOURCE_WIDTH];
+        for (let index = 0; index < 3; index++) {
+            texture.add(`member-${index}`, 0, boundaries[index], 0, boundaries[index + 1] - boundaries[index], SOURCE_HEIGHT);
+        }
+        this.slicedKeys.add(key);
+    }
     getCharacterScale(side) {
         const trio = this.active[side];
         return trio ? trio.images[0].displayHeight / BASE_HEIGHT : undefined;
@@ -69,18 +99,27 @@ export class PressureArt {
         if (!trio)
             return undefined;
         if (trio.key === 'sell_state_4_extreme')
-            return [];
+            return this.emptyGrips;
+        const out = this.gripScratch[side];
         if (trio.key === INTACT_PRESSED_KEY) {
-            const image = trio.images[0];
-            return [79, 165, 249].map(x => ({ x, y: image.y - 69 }));
+            const y = trio.images[0].y - 69;
+            out[0].x = 79;
+            out[0].y = y;
+            out[1].x = 165;
+            out[1].y = y;
+            out[2].x = 249;
+            out[2].y = y;
+            return out;
         }
         const direction = side === 'buy' ? 1 : -1;
         const handY = trio.images[0].y - HAND_HEIGHT_FROM_BOTTOM * trio.images[0].displayHeight;
-        return [2, 1, 0].map(index => ({
-            x: memberCenter(side, side === 'buy' ? index : 2 - index)
-                + direction * HAND_OFFSET_TOWARD_GAUGE,
-            y: handY
-        }));
+        out[0].x = memberCenter(side, side === 'buy' ? 2 : 0) + direction * HAND_OFFSET_TOWARD_GAUGE;
+        out[0].y = handY;
+        out[1].x = memberCenter(side, 1) + direction * HAND_OFFSET_TOWARD_GAUGE;
+        out[1].y = handY;
+        out[2].x = memberCenter(side, side === 'buy' ? 0 : 2) + direction * HAND_OFFSET_TOWARD_GAUGE;
+        out[2].y = handY;
+        return out;
     }
     update(time, buy, sell) {
         const previous = this.machine.state;
@@ -88,9 +127,9 @@ export class PressureArt {
         if (!this.available)
             return;
         if (next.buy !== previous.buy)
-            this.show('buy', next.buy, 200);
+            this.requestShow('buy', next.buy, 200);
         if (next.sell !== previous.sell)
-            this.show('sell', next.sell, 200);
+            this.requestShow('sell', next.sell, 200);
         for (const side of ['buy', 'sell']) {
             const trio = this.active[side];
             if (!trio)
@@ -110,8 +149,8 @@ export class PressureArt {
             image.destroy();
         }
         this.fading.clear();
-        this.show('buy', state.buy, 0);
-        this.show('sell', state.sell, 0);
+        this.requestShow('buy', state.buy, 0);
+        this.requestShow('sell', state.sell, 0);
         for (const side of ['buy', 'sell']) {
             const trio = this.active[side];
             if (!trio)
@@ -120,6 +159,25 @@ export class PressureArt {
             for (const image of trio.images)
                 image.y = y;
         }
+    }
+    requestShow(side, key, duration) {
+        if (!this.scene.textures.exists(key)) {
+            this.pending[side] = { key, duration };
+            return;
+        }
+        this.pending[side] = undefined;
+        const current = this.active[side];
+        if (current && current.key === key) {
+            if (duration === 0) {
+                for (const image of current.images) {
+                    this.scene.tweens.killTweensOf(image);
+                    image.setAlpha(1);
+                }
+            }
+            return;
+        }
+        this.ensureSliced(key);
+        this.show(side, key, duration);
     }
     show(side, key, duration) {
         const old = this.active[side];
@@ -168,6 +226,10 @@ export class PressureArt {
         }
     }
     destroy() {
+        this.destroyed = true;
+        this.pending.buy = undefined;
+        this.pending.sell = undefined;
+        this.slicedKeys.clear();
         for (const image of [...Object.values(this.active).flatMap(trio => trio?.images ?? []), ...this.fading]) {
             this.scene.tweens.killTweensOf(image);
             image.destroy();

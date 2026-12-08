@@ -7,6 +7,58 @@ const LEFT_ROPE_ANCHOR = { x: 70, y: 606 };
 const RIGHT_ROPE_ANCHOR = { x: 1184, y: 606 };
 const MAX_WOBBLE_DEGREES = 6;
 const FULL_RING_SEGMENT_COUNT = 18;
+function loadAndDecodeImage(url) {
+    return new Promise(resolve => {
+        const image = new Image();
+        image.decoding = 'async';
+        image.onload = () => {
+            if (typeof image.decode === 'function') {
+                void image.decode().then(() => resolve(image), () => resolve(image));
+            }
+            else {
+                resolve(image);
+            }
+        };
+        image.onerror = () => resolve(null);
+        image.src = url;
+    });
+}
+async function fetchWheelManifest(assetRoot, manifestUrl) {
+    const primaryUrl = manifestUrl || `${assetRoot}opt/manifest.v3.json`;
+    let response = await fetch(primaryUrl, { cache: 'default' });
+    if (!response.ok && primaryUrl !== `${assetRoot}manifest.json`) {
+        response = await fetch(`${assetRoot}manifest.json`, { cache: 'default' });
+    }
+    if (!response.ok)
+        throw new Error(`arena_pressure_manifest_${response.status}`);
+    return await response.json();
+}
+/**
+ * Starts downloading and decoding the optimized wheel manifest and WebP atlases
+ * ahead of Phaser scene creation so network/decode overlap with JS/scene startup.
+ */
+export async function preloadWheelPack(assetRoot = '/games/arena-pressure/sprites/', manifestUrl) {
+    try {
+        const root = assetRoot.replace(/\/?$/, '/');
+        const manifest = await fetchWheelManifest(root, manifestUrl);
+        const opt = manifest.optimized_v3;
+        if (!opt) {
+            return { manifest, sheets: new Map() };
+        }
+        const entries = Object.entries(opt.sheets);
+        const loaded = await Promise.all(entries.map(async ([name, rel]) => [name, await loadAndDecodeImage(`${root}${rel}`)]));
+        const sheets = new Map();
+        for (const [name, img] of loaded) {
+            if (!img)
+                return null;
+            sheets.set(name, img);
+        }
+        return { manifest, sheets };
+    }
+    catch {
+        return null;
+    }
+}
 function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
 }
@@ -86,15 +138,18 @@ function wobbleName(angle) {
     return `${rounded >= 0 ? '+' : '-'}${String(Math.abs(rounded)).padStart(2, '0')}`;
 }
 export class WheelMechanism {
-    constructor(scene, x = 480, y = 277, size = 410, assetRoot = '/games/arena-pressure/sprites/', reducedMotion = false, canvasScale = 1) {
+    constructor(scene, x = 480, y = 277, size = 410, assetRoot = '/games/arena-pressure/sprites/', reducedMotion = false, canvasScale = 1, manifestUrl, preloadedPack) {
         this.images = new Map();
         this.imageLoads = new Map();
         this.failedImages = new Set();
+        this.sheets = new Map();
+        this.useOptimizedV3 = false;
         this.destroyed = false;
         this.currentHubAngle = 0;
         this.hubColor = 'neutral';
         this.lastReadyHubPath = 'hub/frames/neutral/angulo_+00.png';
         this.lastRenderKey = '';
+        this.lastRingCacheKey = '';
         this.lastPressure = 50;
         this.currentRingOrangeShare = 0.5;
         this.mechanicalState = {
@@ -108,16 +163,27 @@ export class WheelMechanism {
         this.y = y;
         this.size = size;
         this.assetRoot = assetRoot.replace(/\/?$/, '/');
+        this.manifestUrl = manifestUrl;
+        this.preloadedPack = preloadedPack;
         this.reducedMotion = reducedMotion;
         this.canvasScale = clamp(Number.isFinite(canvasScale) ? canvasScale : 1, 0.25, 1);
+        const bufferSize = Math.max(1, Math.round(SOURCE_SIZE * this.canvasScale));
         this.canvas = document.createElement('canvas');
-        this.canvas.width = Math.max(1, Math.round(SOURCE_SIZE * this.canvasScale));
-        this.canvas.height = Math.max(1, Math.round(SOURCE_SIZE * this.canvasScale));
+        this.canvas.width = bufferSize;
+        this.canvas.height = bufferSize;
         const context = this.canvas.getContext('2d');
         if (!context)
             throw new Error('arena_pressure_canvas_context_unavailable');
         this.context = context;
         this.context.imageSmoothingEnabled = true;
+        this.ringCacheCanvas = document.createElement('canvas');
+        this.ringCacheCanvas.width = bufferSize;
+        this.ringCacheCanvas.height = bufferSize;
+        const ringCtx = this.ringCacheCanvas.getContext('2d');
+        if (!ringCtx)
+            throw new Error('arena_pressure_ring_cache_context_unavailable');
+        this.ringCacheContext = ringCtx;
+        this.ringCacheContext.imageSmoothingEnabled = true;
         this.textureKey = `arena-pressure-sprite-wheel-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         this.texture = scene.sys.textures.addCanvas(this.textureKey, this.canvas) ?? undefined;
         if (!this.texture)
@@ -129,16 +195,68 @@ export class WheelMechanism {
         this.ready = this.initialize();
     }
     async initialize() {
-        const response = await fetch(`${this.assetRoot}manifest.json`, { cache: 'force-cache' });
-        if (!response.ok)
-            throw new Error(`arena_pressure_manifest_${response.status}`);
-        this.manifest = await response.json();
+        const preloaded = this.preloadedPack ? await this.preloadedPack : null;
+        if (this.destroyed)
+            return;
+        this.manifest = preloaded?.manifest ?? await fetchWheelManifest(this.assetRoot, this.manifestUrl);
+        if (this.destroyed)
+            return;
         if (this.manifest.source_size[0] !== SOURCE_SIZE || this.manifest.source_size[1] !== SOURCE_SIZE) {
             throw new Error('arena_pressure_manifest_source_size_mismatch');
         }
         const fullRing = this.manifest.full_ring_v2;
         if (!fullRing || fullRing.segments.length !== FULL_RING_SEGMENT_COUNT) {
             throw new Error('arena_pressure_full_ring_manifest_unavailable');
+        }
+        const opt = this.manifest.optimized_v3;
+        if (opt && opt.sheets && opt.frames) {
+            let sheetsLoaded = true;
+            if (preloaded && preloaded.sheets.size >= 3) {
+                for (const [name, img] of preloaded.sheets.entries()) {
+                    this.sheets.set(name, img);
+                    this.images.set(opt.sheets[name] ?? name, img);
+                }
+            }
+            else {
+                const entries = Object.entries(opt.sheets);
+                const loaded = await Promise.all(entries.map(async ([name, rel]) => [name, rel, await loadAndDecodeImage(`${this.assetRoot}${rel}`)]));
+                if (this.destroyed)
+                    return;
+                for (const [name, rel, img] of loaded) {
+                    if (!img) {
+                        sheetsLoaded = false;
+                        break;
+                    }
+                    this.sheets.set(name, img);
+                    this.images.set(rel, img);
+                }
+            }
+            if (sheetsLoaded) {
+                this.useOptimizedV3 = true;
+                this.render(this.lastPressure);
+                return;
+            }
+            this.sheets.clear();
+            this.images.clear();
+        }
+        // Legacy fallback when manifest has no optimized_v3 section or when WebP sheets fail to load.
+        if (!this.manifest.sprites) {
+            const legacyResponse = await fetch(`${this.assetRoot}manifest.json`, { cache: 'default' });
+            if (this.destroyed)
+                return;
+            if (!legacyResponse.ok) {
+                throw new Error(`arena_pressure_legacy_manifest_${legacyResponse.status}`);
+            }
+            this.manifest = await legacyResponse.json();
+            if (this.destroyed)
+                return;
+            if (this.manifest.source_size[0] !== SOURCE_SIZE || this.manifest.source_size[1] !== SOURCE_SIZE) {
+                throw new Error('arena_pressure_manifest_source_size_mismatch');
+            }
+        }
+        const legacyFullRing = this.manifest.full_ring_v2;
+        if (!legacyFullRing || legacyFullRing.segments.length !== FULL_RING_SEGMENT_COUNT || !this.manifest.sprites) {
+            throw new Error('arena_pressure_legacy_manifest_unavailable');
         }
         const wobblePaths = Array.from({ length: 13 }, (_, index) => {
             const angle = index - MAX_WOBBLE_DEGREES;
@@ -153,15 +271,17 @@ export class WheelMechanism {
             'lights/special/right_suporte.png',
             'hub/frames/neutral/angulo_+00.png',
             ...wobblePaths,
-            ...fullRing.segments.flatMap(segment => [segment.orange, segment.cyan])
+            ...legacyFullRing.segments.flatMap(segment => [segment.orange, segment.cyan])
         ];
-        const loaded = await Promise.all(staticPaths.map(path => this.loadImage(path)));
+        const loaded = await Promise.all(staticPaths.map(path => this.loadImage(path, false)));
+        if (this.destroyed)
+            return;
         if (loaded.some(image => image === null)) {
             throw new Error('arena_pressure_required_sprite_load_failed');
         }
-        this.render(50);
+        this.render(this.lastPressure);
     }
-    loadImage(path) {
+    loadImage(path, renderOnLoad = true) {
         const existing = this.imageLoads.get(path);
         if (existing)
             return existing;
@@ -173,12 +293,22 @@ export class WheelMechanism {
             const image = new Image();
             image.decoding = 'async';
             image.onload = () => {
-                if (!this.destroyed) {
-                    this.images.set(path, image);
-                    this.lastRenderKey = '';
-                    this.render(this.lastPressure);
+                const finish = () => {
+                    if (!this.destroyed) {
+                        this.images.set(path, image);
+                        if (renderOnLoad) {
+                            this.lastRenderKey = '';
+                            this.render(this.lastPressure);
+                        }
+                    }
+                    resolve(image);
+                };
+                if (typeof image.decode === 'function') {
+                    void image.decode().then(finish, finish);
                 }
-                resolve(image);
+                else {
+                    finish();
+                }
             };
             image.onerror = () => {
                 this.failedImages.add(path);
@@ -190,12 +320,78 @@ export class WheelMechanism {
         return promise;
     }
     ensureHubFrame(path) {
-        if (this.images.has(path) || this.failedImages.has(path))
+        if (this.useOptimizedV3 || this.images.has(path) || this.failedImages.has(path))
             return;
-        void this.loadImage(path);
+        void this.loadImage(path, true);
+    }
+    drawOptimizedFrame(ctx, frameKey, alpha = 1) {
+        if (alpha <= 0 || !this.manifest?.optimized_v3)
+            return;
+        const frame = this.manifest.optimized_v3.frames[frameKey];
+        if (!frame)
+            return;
+        const sheet = this.sheets.get(frame.sheet);
+        if (!sheet)
+            return;
+        if (alpha < 1) {
+            ctx.save();
+            ctx.globalAlpha = clamp(alpha, 0, 1);
+            ctx.drawImage(sheet, frame.sx, frame.sy, frame.sw, frame.sh, frame.dx, frame.dy, frame.dw, frame.dh);
+            ctx.restore();
+            return;
+        }
+        ctx.drawImage(sheet, frame.sx, frame.sy, frame.sw, frame.sh, frame.dx, frame.dy, frame.dw, frame.dh);
+    }
+    drawOptimizedFullRingSegment(ctx, frameKey, sectorStart, sectorEnd, sectorIndex, pivot) {
+        if (sectorEnd <= sectorStart || !this.manifest?.optimized_v3)
+            return;
+        const frame = this.manifest.optimized_v3.frames[frameKey];
+        if (!frame)
+            return;
+        const sheet = this.sheets.get(frame.sheet);
+        if (!sheet)
+            return;
+        const needsClip = sectorStart > sectorIndex + 0.0001 || sectorEnd < sectorIndex + 1 - 0.0001;
+        if (needsClip) {
+            const startAngle = Math.PI / 2 + (sectorStart / FULL_RING_SEGMENT_COUNT) * Math.PI * 2;
+            const endAngle = Math.PI / 2 + (sectorEnd / FULL_RING_SEGMENT_COUNT) * Math.PI * 2;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(pivot[0], pivot[1]);
+            ctx.arc(pivot[0], pivot[1], 1600, startAngle, endAngle, false);
+            ctx.closePath();
+            ctx.clip();
+            ctx.drawImage(sheet, frame.sx, frame.sy, frame.sw, frame.sh, frame.dx, frame.dy, frame.dw, frame.dh);
+            ctx.restore();
+            return;
+        }
+        ctx.drawImage(sheet, frame.sx, frame.sy, frame.sw, frame.sh, frame.dx, frame.dy, frame.dw, frame.dh);
+    }
+    ensureOptimizedRingCache(leftPressure) {
+        const fullRing = this.manifest?.full_ring_v2;
+        if (!fullRing)
+            return;
+        const cacheKey = `${Math.round(this.currentRingOrangeShare * 360)}|${Math.round(leftPressure * 2)}`;
+        if (cacheKey === this.lastRingCacheKey)
+            return;
+        this.lastRingCacheKey = cacheKey;
+        const ctx = this.ringCacheContext;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, this.ringCacheCanvas.width, this.ringCacheCanvas.height);
+        ctx.setTransform(this.canvasScale, 0, 0, this.canvasScale, 0, 0);
+        this.drawOptimizedFrame(ctx, 'wheel/shell');
+        const boundary = clamp(this.currentRingOrangeShare, 0, 1) * FULL_RING_SEGMENT_COUNT;
+        const pivot = this.manifest?.optimized_v3?.wheel_pivot ?? fullRing.wheel_pivot;
+        for (let index = 0; index < fullRing.segments.length; index++) {
+            const segment = fullRing.segments[index];
+            this.drawOptimizedFullRingSegment(ctx, segment.orange, index, Math.min(index + 1, boundary), index, pivot);
+            this.drawOptimizedFullRingSegment(ctx, segment.cyan, Math.max(index, boundary), index + 1, index, pivot);
+        }
+        this.drawOptimizedFrame(ctx, 'lights/special/left_raios_internos.png', 0.08 + leftPressure / 100 * 0.84);
+        this.drawOptimizedFrame(ctx, 'lights/special/right_raios_internos.png', 0.08 + (100 - leftPressure) / 100 * 0.84);
     }
     drawSprite(path, alpha = 1) {
-        if (alpha <= 0 || !this.manifest)
+        if (alpha <= 0 || !this.manifest?.sprites)
             return;
         const image = this.images.get(path);
         const sprite = this.manifest.sprites[path];
@@ -211,7 +407,7 @@ export class WheelMechanism {
         this.context.drawImage(image, sprite.x, sprite.y, sprite.width, sprite.height);
     }
     drawFullRingSprite(path, sectorStart, sectorEnd, sectorIndex) {
-        if (!this.manifest || sectorEnd <= sectorStart)
+        if (!this.manifest?.sprites || sectorEnd <= sectorStart)
             return;
         const image = this.images.get(path);
         const sprite = this.manifest.sprites[path];
@@ -277,6 +473,35 @@ export class WheelMechanism {
         if (this.destroyed || !this.manifest || !this.texture)
             return;
         const wobble = wheelWobbleAngleDegrees(this.mechanicalState.clock, leftPressure, this.reducedMotion);
+        if (this.useOptimizedV3 && this.manifest.optimized_v3) {
+            const renderKey = `${Math.round(wobble * 20)}|${Math.round(this.currentRingOrangeShare * 360)}|${Math.round(leftPressure * 2)}|${this.hubColor}|${Math.round(this.currentHubAngle * 10)}`;
+            if (renderKey === this.lastRenderKey)
+                return;
+            this.lastRenderKey = renderKey;
+            this.ensureOptimizedRingCache(leftPressure);
+            const pivot = this.manifest.optimized_v3.wheel_pivot ?? this.manifest.center_pivot_px;
+            this.context.setTransform(1, 0, 0, 1, 0, 0);
+            this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.context.setTransform(this.canvasScale, 0, 0, this.canvasScale, 0, 0);
+            this.drawOptimizedFrame(this.context, 'base/suporte_fixo.png');
+            this.context.save();
+            this.context.translate(pivot[0], pivot[1]);
+            this.context.rotate(wobble * Math.PI / 180);
+            this.context.translate(-pivot[0], -pivot[1]);
+            this.context.drawImage(this.ringCacheCanvas, 0, 0, this.ringCacheCanvas.width, this.ringCacheCanvas.height, 0, 0, SOURCE_SIZE, SOURCE_SIZE);
+            this.context.restore();
+            this.drawOptimizedFrame(this.context, 'lights/special/left_suporte.png', leftPressure / 100);
+            this.drawOptimizedFrame(this.context, 'lights/special/right_suporte.png', (100 - leftPressure) / 100);
+            this.context.save();
+            this.context.translate(pivot[0], pivot[1]);
+            this.context.rotate(this.currentHubAngle * Math.PI / 180);
+            this.context.translate(-pivot[0], -pivot[1]);
+            this.drawOptimizedFrame(this.context, `hub/${this.hubColor}`);
+            this.context.restore();
+            this.drawOptimizedFrame(this.context, 'base/cordas_extremidades.png');
+            this.texture.refresh();
+            return;
+        }
         const wobbleKey = wobbleName(wobble);
         const wobblePath = `wheel/wobble/inclinacao_${wobbleKey}.png`;
         const targetHubPath = `hub/frames/${this.hubColor}/angulo_${signedAngleName(this.currentHubAngle)}.png`;
@@ -354,12 +579,15 @@ export class WheelMechanism {
             offsetY: 0,
             angle: 0
         };
-        const targetHubPath = `hub/frames/${this.hubColor}/angulo_${signedAngleName(this.currentHubAngle)}.png`;
-        const loaded = await this.loadImage(targetHubPath);
-        if (loaded && !this.destroyed) {
-            this.lastReadyHubPath = targetHubPath;
+        if (!this.useOptimizedV3) {
+            const targetHubPath = `hub/frames/${this.hubColor}/angulo_${signedAngleName(this.currentHubAngle)}.png`;
+            const loaded = await this.loadImage(targetHubPath, false);
+            if (loaded && !this.destroyed) {
+                this.lastReadyHubPath = targetHubPath;
+            }
         }
         this.lastRenderKey = '';
+        this.lastRingCacheKey = '';
         this.render(left);
     }
     getLeftAnchor() {
@@ -388,5 +616,10 @@ export class WheelMechanism {
         this.images.clear();
         this.imageLoads.clear();
         this.failedImages.clear();
+        this.sheets.clear();
+        this.canvas.width = 0;
+        this.canvas.height = 0;
+        this.ringCacheCanvas.width = 0;
+        this.ringCacheCanvas.height = 0;
     }
 }

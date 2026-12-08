@@ -84,17 +84,31 @@
     private int _width;
     private int _height;
     private string _diagnostics = "Aguardando canvas";
+    private MatchDto? _cachedPreviewMatch;
+    private (string Status, DateTimeOffset StartUtc, int DurationMinutes, DateTimeOffset? EndUtc, int? WinnerSide, int ScoreA, int ScoreB) _cachedPreviewMatchKey;
     private bool Allowed => Environment.IsDevelopment() && Configuration.GetValue<bool>("ArenaPressure:Preview:Enabled");
     private string PreviewStyle => _viewport == "fluid" ? "" : $"width:min(100%, {_viewport.Split('x')[0]}px); min-height:{_viewport.Split('x')[1]}px";
     private string GaugeState => Simulator.LeftPercent > 52 ? "BUY dominante" : Simulator.LeftPercent < 48 ? "SELL dominante" : "Equilibrado";
-    private MatchDto PreviewMatch => new()
+    private MatchDto PreviewMatch
     {
-        MatchId = 0, TeamAId = 1, TeamBId = 2, TeamA = "Limão", TeamB = "Petróleo",
-        Status = Simulator.MatchStatus, StartTime = Simulator.StartUtc.UtcDateTime,
-        ScheduledEndTimeUtc = Simulator.StartUtc.AddMinutes(Simulator.DurationMinutes).UtcDateTime,
-        EndTime = Simulator.EndUtc?.UtcDateTime, WinnerTeamId = Simulator.WinnerSide switch { 0 => 1, 1 => 2, _ => null },
-        ScoreA = Simulator.ScoreA, ScoreB = Simulator.ScoreB
-    };
+        get
+        {
+            var key = (Simulator.MatchStatus, Simulator.StartUtc, Simulator.DurationMinutes, Simulator.EndUtc, Simulator.WinnerSide, Simulator.ScoreA, Simulator.ScoreB);
+            if (_cachedPreviewMatch is not null && _cachedPreviewMatchKey == key)
+                return _cachedPreviewMatch;
+
+            _cachedPreviewMatchKey = key;
+            _cachedPreviewMatch = new MatchDto
+            {
+                MatchId = 0, TeamAId = 1, TeamBId = 2, TeamA = "Limão", TeamB = "Petróleo",
+                Status = Simulator.MatchStatus, StartTime = Simulator.StartUtc.UtcDateTime,
+                ScheduledEndTimeUtc = Simulator.StartUtc.AddMinutes(Simulator.DurationMinutes).UtcDateTime,
+                EndTime = Simulator.EndUtc?.UtcDateTime, WinnerTeamId = Simulator.WinnerSide switch { 0 => 1, 1 => 2, _ => null },
+                ScoreA = Simulator.ScoreA, ScoreB = Simulator.ScoreB
+            };
+            return _cachedPreviewMatch;
+        }
+    }
     private void SetDuration(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var minutes)) Simulator.SetDuration(minutes); }
     private void NearEnd() { Simulator.Advance(Simulator.StartUtc.AddMinutes(Simulator.DurationMinutes) - Simulator.NowUtc - TimeSpan.FromSeconds(10)); Simulator.SetPressure(80, 20); }
     private void StartMatch() { Simulator.Start(); _cycleGeneration++; }
@@ -112,28 +126,32 @@
         try
         {
             var accumulated = 0d;
+            var measureTick = 0;
             while (await timer.WaitForNextTickAsync(ct))
             {
-                if (_measureModule is not null)
+                // Measure layout at ~1 Hz instead of 4 Hz to avoid forced synchronous reflows on every simulation tick.
+                if (_measureModule is not null && (measureTick++ % 4 == 0 || _width == 0))
                 {
                     try
                     {
                         var size = await _measureModule.InvokeAsync<PreviewSize>("measure", ct, _previewElement);
                         var diagnostics = $"Viewport {size.ViewportWidth} × {size.ViewportHeight} · Lógico 960 × 540 · Palco {size.StageWidth} × {size.StageHeight} · Canvas {size.CanvasWidth} × {size.CanvasHeight} · Escala global {size.GlobalScale:0.###} · Personagens {size.CharacterScale:0.###} · Corda Y {size.RopeY:0.#} · Mão Y {size.HandY:0.#} · Δ {size.HandDelta:0.#}";
-                        if (_diagnostics != diagnostics) { _diagnostics = diagnostics; await InvokeAsync(StateHasChanged); }
-                        if (_width != size.Width || _height != size.Height)
+                        var changed = _diagnostics != diagnostics || _width != size.Width || _height != size.Height;
+                        if (changed)
                         {
+                            _diagnostics = diagnostics;
                             _width = size.Width;
                             _height = size.Height;
-                            if (!_playing || !_automatic) await InvokeAsync(StateHasChanged);
+                            if (!_playing) await InvokeAsync(StateHasChanged);
                         }
                     }
                     catch (JSDisconnectedException) { return; }
                 }
                 if (!_playing) continue;
-                Simulator.Advance(TimeSpan.FromMilliseconds(ArenaPressurePreviewSimulator.TickMilliseconds * double.Parse(_speed, System.Globalization.CultureInfo.InvariantCulture)));
+                var speedValue = double.Parse(_speed, System.Globalization.CultureInfo.InvariantCulture);
+                Simulator.Advance(TimeSpan.FromMilliseconds(ArenaPressurePreviewSimulator.TickMilliseconds * speedValue));
                 if (!_automatic) { await InvokeAsync(StateHasChanged); continue; }
-                accumulated += double.Parse(_speed, System.Globalization.CultureInfo.InvariantCulture);
+                accumulated += speedValue;
                 while (accumulated >= 1) { Simulator.TickOnce(); accumulated--; }
                 await InvokeAsync(StateHasChanged);
             }

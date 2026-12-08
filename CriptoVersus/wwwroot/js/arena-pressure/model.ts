@@ -45,6 +45,10 @@ export interface ArenaPressureOptions {
     baseUrl?: string;
     /** Root containing the modular Arena Pressure sprite pack and manifest. */
     spriteBaseUrl?: string;
+    /** Optional versioned URL for the optimized wheel sprite manifest. */
+    spriteManifestUrl?: string;
+    /** Optional cache-busting token appended to runtime image assets. */
+    assetVersion?: string;
     initialLeft?: number;
     initialRight?: number;
     leftSymbol?: string;

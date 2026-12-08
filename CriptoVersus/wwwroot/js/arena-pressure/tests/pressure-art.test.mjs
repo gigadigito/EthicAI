@@ -95,7 +95,7 @@ test('all fourteen pressure states face their opponent at the enlarged size', ()
 
 test('versioned runtime includes both pressure modules', () => {
     for (const module of ['pressure-art', 'pressure-visual']) {
-        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261128a.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208a.js`, import.meta.url)));
     }
 });
 
@@ -117,5 +117,114 @@ test('PressureVisualStateMachine.reset and PressureArt.snapToPressure seek insta
     assert.equal(art.state.sell, 'sell_state_4_collapsed');
     assert.equal(h.tweens.length, tweensBeforeSnap, 'snapToPressure must swap sprites without crossfade tweens');
     assert.ok(h.images.slice(0, 6).every(img => img.destroyed), 'previous balanced sprites must be destroyed immediately');
+    art.destroy();
+});
+
+test('PressureArt keeps active sprites visible while deferred textures load progressively', () => {
+    const loaded = new Set(['buy_state_1_balanced', 'sell_state_1_balanced']);
+    const images = [];
+    const frames = [];
+    let visible = true;
+    const scene = {
+        textures: {
+            exists: key => loaded.has(key),
+            get: key => ({ add(frame, source, x, y, width, height) { frames.push({ key, frame, x, y, width, height }); } })
+        },
+        add: {
+            image(x, y, key, frame) {
+                const image = {
+                    x, y, key, frame, texture: { key }, destroyed: false,
+                    setOrigin() { return this; },
+                    setDisplaySize(width, height) { this.displayWidth = width; this.displayHeight = height; return this; },
+                    setFlipX(value) { this.flipX = value; return this; },
+                    setDepth() { return this; },
+                    setAlpha() { return this; },
+                    destroy() { this.destroyed = true; }
+                };
+                images.push(image);
+                return image;
+            }
+        },
+        tweens: { add() {}, killTweensOf() {} }
+    };
+    const candles = { setCharactersVisible(value) { visible = value; } };
+
+    const art = new PressureArt(scene, candles, true, 50);
+    assert.equal(visible, false);
+    assert.equal(images.length, 6);
+    assert.equal(frames.length, 6);
+
+    // Transition requested before deferred textures arrive keeps balanced sprites visible without blanks.
+    art.update(400, 80, 20);
+    assert.equal(images.length, 6);
+    assert.ok(images.every(img => !img.destroyed));
+
+    // When deferred textures finish loading, pending transitions apply immediately.
+    loaded.add('buy_state_3_dominant');
+    art.notifyTextureLoaded('buy_state_3_dominant');
+    assert.equal(images.length, 9);
+    assert.equal(images[6].key, 'buy_state_3_dominant');
+
+    loaded.add('sell_state_3_struggling');
+    art.notifyTextureLoaded('sell_state_3_struggling');
+    assert.equal(images.length, 12);
+    assert.equal(images[9].key, 'sell_state_3_struggling');
+    art.destroy();
+});
+
+test('PressureArt ignores stale deferred textures after rapid BUY/SELL reversals', () => {
+    const loaded = new Set(['buy_state_1_balanced', 'sell_state_1_balanced']);
+    const images = [];
+    const scene = {
+        textures: {
+            exists: key => loaded.has(key),
+            get: () => ({ add() {} })
+        },
+        add: {
+            image(x, y, key, frame) {
+                const image = {
+                    x, y, key, frame, texture: { key }, destroyed: false,
+                    setOrigin() { return this; },
+                    setDisplaySize(width, height) { this.displayWidth = width; this.displayHeight = height; return this; },
+                    setFlipX(value) { this.flipX = value; return this; },
+                    setDepth() { return this; },
+                    setAlpha() { return this; },
+                    destroy() { this.destroyed = true; }
+                };
+                images.push(image);
+                return image;
+            }
+        },
+        tweens: { add() {}, killTweensOf() {} }
+    };
+    const candles = { setCharactersVisible() {} };
+
+    const art = new PressureArt(scene, candles, false, 50);
+    assert.equal(images.length, 6);
+
+    // Jump to extreme BUY (deferred), then quickly reverse to extreme SELL (deferred), then back to balanced (loaded).
+    art.update(400, 95, 5);
+    art.update(450, 5, 95);
+    art.update(900, 50, 50);
+
+    // Returning to already-active balanced must not create duplicate self-crossfade sprites.
+    assert.equal(images.length, 6);
+
+    // Late arrival of previously requested extreme textures must NOT overwrite the current balanced state.
+    loaded.add('buy_state_4_extreme');
+    art.notifyTextureLoaded('buy_state_4_extreme');
+    loaded.add('buy_state_4_collapsed');
+    art.notifyTextureLoaded('buy_state_4_collapsed');
+    assert.equal(images.length, 6);
+
+    // Now swing again to SELL extreme (pending sell_state_4_extreme) and deliver only the latest state.
+    art.update(1300, 5, 95);
+    // buy_state_4_collapsed is already loaded, so buy updates immediately (3 sprites); sell waits for sell_state_4_extreme.
+    assert.equal(images.length, 9);
+    assert.equal(images[6].key, 'buy_state_4_collapsed');
+    loaded.add('sell_state_4_extreme');
+    art.notifyTextureLoaded('sell_state_4_extreme');
+    assert.equal(images.length, 12);
+    assert.equal(images[9].key, 'sell_state_4_extreme');
     art.destroy();
 });

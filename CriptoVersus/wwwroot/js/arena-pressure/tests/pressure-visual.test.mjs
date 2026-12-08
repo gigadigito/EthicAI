@@ -41,3 +41,36 @@ test('all 14 runtime textures exist as RGBA PNGs', () => {
         assert.equal(png[25], 6, key); // RGBA
     }
 });
+
+test('all 14 runtime textures also ship as optimized WebP files alongside rollback PNGs', () => {
+    for (const key of PRESSURE_SPRITE_KEYS) {
+        const webpPath = new URL(`../../../games/arena-pressure/assets/pressure-states/runtime/${key}.webp`, import.meta.url);
+        const pngPath = new URL(`../../../games/arena-pressure/assets/pressure-states/runtime/${key}.png`, import.meta.url);
+        assert.ok(existsSync(webpPath), `Missing WebP ${key}`);
+        const webp = readFileSync(webpPath);
+        const png = readFileSync(pngPath);
+        assert.equal(webp.toString('ascii', 0, 4), 'RIFF', key);
+        assert.equal(webp.toString('ascii', 8, 12), 'WEBP', key);
+        assert.ok(webp.length < png.length * 0.5, `${key}.webp should be at least 50% smaller than PNG`);
+    }
+});
+
+test('optimized v3 wheel manifest and WebP atlases exist and stay compact', () => {
+    const manifestUrl = new URL('../../../games/arena-pressure/sprites/opt/manifest.v3.json', import.meta.url);
+    assert.ok(existsSync(manifestUrl), 'Missing opt/manifest.v3.json');
+    const manifest = JSON.parse(readFileSync(manifestUrl, 'utf8'));
+    assert.deepEqual(manifest.source_size, [1254, 1254]);
+    assert.ok(manifest.optimized_v3?.sheets, 'Missing optimized_v3.sheets');
+    assert.equal(Object.keys(manifest.optimized_v3.sheets).length, 3);
+
+    let totalAtlasBytes = 0;
+    for (const [sheetName, relPath] of Object.entries(manifest.optimized_v3.sheets)) {
+        const sheetUrl = new URL(`../../../games/arena-pressure/sprites/${relPath}`, import.meta.url);
+        assert.ok(existsSync(sheetUrl), `Missing sheet ${sheetName}: ${relPath}`);
+        const bytes = readFileSync(sheetUrl);
+        assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', sheetName);
+        assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', sheetName);
+        totalAtlasBytes += bytes.length;
+    }
+    assert.ok(totalAtlasBytes < 2 * 1024 * 1024, `Optimized wheel atlases exceeded 2 MB (${totalAtlasBytes} bytes)`);
+});

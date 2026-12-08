@@ -1,4 +1,6 @@
 @using System.Globalization
+@using System.Security.Cryptography
+@using System.Text
 @using CriptoVersus.Web.Services
 @using DTOs
 @inject CriptoVersusApiClient Api
@@ -10,6 +12,7 @@
 @inject RouteLocalizationService RouteLocalization
 @inject DashboardHubClient Hub
 @inject LocalizationService L
+@inject StaticAssetVersionService AssetVersions
 @inject IJSRuntime JS
 @inject ILogger<ArenaPressureGameHost> Logger
 @implements IAsyncDisposable
@@ -342,14 +345,41 @@
         "resultPending", "cancelled", "pressureEngine"
     ];
 
+    private const string WheelManifestPath = "/games/arena-pressure/sprites/opt/manifest.v3.json";
+
+    private static readonly string[] PhaserRuntimeAssetPaths =
+    [
+        "/games/arena-pressure/assets/arena-background.webp",
+        "/games/arena-pressure/assets/orange-pull-sheet.webp",
+        "/games/arena-pressure/assets/cyan-pull-sheet.webp",
+        "/games/arena-pressure/assets/effect-sparks.webp",
+        "/games/arena-pressure/assets/effect-smoke.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_1_balanced.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_2_advantage.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_2_pressed.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_3_dominant.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_3_struggling.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_4_collapsed.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/buy_state_4_extreme.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_1_balanced.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_2_advantage.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_2_pressed.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_3_dominant.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_3_struggling.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_4_collapsed.webp",
+        "/games/arena-pressure/assets/pressure-states/runtime/sell_state_4_extreme.webp"
+    ];
+
     private ElementReference _stage;
     private IJSObjectReference? _module;
     private IJSObjectReference? _engine;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _refresh = new(1, 1);
+    private readonly object _signalRRefreshGate = new();
     private Task? _initialization;
     private Task? _liveLoop;
     private Task? _transportLoop;
+    private Task? _coalescedRefreshTask;
     private bool _disposed;
     private bool _failed;
     private bool _hasHistory;
@@ -361,6 +391,12 @@
     private string _status = string.Empty;
     private string? _lastAppliedCulture;
     private (int Pressure, string State, string? Result)? _lastPreviewFrame;
+    private (int Pressure, bool Finished, string? Result)? _lastLiveEngineFrame;
+    private (string Lifecycle, string? Result, int ScoreA, int ScoreB, string Status)? _lastRenderedLiveState;
+    private long _lastRefreshTickMs;
+    private int _pendingSignalRRefresh;
+    private int _refreshRequestedWhileBusy;
+    private int _hubWasDisconnected;
     private DateTimeOffset _clockUtc = DateTimeOffset.UtcNow;
     private TimeSpan _serverClockOffset;
     private MatchDto? _clockSource;
@@ -466,7 +502,8 @@
         {
             // The countdown runs independently of the Phaser engine so the lifecycle
             // line stays accurate even when the canvas fails to initialize.
-            if (!VideoCapture) _clockLoop ??= RunClockAsync(_lifetime.Token);
+            // PreviewMode drives its own clock via PreviewNowUtc; finished matches need no clock loop.
+            if (!VideoCapture && !PreviewMode && !IsFinished) _clockLoop ??= RunClockAsync(_lifetime.Token);
             await (_initialization = InitializeAsync());
         }
     }
@@ -476,11 +513,18 @@
         var stage = "module_import";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261128a.js");
+            var moduleTask = _module is not null
+                ? Task.FromResult(_module)
+                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208a.js").AsTask();
+            var historyTask = PreviewMode
+                ? Task.FromResult<IReadOnlyList<ArenaPressureHistoryPoint>>([])
+                : LoadHistoryAsync(_lifetime.Token);
+
+            _module = await moduleTask;
             if (_disposed) return;
 
             stage = "history_load";
-            var history = PreviewMode ? [] : await LoadHistoryAsync(_lifetime.Token);
+            var history = await historyTask;
             if (_disposed) return;
 
             stage = "engine_initialization";
@@ -498,6 +542,8 @@
             var scaledHistory = _hasHistory
                 ? history.Select(p => new { t = ScaleToPlayback(p.SecondsFromStart, _matchSpanSeconds, _durationSeconds), l = p.LeftPercent }).ToArray()
                 : [];
+            var spriteManifestUrl = AssetVersions.VersionedUrl(WheelManifestPath);
+            var assetVersion = ComputeRuntimeAssetVersion();
 
             _engine ??= await _module.InvokeAsync<IJSObjectReference>("create", _stage,
                 new
@@ -505,6 +551,8 @@
                     baseUrl = "/games/arena-pressure/assets/",
                     diagnostics = PreviewMode,
                     spriteBaseUrl = "/games/arena-pressure/sprites/",
+                    spriteManifestUrl,
+                    assetVersion,
                     initialLeft = pair.Left,
                     initialRight = pair.Right,
                     leftSymbol = DisplayLeftSymbol,
@@ -523,8 +571,10 @@
 
             if (_disposed) return;
             _lastAppliedCulture = Culture;
+            _lastLiveEngineFrame = (pair.Left, IsFinished, OfficialResult);
             _failed = false;
             _status = IsFinished ? T("finished") : T("live");
+            _lastRenderedLiveState = (LifecycleState, OfficialResult, ActiveMatch?.ScoreA ?? 0, ActiveMatch?.ScoreB ?? 0, _status);
 
             if (_hasHistory && !VideoCapture)
             {
@@ -537,6 +587,8 @@
             {
                 Hub.DashboardChanged -= OnDashboardChanged;
                 Hub.DashboardChanged += OnDashboardChanged;
+                Hub.MoneyFlowConnectionChanged -= OnHubConnectionChanged;
+                Hub.MoneyFlowConnectionChanged += OnHubConnectionChanged;
                 try { await Hub.EnsureStartedAsync(_lifetime.Token); }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { Logger.LogDebug(ex, "Arena Pressure hub connection unavailable; polling continues."); }
@@ -610,10 +662,64 @@
         }
     }
 
+    private void OnHubConnectionChanged(bool connected)
+    {
+        if (_disposed || IsFinished)
+            return;
+
+        if (!connected)
+        {
+            Volatile.Write(ref _hubWasDisconnected, 1);
+            return;
+        }
+
+        // Immediately resync after a SignalR reconnect so live pressure catches up without waiting for the 5s poll.
+        if (Interlocked.Exchange(ref _hubWasDisconnected, 0) == 1)
+            OnDashboardChanged(null);
+    }
+
     private void OnDashboardChanged(string? payload)
     {
-        if (!_disposed)
-            _ = InvokeAsync(RefreshPressureAsync);
+        if (_disposed || IsFinished)
+            return;
+
+        // Coalesce rapid hub bursts so multiple platform-wide notifications within 750 ms
+        // trigger at most one immediate and one trailing refresh without dropping updates.
+        if (Interlocked.Exchange(ref _pendingSignalRRefresh, 1) == 1)
+            return;
+
+        lock (_signalRRefreshGate)
+        {
+            if (_disposed || IsFinished)
+            {
+                Interlocked.Exchange(ref _pendingSignalRRefresh, 0);
+                return;
+            }
+            _coalescedRefreshTask = ScheduleCoalescedRefreshAsync(_lifetime.Token);
+        }
+    }
+
+    private async Task ScheduleCoalescedRefreshAsync(CancellationToken ct)
+    {
+        try
+        {
+            var elapsedMs = Environment.TickCount64 - Interlocked.Read(ref _lastRefreshTickMs);
+            var waitMs = 750 - elapsedMs;
+            if (waitMs > 0)
+                await Task.Delay((int)waitMs, ct);
+
+            Interlocked.Exchange(ref _pendingSignalRRefresh, 0);
+            if (!_disposed && !IsFinished && !ct.IsCancellationRequested)
+                await InvokeAsync(RefreshPressureAsync);
+        }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Exchange(ref _pendingSignalRRefresh, 0);
+        }
+        catch (ObjectDisposedException)
+        {
+            Interlocked.Exchange(ref _pendingSignalRRefresh, 0);
+        }
     }
 
     /// <summary>
@@ -630,6 +736,10 @@
                 if (_disposed || _engine is null || !_hasHistory)
                     return;
 
+                // Skip JS interop round-trips while the replay is paused or finished.
+                if (!_playing)
+                    continue;
+
                 ArenaEngineState? state;
                 try
                 {
@@ -643,10 +753,22 @@
                 if (state is null)
                     continue;
 
+                var prevSlider = (int)Math.Round(_playheadSeconds);
+                var prevClock = FormatClock(MatchSeconds);
+                var prevDuration = (int)Math.Ceiling(_durationSeconds);
+                var prevPlaying = _playing;
+
                 _playheadSeconds = state.PlayheadSeconds;
                 _durationSeconds = state.DurationSeconds;
                 _playing = state.Playing;
-                await InvokeAsync(StateHasChanged);
+
+                if (prevSlider != (int)Math.Round(_playheadSeconds)
+                    || !string.Equals(prevClock, FormatClock(MatchSeconds), StringComparison.Ordinal)
+                    || prevDuration != (int)Math.Ceiling(_durationSeconds)
+                    || prevPlaying != _playing)
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -662,13 +784,22 @@
         try
         {
             if (!await _refresh.WaitAsync(0, _lifetime.Token))
+            {
+                // Remember that a fresher notification arrived while a refresh was in flight.
+                Volatile.Write(ref _refreshRequestedWhileBusy, 1);
                 return;
+            }
         }
         catch (OperationCanceledException)
         {
             return;
         }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
 
+        var scheduleTrailing = false;
         try
         {
             var match = await Api.GetMatchByIdAsync(MatchId, includeParticipants: false, _lifetime.Token);
@@ -703,12 +834,26 @@
             _clockUtc = DateTimeOffset.UtcNow + _serverClockOffset;
 
             var pair = ArenaPressureSource.GetPair(match, hotMatch);
-            await _engine.InvokeVoidAsync("updatePressure", pair.Left, IsFinished, OfficialResult);
+            var engineFrame = (pair.Left, IsFinished, OfficialResult);
+            if (_lastLiveEngineFrame != engineFrame)
+            {
+                await _engine.InvokeVoidAsync("updatePressure", pair.Left, IsFinished, OfficialResult);
+                _lastLiveEngineFrame = engineFrame;
+            }
             _status = IsFinished ? T("finished") : T("live");
+            Interlocked.Exchange(ref _lastRefreshTickMs, Environment.TickCount64);
 
             if (IsFinished)
             {
                 Hub.DashboardChanged -= OnDashboardChanged;
+                Hub.MoneyFlowConnectionChanged -= OnHubConnectionChanged;
+            }
+
+            var renderedState = (LifecycleState, OfficialResult, match.ScoreA, match.ScoreB, _status);
+            if (!_disposed && _lastRenderedLiveState != renderedState)
+            {
+                _lastRenderedLiveState = renderedState;
+                await InvokeAsync(StateHasChanged);
             }
         }
         catch (OperationCanceledException)
@@ -724,16 +869,19 @@
         }
         finally
         {
+            scheduleTrailing = Interlocked.Exchange(ref _refreshRequestedWhileBusy, 0) == 1 && !_disposed && !IsFinished;
             _refresh.Release();
         }
 
-        if (!_disposed)
-            await InvokeAsync(StateHasChanged);
+        if (scheduleTrailing)
+            OnDashboardChanged(null);
     }
 
     private async Task TogglePlaybackAsync()
     {
         _playing = !_playing;
+        if (_playing && _playheadSeconds >= _durationSeconds)
+            _playheadSeconds = 0;
         await CommandAsync(_playing ? "play" : "pause");
     }
 
@@ -788,12 +936,28 @@
     private async Task RunClockAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        string? lastRenderedClock = null;
+        string? lastLifecycle = null;
         try
         {
-            while (await timer.WaitForNextTickAsync(ct))
+            while (!_disposed && await timer.WaitForNextTickAsync(ct))
             {
-                if (!PreviewMode) _clockUtc = DateTimeOffset.UtcNow + _serverClockOffset;
-                if (!_disposed) await InvokeAsync(StateHasChanged);
+                if (PreviewMode) continue;
+                _clockUtc = DateTimeOffset.UtcNow + _serverClockOffset;
+                var lifecycle = LifecycleState;
+                var clockText = lifecycle == "live" && ActiveMatch?.ScheduledEndTimeUtc is not null
+                    ? ArenaPressureLifecycle.Clock(ActiveMatch.ScheduledEndTimeUtc, _clockUtc)
+                    : null;
+
+                if (lifecycle != lastLifecycle || !string.Equals(clockText, lastRenderedClock, StringComparison.Ordinal))
+                {
+                    lastLifecycle = lifecycle;
+                    lastRenderedClock = clockText;
+                    if (!_disposed) await InvokeAsync(StateHasChanged);
+                }
+
+                if (IsFinished)
+                    return;
             }
         }
         catch (OperationCanceledException) { }
@@ -827,10 +991,31 @@
         double Speed,
         int LeftPercent);
 
+    private string ComputeRuntimeAssetVersion()
+    {
+        var sb = new StringBuilder(384);
+        sb.Append(AssetVersions.GetVersion(WheelManifestPath));
+        foreach (var path in PhaserRuntimeAssetPaths)
+        {
+            sb.Append('|');
+            sb.Append(AssetVersions.GetVersion(path));
+        }
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
+    }
+
     public async ValueTask DisposeAsync()
     {
-        _disposed = true;
+        Task? pendingCoalesced;
+        lock (_signalRRefreshGate)
+        {
+            _disposed = true;
+            pendingCoalesced = _coalescedRefreshTask;
+        }
+
         Hub.DashboardChanged -= OnDashboardChanged;
+        Hub.MoneyFlowConnectionChanged -= OnHubConnectionChanged;
         _lifetime.Cancel();
 
         if (_initialization is not null)
@@ -850,6 +1035,10 @@
         if (_clockLoop is not null)
         {
             try { await _clockLoop; } catch (OperationCanceledException) { }
+        }
+        if (pendingCoalesced is not null)
+        {
+            try { await pendingCoalesced; } catch (OperationCanceledException) { }
         }
 
         await _refresh.WaitAsync();

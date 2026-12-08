@@ -42,9 +42,21 @@ export class CandleTeamManager {
     private previousLeftPressure: number = 50;
 
     public setCharactersVisible(visible: boolean): void {
-        for (const candle of [...this.leftCandles, ...this.rightCandles]) {
+        for (const candle of this.leftCandles) {
             candle.sprite.setVisible(visible);
             candle.shadow.setVisible(visible);
+            if (candle.sprite.anims) {
+                if (visible) candle.sprite.anims.resume();
+                else candle.sprite.anims.pause();
+            }
+        }
+        for (const candle of this.rightCandles) {
+            candle.sprite.setVisible(visible);
+            candle.shadow.setVisible(visible);
+            if (candle.sprite.anims) {
+                if (visible) candle.sprite.anims.resume();
+                else candle.sprite.anims.pause();
+            }
         }
     }
 

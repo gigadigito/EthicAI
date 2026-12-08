@@ -16,10 +16,10 @@ import {
     sampleHistory,
     shouldRevealResult
 } from './model.js';
-import { WheelMechanism } from './wheel.js';
+import { PreloadedWheelPack, preloadWheelPack, WheelMechanism } from './wheel.js';
 import { CandleTeamManager } from './candles.js';
 import { PressureArt } from './pressure-art.js';
-import { PRESSURE_SPRITE_KEYS } from './pressure-visual.js';
+import { PRESSURE_SPRITE_KEYS, resolvePressureVisualState } from './pressure-visual.js';
 import { RopeRenderer } from './rope.js';
 import { ArenaPressureHud } from './hud.js';
 import { ArenaParticleSystem } from './particles.js';
@@ -30,8 +30,12 @@ export async function create(
     options: ArenaPressureOptions = {}
 ): Promise<ArenaPressureEngine> {
     const phaserUrl = '/games/candle-battles/vendor/phaser-3.90.0.esm.min.js';
+    const wheelPackPromise = preloadWheelPack(
+        options.spriteBaseUrl || '/games/arena-pressure/sprites/',
+        options.spriteManifestUrl
+    );
     const Phaser: typeof PhaserTypes = await import(phaserUrl);
-    const engine = new ArenaPressureEngine(host, options, Phaser);
+    const engine = new ArenaPressureEngine(host, options, Phaser, wheelPackPromise);
     await engine.ready;
     if (options.videoCapture) {
         engine.installVideoCaptureControl();
@@ -158,6 +162,9 @@ export class ArenaPressureEngine {
     private readonly options: ArenaPressureOptions;
     private readonly Phaser: typeof PhaserTypes;
     private readonly reducedMotion: boolean;
+    private readonly preloadedWheelPack?: Promise<PreloadedWheelPack | null>;
+    private progressiveFileHandler?: (key: string) => void;
+    private loadErrorHandler?: (file: PhaserTypes.Loader.File) => void;
 
     private game?: PhaserTypes.Game;
     private scene?: PhaserTypes.Scene;
@@ -209,11 +216,13 @@ export class ArenaPressureEngine {
     constructor(
         host: HTMLElement,
         options: ArenaPressureOptions,
-        Phaser: typeof PhaserTypes
+        Phaser: typeof PhaserTypes,
+        preloadedWheelPack?: Promise<PreloadedWheelPack | null>
     ) {
         this.host = host;
         this.options = options;
         this.Phaser = Phaser;
+        this.preloadedWheelPack = preloadedWheelPack;
         const prefersReducedMotion = typeof window !== 'undefined'
             && typeof window.matchMedia === 'function'
             && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -257,8 +266,30 @@ export class ArenaPressureEngine {
 
     private initPhaser(): void {
         const baseUrl = this.options.baseUrl || '/games/arena-pressure/assets/';
+        const assetQuery = this.options.assetVersion
+            ? `?v=${encodeURIComponent(this.options.assetVersion)}`
+            : '';
         const self = this;
         let loadFailure: Error | null = null;
+        const retriedLegacyPng = new Set<string>();
+        const initialVisualState = resolvePressureVisualState(this.currentPressure, 100 - this.currentPressure);
+        const criticalPressureKeys = this.options.videoCapture
+            ? PRESSURE_SPRITE_KEYS
+            : Array.from(new Set([initialVisualState.buy, initialVisualState.sell]));
+        const deferredPressureKeys = this.options.videoCapture
+            ? []
+            : PRESSURE_SPRITE_KEYS.filter(key => !criticalPressureKeys.includes(key));
+
+        const resolveLegacyPngFallback = (key: string): { kind: 'image' | 'spritesheet'; url: string } | null => {
+            if (key === 'orange') return { kind: 'spritesheet', url: `${baseUrl}orange-pull-sheet.png${assetQuery}` };
+            if (key === 'cyan') return { kind: 'spritesheet', url: `${baseUrl}cyan-pull-sheet.png${assetQuery}` };
+            if (key === 'effect-sparks' || key === 'effect-smoke') return { kind: 'image', url: `${baseUrl}${key}.png${assetQuery}` };
+            if (key.startsWith('buy_state_') || key.startsWith('sell_state_')) {
+                return { kind: 'image', url: `${baseUrl}pressure-states/runtime/${key}.png${assetQuery}` };
+            }
+            return null;
+        };
+
         const requestedRenderer = this.options.renderer ?? (this.options.videoCapture ? 'canvas' : 'auto');
         const phaserType = requestedRenderer === 'canvas'
             ? this.Phaser.CANVAS
@@ -284,33 +315,52 @@ export class ArenaPressureEngine {
             },
             scene: {
                 preload(this: PhaserTypes.Scene) {
-                    this.load.on('loaderror', (file: PhaserTypes.Loader.File) => {
-                        if (!file?.key?.startsWith('buy_state_') && !file?.key?.startsWith('sell_state_'))
-                            loadFailure = new Error(`arena_pressure_asset_load_failed:${file?.key ?? 'unknown'}`);
-                    });
+                    self.loadErrorHandler = (file: PhaserTypes.Loader.File) => {
+                        if (self.isDisposed) return;
+                        const key = file?.key;
+                        if (key && !retriedLegacyPng.has(key)) {
+                            const fallback = resolveLegacyPngFallback(key);
+                            if (fallback) {
+                                retriedLegacyPng.add(key);
+                                if (fallback.kind === 'spritesheet') {
+                                    this.load.spritesheet(key, fallback.url, { frameWidth: 112, frameHeight: 160 });
+                                } else {
+                                    this.load.image(key, fallback.url);
+                                }
+                                if (!this.load.isLoading()) {
+                                    this.load.start();
+                                }
+                                return;
+                            }
+                        }
+                        if (!key?.startsWith('buy_state_') && !key?.startsWith('sell_state_')) {
+                            loadFailure = new Error(`arena_pressure_asset_load_failed:${key ?? 'unknown'}`);
+                        }
+                    };
+                    this.load.on('loaderror', self.loadErrorHandler);
 
-                    this.load.image('arena-bg', baseUrl + 'arena-background.webp');
-                    this.load.spritesheet('orange', baseUrl + 'orange-pull-sheet.png', {
+                    this.load.image('arena-bg', `${baseUrl}arena-background.webp${assetQuery}`);
+                    this.load.spritesheet('orange', `${baseUrl}orange-pull-sheet.webp${assetQuery}`, {
                         frameWidth: 112,
                         frameHeight: 160
                     });
-                    this.load.spritesheet('cyan', baseUrl + 'cyan-pull-sheet.png', {
+                    this.load.spritesheet('cyan', `${baseUrl}cyan-pull-sheet.webp${assetQuery}`, {
                         frameWidth: 112,
                         frameHeight: 160
                     });
-                    for (const key of PRESSURE_SPRITE_KEYS) {
-                        this.load.image(key, baseUrl + 'pressure-states/runtime/' + key + '.png');
+                    for (const key of criticalPressureKeys) {
+                        this.load.image(key, `${baseUrl}pressure-states/runtime/${key}.webp${assetQuery}`);
                     }
 
-                    // Only the Phaser layers the scene actually draws. The replacement
-                    // wheel loads its transparent PNG pack into a CanvasTexture so the
-                    // pedestal, shell, LEDs, hub and rope caps can move independently.
+                    // Only the Phaser layers the scene actually draws. The wheel loads
+                    // its optimized WebP sprite atlases into a CanvasTexture so the
+                    // pedestal, shell, LEDs, hub and rope caps move independently.
                     const images = [
                         'effect-sparks',
                         'effect-smoke'
                     ];
                     for (const img of images) {
-                        this.load.image(img, baseUrl + img + '.png');
+                        this.load.image(img, `${baseUrl}${img}.webp${assetQuery}`);
                     }
                 },
                 create(this: PhaserTypes.Scene) {
@@ -325,17 +375,21 @@ export class ArenaPressureEngine {
                         // Background
                         this.add.image(480, 270, 'arena-bg').setDisplaySize(960, 540);
 
-                        // Fixed mechanism + teams + ropes + effects + HUD
-                        const wheelCanvasScale = self.options.videoCapture ? 0.5 : 1;
-                         self.wheel = new WheelMechanism(
-                             this,
-                             480,
-                             277,
-                             410,
-                             self.options.spriteBaseUrl || '/games/arena-pressure/sprites/',
-                             self.reducedMotion,
-                             wheelCanvasScale
-                         );
+                        // Fixed mechanism + teams + ropes + effects + HUD.
+                        // Display size on the 960x540 canvas is 410x410; 0.65 scale (815x815)
+                        // provides ~2x supersampling while cutting per-frame GPU texture upload by 58%.
+                        const wheelCanvasScale = self.options.videoCapture ? 0.5 : 0.65;
+                        self.wheel = new WheelMechanism(
+                            this,
+                            480,
+                            277,
+                            410,
+                            self.options.spriteBaseUrl || '/games/arena-pressure/sprites/',
+                            self.reducedMotion,
+                            wheelCanvasScale,
+                            self.options.spriteManifestUrl,
+                            self.preloadedWheelPack
+                        );
                         self.candles = new CandleTeamManager(this, self.reducedMotion);
                         self.pressureArt = new PressureArt(this, self.candles, self.reducedMotion, self.currentPressure);
                         self.rope = new RopeRenderer(this, 9);
@@ -349,10 +403,26 @@ export class ArenaPressureEngine {
                         );
 
                         self.installVisibilityGuard();
-                         void self.wheel.ready.then(
-                             () => self.readyResolve(),
-                             error => self.readyReject(error instanceof Error ? error : new Error(String(error)))
-                         );
+                        void self.wheel.ready.then(
+                            () => {
+                                self.readyResolve();
+                                if (!self.isDisposed && deferredPressureKeys.length > 0) {
+                                    self.progressiveFileHandler = (key: string) => {
+                                        if (!self.isDisposed) {
+                                            self.pressureArt?.notifyTextureLoaded(key);
+                                        }
+                                    };
+                                    this.load.on('filecomplete', self.progressiveFileHandler);
+                                    for (const key of deferredPressureKeys) {
+                                        if (!this.textures.exists(key)) {
+                                            this.load.image(key, `${baseUrl}pressure-states/runtime/${key}.webp${assetQuery}`);
+                                        }
+                                    }
+                                    this.load.start();
+                                }
+                            },
+                            error => self.readyReject(error instanceof Error ? error : new Error(String(error)))
+                        );
                     } catch (err) {
                         self.readyReject(err instanceof Error ? err : new Error(String(err)));
                     }
@@ -423,7 +493,6 @@ export class ArenaPressureEngine {
                         self.host.dataset.arenaHandY = String(grips?.[0]?.y ?? 0);
                         self.host.dataset.arenaRopeY = '350';
                     }
-                    self.logos.setSymbols(self.leftSymbol, self.rightSymbol);
                     self.logos.update(
                         visualTime,
                         self.candles.getTeamBadgeAnchor('left'),
@@ -588,6 +657,7 @@ export class ArenaPressureEngine {
     public setSymbols(left: string, right: string): void {
         this.leftSymbol = left || 'LSK';
         this.rightSymbol = right || 'BMT';
+        this.logos?.setSymbols(this.leftSymbol, this.rightSymbol);
     }
 
     /**
@@ -1042,6 +1112,16 @@ export class ArenaPressureEngine {
             document.removeEventListener('visibilitychange', this.visibilityHandler);
         }
         this.visibilityHandler = undefined;
+
+        if (this.scene && this.progressiveFileHandler) {
+            this.scene.load.off('filecomplete', this.progressiveFileHandler);
+        }
+        this.progressiveFileHandler = undefined;
+
+        if (this.scene && this.loadErrorHandler) {
+            this.scene.load.off('loaderror', this.loadErrorHandler);
+        }
+        this.loadErrorHandler = undefined;
 
         if (this.game && this.preRenderHandler) {
             this.game.events.off('prerender', this.preRenderHandler);

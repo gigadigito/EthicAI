@@ -3,6 +3,7 @@ import type { RopePoint } from './model.js';
 
 export class RopeRenderer {
     private readonly graphics: Phaser.GameObjects.Graphics;
+    private readonly pointsScratch: RopePoint[] = [];
 
     constructor(scene: Phaser.Scene, depth: number = 5) {
         this.graphics = scene.add.graphics().setDepth(depth);
@@ -42,7 +43,12 @@ export class RopeRenderer {
         pressure: number,
         direction: number // -1 for left, 1 for right
     ): void {
-        const points: RopePoint[] = [...handPoints, wheelAnchor];
+        const points = this.pointsScratch;
+        points.length = 0;
+        for (let i = 0; i < handPoints.length; i++) {
+            points.push(handPoints[i]);
+        }
+        points.push(wheelAnchor);
 
         // The rope is intentionally kept taut. Pressure only adds a restrained
         // vibration, so the line never turns into a hanging wave between grips.
@@ -65,7 +71,7 @@ export class RopeRenderer {
             this.drawRopePath(p1, p2, phase, sag, vibration, 12);
 
             // 3. Repeated diagonal fibers make the rope read as braided instead of
-            // a flat tube. The same strokes are reused for both sides every frame.
+            // a flat tube. Batch highlight and shadow strokes to minimize draw calls.
             this.drawBraidedFibers(p1, p2, phase, sag, vibration, direction);
 
             // 4. Joint wrap node at each grip.
@@ -88,12 +94,15 @@ export class RopeRenderer {
         vibration: number,
         steps: number
     ): void {
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
         this.graphics.beginPath();
-        const start = this.ropePoint(p1, p2, 0, phase, sag, vibration);
-        this.graphics.moveTo(start.x, start.y);
+        this.graphics.moveTo(p1.x, p1.y);
         for (let step = 1; step <= steps; step++) {
-            const point = this.ropePoint(p1, p2, step / steps, phase, sag, vibration);
-            this.graphics.lineTo(point.x, point.y);
+            const t = step / steps;
+            const sinPiT = Math.sin(t * Math.PI);
+            const wave = Math.sin(phase + t * Math.PI * 2.0) * vibration * sinPiT;
+            this.graphics.lineTo(p1.x + dx * t, p1.y + dy * t + sinPiT * sag + wave);
         }
         this.graphics.strokePath();
     }
@@ -116,33 +125,41 @@ export class RopeRenderer {
         const nx = -ty;
         const ny = tx;
         const count = Math.max(2, Math.floor(length / 13));
+        const along = 3.2;
 
-        for (let index = 1; index < count; index++) {
-            const center = this.ropePoint(p1, p2, index / count, phase, sag, vibration);
-            const directionSign = index % 2 === 0 ? 1 : -1;
-            const along = 3.2;
-            const across = 2.7 * directionSign;
-            this.graphics.lineStyle(1.35, index % 2 === 0 ? fiberColor : shadowColor, 0.82);
-            this.graphics.beginPath();
-            this.graphics.moveTo(center.x - tx * along - nx * across, center.y - ty * along - ny * across);
-            this.graphics.lineTo(center.x + tx * along + nx * across, center.y + ty * along + ny * across);
-            this.graphics.strokePath();
+        // Pass 1: even highlight fibers
+        this.graphics.lineStyle(1.35, fiberColor, 0.82);
+        this.graphics.beginPath();
+        let hasEven = false;
+        for (let index = 2; index < count; index += 2) {
+            const t = index / count;
+            const sinPiT = Math.sin(t * Math.PI);
+            const cx = p1.x + dx * t;
+            const cy = p1.y + dy * t + sinPiT * sag + Math.sin(phase + t * Math.PI * 2.0) * vibration * sinPiT;
+            const ox = tx * along + nx * 2.7;
+            const oy = ty * along + ny * 2.7;
+            this.graphics.moveTo(cx - ox, cy - oy);
+            this.graphics.lineTo(cx + ox, cy + oy);
+            hasEven = true;
         }
-    }
+        if (hasEven) this.graphics.strokePath();
 
-    private ropePoint(
-        p1: RopePoint,
-        p2: RopePoint,
-        t: number,
-        phase: number,
-        sag: number,
-        vibration: number
-    ): RopePoint {
-        const wave = Math.sin(phase + t * Math.PI * 2.0) * vibration * Math.sin(t * Math.PI);
-        return {
-            x: p1.x + (p2.x - p1.x) * t,
-            y: p1.y + (p2.y - p1.y) * t + Math.sin(t * Math.PI) * sag + wave
-        };
+        // Pass 2: odd shadow fibers
+        this.graphics.lineStyle(1.35, shadowColor, 0.82);
+        this.graphics.beginPath();
+        let hasOdd = false;
+        for (let index = 1; index < count; index += 2) {
+            const t = index / count;
+            const sinPiT = Math.sin(t * Math.PI);
+            const cx = p1.x + dx * t;
+            const cy = p1.y + dy * t + sinPiT * sag + Math.sin(phase + t * Math.PI * 2.0) * vibration * sinPiT;
+            const ox = tx * along - nx * 2.7;
+            const oy = ty * along - ny * 2.7;
+            this.graphics.moveTo(cx - ox, cy - oy);
+            this.graphics.lineTo(cx + ox, cy + oy);
+            hasOdd = true;
+        }
+        if (hasOdd) this.graphics.strokePath();
     }
 
     public destroy(): void {

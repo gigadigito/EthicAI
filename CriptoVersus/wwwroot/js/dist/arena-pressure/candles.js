@@ -11,9 +11,25 @@ const LEFT_TEAM_MAX_X = 300;
 const RIGHT_TEAM_MIN_X = 660;
 export class CandleTeamManager {
     setCharactersVisible(visible) {
-        for (const candle of [...this.leftCandles, ...this.rightCandles]) {
+        for (const candle of this.leftCandles) {
             candle.sprite.setVisible(visible);
             candle.shadow.setVisible(visible);
+            if (candle.sprite.anims) {
+                if (visible)
+                    candle.sprite.anims.resume();
+                else
+                    candle.sprite.anims.pause();
+            }
+        }
+        for (const candle of this.rightCandles) {
+            candle.sprite.setVisible(visible);
+            candle.shadow.setVisible(visible);
+            if (candle.sprite.anims) {
+                if (visible)
+                    candle.sprite.anims.resume();
+                else
+                    candle.sprite.anims.pause();
+            }
         }
     }
     constructor(scene, reducedMotion = false) {
