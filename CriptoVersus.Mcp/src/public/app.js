@@ -24,6 +24,17 @@ const elements = {
 
 const translations = {
   en: {
+    pilotTitle: "MCP pilot access",
+    pilotIntro: "Developer Beta and Pro Pilot use personal read-only tokens, with an invitation and no wallet required.",
+    pilotPublic: "Free access to up to six tools when enabled, with no wallet or token.",
+    pilotPublicLimits: "See current public limits",
+    pilotBeta: "Free evaluation. Proposed: 50 tool calls per UTC day and a 30-day token.",
+    pilotProTitle: "Pro Pilot",
+    pilotPro: "Proposed: 300 tool calls per UTC day and a 30-day token. External payment and manual renewal are planned, subject to approval.",
+    pilotCatalog: "Both invited plans can use up to 12 enabled tools. Explore Futures Multiverse, Whale Ocean, Arena Pressure, Candle Battle and Rankings, plus token-only reads such as Money Flow and Market Dominance. Simulations and game indicators are informational. Availability depends on the server configuration.",
+    pilotQuota: "Each personal token has its own tool-call quota, reset at midnight UTC. Request rate limits apply separately. The token stops working at its expiration time or upon revocation.",
+    pilotRequest: "If invited, reply through the channel that sent the invitation and share your intended use and expected daily volume. Access is confirmed individually.",
+    pilotExamples: "View public and personal-token integration examples",
     liveParameters: "limit: positive integer, default 10 or the access cap if lower.",
     hotParameters: "limit: positive integer, default 5 or the access cap if lower. minHotScore ranges from 0 to 100 and defaults to 50.",
     statsParameters: "matchId: positive integer returned by a match tool.",
@@ -144,6 +155,17 @@ const translations = {
     revokedAt: "Revoked at"
   },
   pt: {
+    pilotTitle: "Acesso ao piloto MCP",
+    pilotIntro: "Developer Beta e Pro Piloto usam tokens pessoais de leitura, por convite e sem exigir carteira.",
+    pilotPublic: "Acesso gratuito a até seis ferramentas quando habilitado, sem carteira ou token.",
+    pilotPublicLimits: "Consulte os limites públicos atuais",
+    pilotBeta: "Avaliação gratuita. Proposta de 50 chamadas de ferramenta por dia UTC e token com validade de 30 dias.",
+    pilotProTitle: "Pro Piloto",
+    pilotPro: "Proposta de 300 chamadas de ferramenta por dia UTC e token com validade de 30 dias. Pagamento externo e renovação manual estão previstos, sujeitos a aprovação.",
+    pilotCatalog: "Ambos os planos por convite dão acesso a até 12 ferramentas habilitadas. Explore Futures Multiverse, Whale Ocean, Arena Pressure, Candle Battle e Rankings, além de consultas com token como Money Flow e Market Dominance. Simulações e indicadores de jogo têm finalidade informativa. A disponibilidade depende da configuração do servidor.",
+    pilotQuota: "Cada token pessoal tem sua própria quota de chamadas de ferramenta, renovada à meia-noite UTC. Limites por intervalo se aplicam separadamente. O token deixa de funcionar ao vencer ou ser revogado.",
+    pilotRequest: "Se você recebeu um convite, responda pelo canal que o enviou e informe o uso pretendido e o volume diário estimado. O acesso é confirmado individualmente.",
+    pilotExamples: "Veja exemplos de integração pública e com token pessoal",
     liveParameters: "limit: inteiro positivo, padrão 10 ou o limite de acesso se for menor.",
     hotParameters: "limit: inteiro positivo, padrão 5 ou o limite de acesso se for menor. minHotScore vai de 0 a 100 e o padrão é 50.",
     statsParameters: "matchId: inteiro positivo retornado por uma ferramenta de partidas.",

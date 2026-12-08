@@ -34,6 +34,7 @@ export function registerWebRoutes(app: Express, config: AppConfig): void {
   const totalTools = countTools("developer", config, "mcp-developer");
   const publicTools = enabled ? countTools("public", config, "mcp-public") : 0;
   const portal = render("index.html")
+    .replace(/<!-- commercial-pilot -->([\s\S]*?)<!-- \/commercial-pilot -->/, config.commercialPilotPortalEnabled ? "$1" : "")
     .replace("{{publicAvailabilityKey}}", enabled ? "publicLabel" : "publicOff")
     .replace("{{publicAvailability}}", enabled ? "Public access" : "Public access disabled")
     .replace("{{publicToolCount}}", String(publicTools).padStart(2, "0"))

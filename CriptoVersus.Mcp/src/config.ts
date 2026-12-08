@@ -11,6 +11,7 @@ const envSchema = z.object({
   MCP_TOKEN_DB_PATH: z.string().min(1).default("/data/criptoversus-mcp.sqlite"),
   MCP_PUBLIC_BASE_URL: z.string().url().default("https://mcp.criptoversus.com"),
   MCP_PUBLIC_ENABLED: z.enum(["true", "false"]).default("false"),
+  MCP_COMMERCIAL_PILOT_PORTAL_ENABLED: z.enum(["true", "false"]).default("false"),
   MCP_FUTURES_MULTIVERSE_ENABLED: z.enum(["true", "false"]).default("false"),
   MCP_FUTURES_MULTIVERSE_INTERNAL_KEY: z.string().trim().default(""),
   MCP_FUTURES_MULTIVERSE_STALE_AFTER_SECONDS: z.coerce.number().int().positive().default(180),
@@ -60,6 +61,7 @@ export function readGa4MeasurementId(env: NodeJS.ProcessEnv): string | undefined
 
 export type AppConfig = {
   portalAnalyticsId?: string;
+  commercialPilotPortalEnabled: boolean;
   apiBaseUrl: string;
   webBaseUrl: string;
   serverName: string;
@@ -150,6 +152,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   return {
+    commercialPilotPortalEnabled: values.MCP_COMMERCIAL_PILOT_PORTAL_ENABLED === "true",
     portalAnalyticsId: env.MCP_GA4_PORTAL_ENABLED?.trim().toLowerCase() === "true"
       ? readGa4MeasurementId(env)
       : undefined,

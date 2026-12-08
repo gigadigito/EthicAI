@@ -88,6 +88,8 @@ Protocol discovery consumes the request budget only. Known permitted tool reques
 
 With `MCP_TRUST_PROXY_HOPS=0`, Public uses one shared origin budget across all callers. With verified trusted hops, it uses an HMAC pseudonym of the resolved address. A stable HMAC secret preserves per-origin accounting across restarts. Rotating it resets origin identity while the global UTC counter continues. See the [rollout checklist](DEPLOY_CHECKLIST.md) and [compatibility and OAuth notes](PHASE_1.md).
 
+The [pilot operations guide](PILOT_OPERATIONS.md) covers invitation-only provisioning, local read-only `token:usage` and `token:expiring` reports, and the bilingual portal section gated by `MCP_COMMERCIAL_PILOT_PORTAL_ENABLED` (default `false`).
+
 ---
 
 ## Features

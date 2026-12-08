@@ -219,7 +219,12 @@ test("CLI creates, lists and revokes against a migrated Phase 0 SQLite database"
     const cli = (...args: string[]) => {
       const output = spawnSync(process.execPath, [fileURLToPath(new URL("../src/tokenCli.js", import.meta.url)), ...args], {
         encoding: "utf8",
-        env: { ...process.env, CRIPTO_VERSUS_API_BASE_URL: apiBaseUrl, MCP_TOKEN_DB_PATH: migrationPath }
+        env: {
+          SystemRoot: process.env.SystemRoot,
+          NODE_ENV: "production",
+          CRIPTO_VERSUS_API_BASE_URL: apiBaseUrl,
+          MCP_TOKEN_DB_PATH: migrationPath
+        }
       });
       assert.equal(output.status, 0, output.stderr);
       return { json: JSON.parse(output.stdout), audit: output.stderr };
@@ -233,6 +238,29 @@ test("CLI creates, lists and revokes against a migrated Phase 0 SQLite database"
     assert.equal(listed.json[0].expires_at, expiresAt);
     assert.ok(!JSON.stringify(listed).includes(token));
     assert.ok(!JSON.stringify(listed).includes(sha256Hex(token)));
+    const other = cli("create", "--name", "other-client", "--quota", "3");
+    const today = new Date().toISOString().slice(0, 10);
+    for (const [credentialId, usageDate] of [[`token:${id}`, today], [`token:${other.json.id}`, today],
+      [`token:${id}`, "2026-01-01"]]) {
+      upgraded.store.tryConsumeToolQuota({ credentialId, usageDate, dailyLimit: 12 });
+      upgraded.store.recordToolOutcome({ credentialId, usageDate, success: usageDate === today, durationMs: 1 });
+    }
+    for (const [credentialId, toolName] of [[`token:${id}`, live], [`token:${other.json.id}`, hot]]) {
+      upgraded.store.insertAuditEvent({
+        ts: new Date().toISOString(), requestId: "test", event: "tool_execution_succeeded", credentialId, toolName
+      });
+    }
+    const report = cli("usage", String(id));
+    assert.equal(report.json.status, "active");
+    assert.equal(report.json.daily_limit, 12);
+    assert.equal(report.json.used_today, 1);
+    assert.equal(report.json.remaining_today, 11);
+    assert.equal(report.json.retained_usage.active_days, 2);
+    assert.equal(report.json.retained_usage.tool_success, 1);
+    assert.equal(report.json.retained_usage.tool_fail, 1);
+    assert.deepEqual(report.json.retained_top_tools, [{ tool_name: live, executions: 1 }]);
+    assert.doesNotMatch(JSON.stringify(report), /token_hash|wallet_address|cv_mcp_/);
+    assert.deepEqual(cli("expiring", "--within-days", "2").json.tokens.map((row: { id: number }) => row.id), [id]);
     // The synchronous CLI subprocess can outlast an idle HTTP connection.
     const list = (value: string) => upgraded.request("/mcp", {
       token: value,
@@ -246,6 +274,15 @@ test("CLI creates, lists and revokes against a migrated Phase 0 SQLite database"
     assert.equal((await list(token)).status, 401);
     upgraded.clock.advanceMs(-86_400_000);
     assert.match(cli("revoke", String(id)).audit, /token_revoked/);
+    assert.equal(cli("usage", String(id)).json.status, "revoked");
+    assert.deepEqual(cli("expiring").json.tokens, []);
+    const sqlite = new BetterSqlite3(migrationPath);
+    try {
+      sqlite.prepare("UPDATE mcp_tokens SET expires_at = ? WHERE id = ?").run("2026-01-01T00:00:00.000Z", other.json.id);
+    } finally {
+      sqlite.close();
+    }
+    assert.equal(cli("usage", String(other.json.id)).json.status, "expired");
     assert.equal((await list(token)).status, 401);
     assert.equal((await list(walletToken)).status, 200);
   } finally {

@@ -12,6 +12,36 @@ const disableKey = `ga-disable-${measurementId}`;
 const actions = ["website", "documentation", "connect"] as const;
 const privateValue = "private-analytics-fixture";
 
+test("pilot portal is opt-in, bilingual and independent of tool permissions", async (t) => {
+  const apps = await Promise.all([false, true].map((enabled) =>
+    startTestApp({
+      apiBaseUrl: "http://127.0.0.1:1",
+      env: enabled ? { MCP_PUBLIC_ENABLED: "true", MCP_COMMERCIAL_PILOT_PORTAL_ENABLED: "true" }
+        : { MCP_PUBLIC_ENABLED: "true" }
+    })));
+  for (const app of apps) t.after(() => app.close());
+  const [disabled, enabled] = await Promise.all(apps.map((app) => app.request("/")));
+  assert.doesNotMatch(disabled.text, /id="commercial-pilot"/);
+  const section = enabled.text.match(/<section class="section" id="commercial-pilot"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(section);
+  const source = (await apps[1].request("/app.js")).text;
+  const declarations = source.match(/const translations = \{[\s\S]*?\n\};/)?.[0];
+  assert.ok(declarations);
+  const translations = runInNewContext(`${declarations}\ntranslations`) as Record<string, Record<string, string>>;
+  for (const [, key] of section.matchAll(/data-i18n="([^"]+)"/g)) {
+    assert.ok(translations.en[key]?.length && translations.pt[key]?.length, key);
+    assert.notEqual(translations.en[key], translations.pt[key], key);
+  }
+  for (const credentials of [[undefined, undefined], [TEST_ADMIN_TOKEN, TEST_ADMIN_TOKEN],
+    apps.map((app) => app.createWalletToken())]) {
+    const catalogs = await Promise.all(apps.map((app, index) => app.request("/mcp", {
+      token: credentials[index], body: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }
+    })));
+    assert.equal(catalogs[0].status, 200);
+    assert.deepEqual(catalogs[0].json.result.tools, catalogs[1].json.result.tools);
+  }
+});
+
 type Listener = (event: { isTrusted?: boolean; key?: string | null }) => void;
 
 function browser(options: { preference?: string; gpc?: boolean; dnt?: string; storageBlocked?: boolean } = {}) {

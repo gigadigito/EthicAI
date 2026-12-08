@@ -5,9 +5,10 @@ import { createAuditor } from "./audit/audit.js";
 import { generateMcpToken, hashProvisionedToken, parseTokenId, sanitizeTokenName } from "./auth/tokenAuth.js";
 import { loadConfig } from "./config.js";
 import { DatabaseStore, PROVISIONED_TOKEN_OWNER } from "./db/database.js";
+import { readTokenReport } from "./db/tokenReports.js";
 import { createLogger } from "./utils/logger.js";
 
-const usage = "Usage: token:create --name <name> [--quota <calls>] [--expires-in-days <days>] | token:list | token:revoke <id>";
+const usage = "Usage: token:create --name <name> [--quota <calls>] [--expires-in-days <days>] | token:list | token:usage <id> | token:expiring [--within-days <days>] | token:revoke <id>";
 
 function positiveInteger(value: string, maximum: number): number {
   const parsed = Number(value);
@@ -21,6 +22,25 @@ function main(): void {
   const [command, ...args] = process.argv.slice(2);
   const config = loadConfig();
   const now = new Date();
+  if (command === "usage" || command === "expiring") {
+    let result: unknown;
+    if (command === "usage") {
+      if (args.length !== 1) throw new Error("Token ID required.");
+      result = readTokenReport(config.tokenDbPath, now, { id: positiveInteger(args[0], Number.MAX_SAFE_INTEGER) });
+    } else {
+      const { values } = parseArgs({ args, options: { "within-days": { type: "string" } } });
+      result = readTokenReport(config.tokenDbPath, now, {
+        withinDays: positiveInteger(values["within-days"] ?? "7", 3650)
+      });
+    }
+    if (result === null) {
+      console.error("Provisioned token not found.");
+      process.exitCode = 1;
+      return;
+    }
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
   const ts = now.toISOString();
   const store = new DatabaseStore(config);
   const auditor = createAuditor({
