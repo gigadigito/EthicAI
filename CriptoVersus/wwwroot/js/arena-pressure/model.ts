@@ -3,6 +3,8 @@
  * Pure logic and contracts for the tug-of-war experience.
  */
 
+import type { MicroMotionConfig } from './micro-motion.js';
+
 export type DominanceKind = 'left' | 'right' | 'balanced';
 
 /**
@@ -69,6 +71,10 @@ export interface ArenaPressureOptions {
     captureFinalHoldMs?: number;
     /** Optional Phaser renderer override ('auto', 'canvas', or 'webgl'). */
     renderer?: 'auto' | 'canvas' | 'webgl';
+    /** Optional Layer-3 micro-motion calibration overrides (DEV sandbox / testing). */
+    microMotion?: Partial<MicroMotionConfig>;
+    /** Optional deterministic seed for Layer-3 micro-movements. */
+    microMotionSeed?: number;
 }
 
 export const CAPTURE_MIN_SPEED = 0.1;

@@ -387,7 +387,6 @@ export class WheelMechanism {
         });
         const staticPaths = [
             'base/suporte_fixo.png',
-            'base/cordas_extremidades.png',
             'lights/special/left_raios_internos.png',
             'lights/special/right_raios_internos.png',
             'lights/special/left_suporte.png',
@@ -654,7 +653,6 @@ export class WheelMechanism {
             this.drawOptimizedFrame(this.context, `hub/${this.hubColor}`);
             this.context.restore();
 
-            this.drawOptimizedFrame(this.context, 'base/cordas_extremidades.png');
             this.texture.refresh();
             return;
         }
@@ -697,8 +695,6 @@ export class WheelMechanism {
         // Each hub frame already contains its crown. Never layer a second crown.
         this.drawSprite(readyHubPath);
 
-        // Rope end caps remain fixed to the original source coordinates.
-        this.drawSprite('base/cordas_extremidades.png');
         this.texture.refresh();
     }
 

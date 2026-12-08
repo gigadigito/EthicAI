@@ -1,5 +1,6 @@
 @page "/dev/arena-pressure-preview"
 @rendermode InteractiveServer
+@using System.Globalization
 @using CriptoVersus.Components.Shared
 @using CriptoVersus.Web.Services
 @using DTOs
@@ -15,7 +16,7 @@
 {
     <main class="arena-dev">
         <div class="arena-dev__preview" style="@PreviewStyle" @ref="_previewElement">
-            <ArenaPressureGameHost @key="_cycleGeneration" PreviewMode="true" PreviewLeftPressure="@Simulator.LeftPercent" PreviewMatch="@PreviewMatch" PreviewNowUtc="@Simulator.NowUtc" Culture="pt-BR" />
+            <ArenaPressureGameHost @key="_cycleGeneration" PreviewMode="true" PreviewLeftPressure="@Simulator.LeftPercent" PreviewMatch="@PreviewMatch" PreviewNowUtc="@Simulator.NowUtc" PreviewMicroMotion="@CurrentMicroMotion" PreviewSeed="@_seed" Culture="pt-BR" />
         </div>
         <details class="arena-dev__panel" open>
             <summary>Controles DEV</summary>
@@ -54,6 +55,36 @@
             </div>
             <output>Tick @Simulator.Tick · Tempo @TimeSpan.FromMilliseconds(Simulator.Tick * ArenaPressurePreviewSimulator.TickMilliseconds).ToString(@"mm\:ss") · @_scenario · Seed @Simulator.Seed · BUY @Simulator.Buy · SELL @Simulator.Sell · Pressão @Simulator.LeftPercent% / @Simulator.RightPercent% · @GaugeState · Área @_width × @_height px<br />@_diagnostics</output>
         </details>
+        <details class="arena-dev__panel" open>
+            <summary>Calibração de Micromovimentos (Camada 3)</summary>
+            <div class="arena-dev__controls">
+                <label><input type="checkbox" @bind="_mmEnabled" /> Micromovimentos ativos</label>
+                <label><input type="checkbox" @bind="_freezePressure" /> Congelar porcentagem para análise</label>
+                <button @onclick="ResetMicroMotionDefaults">Restaurar padrões</button>
+            </div>
+            <div class="arena-dev__controls">
+                <span>Testar estados isolados:</span>
+                <button @onclick="() => SelectStatePreset(50, 50)">Balanced (50/50)</button>
+                <button @onclick="() => SelectStatePreset(63, 37)">BUY Advantage / SELL Pressed (63/37)</button>
+                <button @onclick="() => SelectStatePreset(78, 22)">BUY Dominant / SELL Struggling (78/22)</button>
+                <button @onclick="() => SelectStatePreset(94, 6)">BUY Extreme / SELL Collapsed (94/6)</button>
+                <button @onclick="() => SelectStatePreset(37, 63)">SELL Advantage / BUY Pressed (37/63)</button>
+                <button @onclick="() => SelectStatePreset(22, 78)">SELL Dominant / BUY Struggling (22/78)</button>
+                <button @onclick="() => SelectStatePreset(6, 94)">SELL Extreme / BUY Collapsed (6/94)</button>
+            </div>
+            <div class="arena-dev__controls">
+                <label>Intensidade global (@Fmt(_mmGlobalIntensity)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmGlobalIntensity)" @oninput="e => _mmGlobalIntensity = ParseRange(e, _mmGlobalIntensity)" /></label>
+                <label>Respiração (@Fmt(_mmBreathing)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmBreathing)" @oninput="e => _mmBreathing = ParseRange(e, _mmBreathing)" /></label>
+                <label>Oscilação corporal (@Fmt(_mmBodySway)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmBodySway)" @oninput="e => _mmBodySway = ParseRange(e, _mmBodySway)" /></label>
+                <label>Tremores (@Fmt(_mmTremor)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmTremor)" @oninput="e => _mmTremor = ParseRange(e, _mmTremor)" /></label>
+                <label>Impulsos de tração (@Fmt(_mmTractionImpulses)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmTractionImpulses)" @oninput="e => _mmTractionImpulses = ParseRange(e, _mmTractionImpulses)" /></label>
+                <label>Frequência (@Fmt(_mmFrequency)) <input type="range" min="0.25" max="2.5" step="0.05" value="@FmtRaw(_mmFrequency)" @oninput="e => _mmFrequency = ParseRange(e, _mmFrequency, 0.25, 2.5)" /></label>
+                <label>Deformação corporal (@Fmt(_mmBodyDeform)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmBodyDeform)" @oninput="e => _mmBodyDeform = ParseRange(e, _mmBodyDeform)" /></label>
+                <label>Reação entre adversários (@Fmt(_mmOpponentReaction)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmOpponentReaction)" @oninput="e => _mmOpponentReaction = ParseRange(e, _mmOpponentReaction)" /></label>
+                <label>Tensão visual da corda (@Fmt(_mmRopeTension)) <input type="range" min="0" max="2" step="0.05" value="@FmtRaw(_mmRopeTension)" @oninput="e => _mmRopeTension = ParseRange(e, _mmRopeTension)" /></label>
+            </div>
+            <output>Estado BUY: @ActiveBuyStateName · Estado SELL: @ActiveSellStateName · Porcentagem: @(_freezePressure ? "Congelada" : "Dinâmica") · Seed @_seed</output>
+        </details>
     </main>
 }
 
@@ -86,6 +117,30 @@
     private string _diagnostics = "Aguardando canvas";
     private MatchDto? _cachedPreviewMatch;
     private (string Status, DateTimeOffset StartUtc, int DurationMinutes, DateTimeOffset? EndUtc, int? WinnerSide, int ScoreA, int ScoreB) _cachedPreviewMatchKey;
+    private bool _mmEnabled = true;
+    private bool _freezePressure;
+    private double _mmGlobalIntensity = 1.0;
+    private double _mmBreathing = 1.0;
+    private double _mmBodySway = 1.0;
+    private double _mmTremor = 1.0;
+    private double _mmTractionImpulses = 1.0;
+    private double _mmFrequency = 1.0;
+    private double _mmBodyDeform = 1.0;
+    private double _mmOpponentReaction = 1.0;
+    private double _mmRopeTension = 1.0;
+    private ArenaPressureMicroMotionOptions CurrentMicroMotion => new(
+        _mmEnabled,
+        _mmGlobalIntensity,
+        _mmBreathing,
+        _mmBodySway,
+        _mmTremor,
+        _mmTractionImpulses,
+        _mmFrequency,
+        _mmBodyDeform,
+        _mmOpponentReaction,
+        _mmRopeTension);
+    private string ActiveBuyStateName => ResolveSideProfileName(Simulator.LeftPercent);
+    private string ActiveSellStateName => ResolveSideProfileName(Simulator.RightPercent);
     private bool Allowed => Environment.IsDevelopment() && Configuration.GetValue<bool>("ArenaPressure:Preview:Enabled");
     private string PreviewStyle => _viewport == "fluid" ? "" : $"width:min(100%, {_viewport.Split('x')[0]}px); min-height:{_viewport.Split('x')[1]}px";
     private string GaugeState => Simulator.LeftPercent > 52 ? "BUY dominante" : Simulator.LeftPercent < 48 ? "SELL dominante" : "Equilibrado";
@@ -150,7 +205,7 @@
                 if (!_playing) continue;
                 var speedValue = double.Parse(_speed, System.Globalization.CultureInfo.InvariantCulture);
                 Simulator.Advance(TimeSpan.FromMilliseconds(ArenaPressurePreviewSimulator.TickMilliseconds * speedValue));
-                if (!_automatic) { await InvokeAsync(StateHasChanged); continue; }
+                if (!_automatic || _freezePressure) { await InvokeAsync(StateHasChanged); continue; }
                 accumulated += speedValue;
                 while (accumulated >= 1) { Simulator.TickOnce(); accumulated--; }
                 await InvokeAsync(StateHasChanged);
@@ -166,6 +221,40 @@
     private void SetSell(ChangeEventArgs e) => Set(Simulator.Buy, int.Parse(e.Value?.ToString() ?? "50"));
     private void Order(bool buy, int quantity = 12) => Simulator.Order(buy, quantity);
     private void Reverse() => Set(Simulator.Sell, Simulator.Buy);
+    private void SelectStatePreset(int buy, int sell)
+    {
+        _freezePressure = true;
+        Simulator.SetPressure(buy, sell);
+    }
+    private void ResetMicroMotionDefaults()
+    {
+        _mmEnabled = true;
+        _mmGlobalIntensity = 1.0;
+        _mmBreathing = 1.0;
+        _mmBodySway = 1.0;
+        _mmTremor = 1.0;
+        _mmTractionImpulses = 1.0;
+        _mmFrequency = 1.0;
+        _mmBodyDeform = 1.0;
+        _mmOpponentReaction = 1.0;
+        _mmRopeTension = 1.0;
+    }
+    private static double ParseRange(ChangeEventArgs e, double fallback, double min = 0.0, double max = 2.0)
+        => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, min, max)
+            : fallback;
+    private static string Fmt(double value) => $"{value.ToString("0.00", CultureInfo.InvariantCulture)}x";
+    private static string FmtRaw(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+    private static string ResolveSideProfileName(int percent) => percent switch
+    {
+        > 85 => "Extreme",
+        > 70 => "Dominant",
+        > 55 => "Advantage",
+        >= 45 => "Balanced",
+        >= 30 => "Pressed",
+        >= 15 => "Struggling",
+        _ => "Collapsed"
+    };
     private sealed record PreviewSize(int Width, int Height, int StageWidth, int StageHeight, int CanvasWidth, int CanvasHeight, double GlobalScale, double CharacterScale, double HandY, double RopeY, double HandDelta, int ViewportWidth, int ViewportHeight);
     public async ValueTask DisposeAsync()
     {

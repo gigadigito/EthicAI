@@ -1,4 +1,5 @@
 import { PressureVisualStateMachine, PRESSURE_SPRITE_KEYS } from './pressure-visual.js';
+import { createArenaMicroMotionFrame, evaluateArenaMicroMotion, normalizeMicroMotionConfig, transformGripPoint } from './micro-motion.js';
 // Sections follow transparent gaps where possible. Centers come from visible alpha.
 const SECTIONS = {
     buy_state_1_balanced: { cuts: [450, 722], centers: [300, 586, 912] },
@@ -30,6 +31,14 @@ const RIGHT_INNER_X = 786;
 const TEAM_SPACING = 49;
 const HAND_OFFSET_TOWARD_GAUGE = 30;
 const INTACT_PRESSED_KEY = 'buy_state_2_pressed';
+const INTACT_PRESSED_X = 143;
+const INTACT_PRESSED_WIDTH = 335;
+const INTACT_PRESSED_HEIGHT = 335 * SOURCE_HEIGHT / SOURCE_WIDTH;
+const INTACT_LOCAL_GRIPS = [
+    [79 - INTACT_PRESSED_X, -69],
+    [165 - INTACT_PRESSED_X, -69],
+    [249 - INTACT_PRESSED_X, -69]
+];
 function characterScale(key) {
     return key.endsWith('_collapsed') ? 1 : TRACTION_SCALE;
 }
@@ -38,8 +47,14 @@ function memberCenter(side, sourceIndex) {
         ? LEFT_INNER_X - sourceIndex * TEAM_SPACING
         : RIGHT_INNER_X + (2 - sourceIndex) * TEAM_SPACING;
 }
+function smoothstepRatio(elapsed, duration) {
+    if (duration <= 0)
+        return 1;
+    const t = Math.max(0, Math.min(1, elapsed / duration));
+    return t * t * (3 - 2 * t);
+}
 export class PressureArt {
-    constructor(scene, candles, reducedMotion, initialBuy) {
+    constructor(scene, candles, reducedMotion, initialBuy, microMotionSeed = 20261120, microMotionConfig) {
         this.scene = scene;
         this.candles = candles;
         this.reducedMotion = reducedMotion;
@@ -51,9 +66,23 @@ export class PressureArt {
             buy: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
             sell: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }]
         };
+        this.transitionFromGrips = {
+            buy: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
+            sell: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }]
+        };
+        this.transitionActive = { buy: false, sell: false };
+        this.transitionStartedAt = { buy: 0, sell: 0 };
+        this.transitionDuration = { buy: 0, sell: 0 };
         this.emptyGrips = [];
+        this.motionFrame = createArenaMicroMotionFrame();
+        this.lastTime = 0;
+        this.hasUpdated = false;
         this.destroyed = false;
         this.machine = new PressureVisualStateMachine(initialBuy, 100 - initialBuy);
+        this.microMotionSeed = Number.isFinite(microMotionSeed) ? (Math.trunc(microMotionSeed) >>> 0) || 20261120 : 20261120;
+        this.microMotionConfig = normalizeMicroMotionConfig(microMotionConfig);
+        this.lastBuy = initialBuy;
+        this.lastSell = 100 - initialBuy;
         const initial = this.machine.state;
         this.available = this.scene.textures.exists(initial.buy) && this.scene.textures.exists(initial.sell);
         if (this.available) {
@@ -68,6 +97,24 @@ export class PressureArt {
         }
     }
     get state() { return this.machine.state; }
+    setMicroMotionConfig(config) {
+        this.microMotionConfig = normalizeMicroMotionConfig({ ...this.microMotionConfig, ...config });
+        if (this.available && this.hasUpdated && !this.destroyed) {
+            this.evaluateAndApplyMicroMotion(this.lastTime, this.lastBuy, this.lastSell);
+        }
+    }
+    getMicroMotionConfig() {
+        return { ...this.microMotionConfig };
+    }
+    setMicroMotionSeed(seed) {
+        this.microMotionSeed = Number.isFinite(seed) ? (Math.trunc(seed) >>> 0) || 20261120 : 20261120;
+        if (this.available && this.hasUpdated && !this.destroyed) {
+            this.evaluateAndApplyMicroMotion(this.lastTime, this.lastBuy, this.lastSell);
+        }
+    }
+    getRopeMicroMotion() {
+        return this.motionFrame.rope;
+    }
     /** Registers slices for a texture loaded progressively after scene start and applies any pending state. */
     notifyTextureLoaded(key) {
         if (this.destroyed || !this.available || !SECTIONS[key] || !this.scene.textures.exists(key))
@@ -77,6 +124,10 @@ export class PressureArt {
             const waiting = this.pending[side];
             if (waiting && waiting.key === key) {
                 this.requestShow(side, key, waiting.duration);
+                const trio = this.active[side];
+                if (trio && this.hasUpdated) {
+                    this.applyMicroMotionToTrio(trio, this.motionFrame[side]);
+                }
             }
         }
     }
@@ -101,27 +152,47 @@ export class PressureArt {
         if (trio.key === 'sell_state_4_extreme')
             return this.emptyGrips;
         const out = this.gripScratch[side];
-        if (trio.key === INTACT_PRESSED_KEY) {
-            const y = trio.images[0].y - 69;
-            out[0].x = 79;
-            out[0].y = y;
-            out[1].x = 165;
-            out[1].y = y;
-            out[2].x = 249;
-            out[2].y = y;
-            return out;
+        this.computeTrioGrips(side, trio, out);
+        if (this.transitionActive[side]) {
+            const elapsed = this.lastTime - this.transitionStartedAt[side];
+            const duration = this.transitionDuration[side];
+            if (elapsed >= 0 && elapsed < duration) {
+                const mix = smoothstepRatio(elapsed, duration);
+                const from = this.transitionFromGrips[side];
+                for (let i = 0; i < 3; i++) {
+                    out[i].x = from[i].x + (out[i].x - from[i].x) * mix;
+                    out[i].y = from[i].y + (out[i].y - from[i].y) * mix;
+                }
+            }
+            else {
+                this.transitionActive[side] = false;
+            }
         }
-        const direction = side === 'buy' ? 1 : -1;
-        const handY = trio.images[0].y - HAND_HEIGHT_FROM_BOTTOM * trio.images[0].displayHeight;
-        out[0].x = memberCenter(side, side === 'buy' ? 2 : 0) + direction * HAND_OFFSET_TOWARD_GAUGE;
-        out[0].y = handY;
-        out[1].x = memberCenter(side, 1) + direction * HAND_OFFSET_TOWARD_GAUGE;
-        out[1].y = handY;
-        out[2].x = memberCenter(side, side === 'buy' ? 0 : 2) + direction * HAND_OFFSET_TOWARD_GAUGE;
-        out[2].y = handY;
         return out;
     }
+    computeTrioGrips(side, trio, out) {
+        const sideMotion = this.motionFrame[side];
+        if (trio.intact) {
+            const member = trio.members[0];
+            const tx = sideMotion.intact;
+            for (let i = 0; i < 3; i++) {
+                const local = INTACT_LOCAL_GRIPS[i];
+                transformGripPoint(member.baseX, member.baseY, local[0], local[1], tx, out[i]);
+            }
+            return;
+        }
+        // Order: out[0] = outer (slot 0), out[1] = middle (slot 1), out[2] = inner (slot 2)
+        for (let i = 0; i < trio.members.length; i++) {
+            const member = trio.members[i];
+            const tx = sideMotion.members[member.slotIndex];
+            transformGripPoint(member.baseX, member.baseY, member.localGripX, member.localGripY, tx, out[member.slotIndex]);
+        }
+    }
     update(time, buy, sell) {
+        this.lastTime = time;
+        this.lastBuy = buy;
+        this.lastSell = sell;
+        this.hasUpdated = true;
         const previous = this.machine.state;
         const next = this.machine.update(buy, sell, time);
         if (!this.available)
@@ -130,34 +201,61 @@ export class PressureArt {
             this.requestShow('buy', next.buy, 200);
         if (next.sell !== previous.sell)
             this.requestShow('sell', next.sell, 200);
-        for (const side of ['buy', 'sell']) {
-            const trio = this.active[side];
-            if (!trio)
-                continue;
-            const y = GROUND_Y + (this.reducedMotion ? 0 : Math.sin(time * 0.006 + (side === 'buy' ? 0 : 1.8)) * 1.2);
-            for (const image of trio.images)
-                image.y = y;
-        }
+        this.evaluateAndApplyMicroMotion(time, buy, sell);
     }
     /** Immediately positions characters at the target pressure state for deterministic seek. */
     snapToPressure(buy, sell, time = 0) {
+        this.lastTime = time;
+        this.lastBuy = buy;
+        this.lastSell = sell;
+        this.hasUpdated = true;
+        this.transitionActive.buy = false;
+        this.transitionActive.sell = false;
         const state = this.machine.reset(buy, sell, time);
         if (!this.available)
             return;
-        for (const image of this.fading) {
-            this.scene.tweens.killTweensOf(image);
-            image.destroy();
+        for (const entry of this.fading) {
+            for (const image of entry.trio.images) {
+                this.scene.tweens.killTweensOf(image);
+                image.destroy();
+            }
         }
         this.fading.clear();
         this.requestShow('buy', state.buy, 0);
         this.requestShow('sell', state.sell, 0);
+        this.evaluateAndApplyMicroMotion(time, buy, sell);
+    }
+    evaluateAndApplyMicroMotion(time, buy, sell) {
+        evaluateArenaMicroMotion(time / 1000, buy, sell, this.microMotionSeed, this.microMotionConfig, this.reducedMotion, this.motionFrame);
         for (const side of ['buy', 'sell']) {
             const trio = this.active[side];
-            if (!trio)
-                continue;
-            const y = GROUND_Y + (this.reducedMotion ? 0 : Math.sin(time * 0.006 + (side === 'buy' ? 0 : 1.8)) * 1.2);
-            for (const image of trio.images)
-                image.y = y;
+            if (trio) {
+                this.applyMicroMotionToTrio(trio, this.motionFrame[side]);
+            }
+        }
+        for (const entry of this.fading) {
+            this.applyMicroMotionToTrio(entry.trio, this.motionFrame[entry.side]);
+        }
+    }
+    applyMicroMotionToTrio(trio, sideMotion) {
+        if (trio.intact) {
+            const member = trio.members[0];
+            const tx = sideMotion.intact;
+            member.image.x = member.baseX + tx.offsetX;
+            member.image.y = member.baseY + tx.offsetY;
+            member.image.rotation = tx.rotation;
+            member.image.displayWidth = member.baseDisplayWidth * tx.scaleX;
+            member.image.displayHeight = member.baseDisplayHeight * tx.scaleY;
+            return;
+        }
+        for (let i = 0; i < trio.members.length; i++) {
+            const member = trio.members[i];
+            const tx = sideMotion.members[member.slotIndex];
+            member.image.x = member.baseX + tx.offsetX;
+            member.image.y = member.baseY + tx.offsetY;
+            member.image.rotation = tx.rotation;
+            member.image.displayWidth = member.baseDisplayWidth * tx.scaleX;
+            member.image.displayHeight = member.baseDisplayHeight * tx.scaleY;
         }
     }
     requestShow(side, key, duration) {
@@ -181,42 +279,100 @@ export class PressureArt {
     }
     show(side, key, duration) {
         const old = this.active[side];
-        let images;
+        if (duration > 0 && !this.reducedMotion && old && old.key !== 'sell_state_4_extreme' && key !== 'sell_state_4_extreme') {
+            const currentGrips = this.getRopeGripPoints(side);
+            if (currentGrips && currentGrips.length === 3) {
+                for (let i = 0; i < 3; i++) {
+                    this.transitionFromGrips[side][i].x = currentGrips[i].x;
+                    this.transitionFromGrips[side][i].y = currentGrips[i].y;
+                }
+                this.transitionActive[side] = true;
+                this.transitionStartedAt[side] = this.lastTime;
+                this.transitionDuration[side] = duration;
+            }
+            else {
+                this.transitionActive[side] = false;
+            }
+        }
+        else {
+            this.transitionActive[side] = false;
+        }
+        let members;
+        let intact = false;
         if (key === INTACT_PRESSED_KEY) {
             // The first two silhouettes overlap in this source; splitting them cuts a face.
-            const image = this.scene.add.image(143, GROUND_Y, key, '__BASE')
-                .setOrigin(0.5, 1).setDisplaySize(335, 335 * SOURCE_HEIGHT / SOURCE_WIDTH)
+            intact = true;
+            const image = this.scene.add.image(INTACT_PRESSED_X, GROUND_Y, key, '__BASE')
+                .setOrigin(0.5, 1).setDisplaySize(INTACT_PRESSED_WIDTH, INTACT_PRESSED_HEIGHT)
                 .setDepth(12).setAlpha(duration ? 0 : 1);
             image.setFlipX(true);
-            images = [image];
+            members = [{
+                    image,
+                    sourceIndex: 0,
+                    slotIndex: 1,
+                    baseX: INTACT_PRESSED_X,
+                    baseY: GROUND_Y,
+                    baseDisplayWidth: INTACT_PRESSED_WIDTH,
+                    baseDisplayHeight: INTACT_PRESSED_HEIGHT,
+                    localGripX: INTACT_LOCAL_GRIPS[1][0],
+                    localGripY: INTACT_LOCAL_GRIPS[1][1]
+                }];
         }
         else {
             const sections = SECTIONS[key];
             const width = BASE_WIDTH * characterScale(key);
             const height = BASE_HEIGHT * characterScale(key);
             const boundaries = [0, ...sections.cuts, SOURCE_WIDTH];
-            images = [0, 1, 2].map(index => {
+            const direction = side === 'buy' ? 1 : -1;
+            const localGripY = -HAND_HEIGHT_FROM_BOTTOM * height;
+            members = [0, 1, 2].map(index => {
                 const sectionWidth = boundaries[index + 1] - boundaries[index];
                 const visibleCenterOffset = (sectionWidth / 2 - sections.centers[index] + boundaries[index])
                     * width / SOURCE_WIDTH;
-                const image = this.scene.add.image(memberCenter(side, index) - visibleCenterOffset, GROUND_Y, key, `member-${index}`)
-                    .setOrigin(0.5, 1).setDisplaySize(sectionWidth * width / SOURCE_WIDTH, height)
+                const centerX = memberCenter(side, index);
+                const baseX = centerX - visibleCenterOffset;
+                const displayWidth = sectionWidth * width / SOURCE_WIDTH;
+                const image = this.scene.add.image(baseX, GROUND_Y, key, `member-${index}`)
+                    .setOrigin(0.5, 1).setDisplaySize(displayWidth, height)
                     .setDepth(12).setAlpha(duration ? 0 : 1);
                 image.setFlipX(true);
-                return image;
+                return {
+                    image,
+                    sourceIndex: index,
+                    slotIndex: side === 'buy' ? 2 - index : index,
+                    baseX,
+                    baseY: GROUND_Y,
+                    baseDisplayWidth: displayWidth,
+                    baseDisplayHeight: height,
+                    localGripX: visibleCenterOffset + direction * HAND_OFFSET_TOWARD_GAUGE,
+                    localGripY
+                };
             });
         }
-        this.active[side] = { key, images };
+        const images = members.map(m => m.image);
+        const nextTrio = { key, intact, members, images };
+        this.active[side] = nextTrio;
         if (duration && !this.reducedMotion) {
             for (const image of images)
                 this.scene.tweens.add({ targets: image, alpha: 1, duration, ease: 'Sine.easeInOut' });
-            if (old)
+            if (old) {
+                const fadingEntry = { side, trio: old };
+                this.fading.add(fadingEntry);
                 for (const image of old.images) {
-                    this.fading.add(image);
                     this.scene.tweens.killTweensOf(image);
-                    this.scene.tweens.add({ targets: image, alpha: 0, duration,
-                        onComplete: () => { this.fading.delete(image); image.destroy(); } });
+                    this.scene.tweens.add({
+                        targets: image,
+                        alpha: 0,
+                        duration,
+                        onComplete: () => {
+                            image.destroy();
+                            if (old.images.every(img => img.destroyed)) {
+                                this.fading.delete(fadingEntry);
+                            }
+                        }
+                    });
                 }
+            }
         }
         else {
             for (const image of images)
@@ -229,8 +385,15 @@ export class PressureArt {
         this.destroyed = true;
         this.pending.buy = undefined;
         this.pending.sell = undefined;
+        this.transitionActive.buy = false;
+        this.transitionActive.sell = false;
         this.slicedKeys.clear();
-        for (const image of [...Object.values(this.active).flatMap(trio => trio?.images ?? []), ...this.fading]) {
+        const fadingImages = [];
+        for (const entry of this.fading) {
+            for (const image of entry.trio.images)
+                fadingImages.push(image);
+        }
+        for (const image of [...Object.values(this.active).flatMap(trio => trio?.images ?? []), ...fadingImages]) {
             this.scene.tweens.killTweensOf(image);
             image.destroy();
         }

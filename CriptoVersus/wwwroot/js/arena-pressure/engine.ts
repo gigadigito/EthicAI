@@ -24,6 +24,11 @@ import { RopeRenderer } from './rope.js';
 import { ArenaPressureHud } from './hud.js';
 import { ArenaParticleSystem } from './particles.js';
 import { TeamLogoRenderer } from './logos.js';
+import {
+    deriveMicroMotionSeed,
+    MicroMotionConfig,
+    normalizeMicroMotionConfig
+} from './micro-motion.js';
 
 export async function create(
     host: HTMLElement,
@@ -204,6 +209,11 @@ export class ArenaPressureEngine {
     private capturePrepared: boolean = false;
     private captureControl?: ArenaPressureCaptureControl;
 
+    // Layer-3 micro-motion state
+    private microMotionSeed: number;
+    private microMotionConfig: MicroMotionConfig;
+    private liveVisualTimeMs: number = 0;
+
     private visibilityHandler?: () => void;
     private autoPaused: boolean = false;
     private perfCollector: PerfCollectorState = createPerfCollectorState();
@@ -232,6 +242,8 @@ export class ArenaPressureEngine {
         this.rightSymbol = options.rightSymbol || 'BMT';
         this.isFinished = Boolean(options.isFinished);
         this.officialResult = options.officialResult ?? null;
+        this.microMotionSeed = deriveMicroMotionSeed(this.leftSymbol, this.rightSymbol, options.microMotionSeed);
+        this.microMotionConfig = normalizeMicroMotionConfig(options.microMotion);
 
         this.history = Array.isArray(options.history) ? options.history : [];
         this.historyDurationSeconds = resolveHistoryDuration(this.history, options.historyDurationSeconds);
@@ -391,7 +403,14 @@ export class ArenaPressureEngine {
                             self.preloadedWheelPack
                         );
                         self.candles = new CandleTeamManager(this, self.reducedMotion);
-                        self.pressureArt = new PressureArt(this, self.candles, self.reducedMotion, self.currentPressure);
+                        self.pressureArt = new PressureArt(
+                            this,
+                            self.candles,
+                            self.reducedMotion,
+                            self.currentPressure,
+                            self.microMotionSeed,
+                            self.microMotionConfig
+                        );
                         self.rope = new RopeRenderer(this, 9);
                         self.logos = new TeamLogoRenderer(this, self.leftSymbol, self.rightSymbol);
                         self.particles = new ArenaParticleSystem(this, self.reducedMotion);
@@ -449,12 +468,12 @@ export class ArenaPressureEngine {
                     }
 
                     const safeDelta = Math.min(64, Math.max(0, delta));
-                    const visualTime = self.resolveVisualTimeMs(time);
 
                     // 1. Resolve the pressure for this frame.
                     if (self.mode === 'replay') {
                         self.advanceReplay(safeDelta);
                     }
+                    const visualTime = self.resolveVisualTimeMs(time, safeDelta);
                     // Responsive easing towards the target, frame-rate independent.
                     const ease = 1 - Math.pow(0.84, safeDelta / 16.6);
                     self.currentPressure += (self.targetPressure - self.currentPressure) * ease;
@@ -511,7 +530,8 @@ export class ArenaPressureEngine {
                         leftGrips,
                         rightGrips,
                         self.currentPressure,
-                        100 - self.currentPressure
+                        100 - self.currentPressure,
+                        self.pressureArt?.getRopeMicroMotion()
                     );
 
                     // 5. HUD (values, dominance, proportion gauge)
@@ -668,6 +688,23 @@ export class ArenaPressureEngine {
     }
 
     /**
+     * Updates Layer-3 procedural micro-motion configuration (DEV sandbox calibration).
+     */
+    public setMicroMotionConfig(config: Partial<MicroMotionConfig>): void {
+        this.microMotionConfig = normalizeMicroMotionConfig({ ...this.microMotionConfig, ...config });
+        this.pressureArt?.setMicroMotionConfig(this.microMotionConfig);
+    }
+
+    public getMicroMotionConfig(): MicroMotionConfig {
+        return { ...this.microMotionConfig };
+    }
+
+    public setMicroMotionSeed(seed: number): void {
+        this.microMotionSeed = deriveMicroMotionSeed(this.leftSymbol, this.rightSymbol, seed);
+        this.pressureArt?.setMicroMotionSeed(this.microMotionSeed);
+    }
+
+    /**
      * External control surface: live pressure, replay transport and scene pause.
      */
     public command(action: string, value?: number): void {
@@ -691,6 +728,7 @@ export class ArenaPressureEngine {
                         this.currentPressure = sampled;
                         this.previousPressureSample = sampled;
                         this.wheel?.resetMotion();
+                        this.pressureArt?.snapToPressure(sampled, 100 - sampled, 0);
                     }
                 }
                 if (this.scene && this.autoPaused) {
@@ -710,6 +748,7 @@ export class ArenaPressureEngine {
                         this.currentPressure = sampled;
                         this.previousPressureSample = sampled;
                         this.wheel?.resetMotion();
+                        this.pressureArt?.snapToPressure(sampled, 100 - sampled, this.playheadSeconds * 1000);
                     }
                 }
                 break;
@@ -882,14 +921,20 @@ export class ArenaPressureEngine {
         };
     }
 
-    private resolveVisualTimeMs(phaserTime: number): number {
-        if (!this.options.videoCapture) {
-            return phaserTime;
+    private resolveVisualTimeMs(_phaserTime: number, safeDelta: number): number {
+        if (this.options.videoCapture) {
+            if (this.captureStatus === 'recording' && this.captureClockStartedAt !== null) {
+                return this.captureVisualBaseMs + Math.max(0, performance.now() - this.captureClockStartedAt);
+            }
+            return this.captureVisualBaseMs;
         }
-        if (this.captureStatus === 'recording' && this.captureClockStartedAt !== null) {
-            return this.captureVisualBaseMs + Math.max(0, performance.now() - this.captureClockStartedAt);
+        if (this.mode === 'replay') {
+            return this.playheadSeconds * 1000;
         }
-        return this.captureVisualBaseMs;
+        if (this.playing) {
+            this.liveVisualTimeMs += safeDelta;
+        }
+        return this.liveVisualTimeMs;
     }
 
     private applyCaptureSeekState(seconds: number, videoStartSeconds?: number): number {

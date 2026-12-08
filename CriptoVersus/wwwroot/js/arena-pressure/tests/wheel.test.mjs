@@ -181,6 +181,7 @@ test('WheelMechanism optimized_v3 loads 3 WebP sheets once with zero runtime req
     const requestedImages = [];
     let refreshed = 0;
     let rotations = [];
+    const drawnRegions = [];
     const mockCtx = {
         imageSmoothingEnabled: false,
         setTransform() {},
@@ -194,7 +195,7 @@ test('WheelMechanism optimized_v3 loads 3 WebP sheets once with zero runtime req
         arc() {},
         closePath() {},
         clip() {},
-        drawImage() {}
+        drawImage(_sheet, sx, sy) { drawnRegions.push({ sx, sy }); }
     };
     globalThis.document = {
         createElement() {
@@ -217,7 +218,7 @@ test('WheelMechanism optimized_v3 loads 3 WebP sheets once with zero runtime req
     }));
     const frames = {
         'base/suporte_fixo.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
-        'base/cordas_extremidades.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'base/cordas_extremidades.png': { sheet: 'parts', sx: 777, sy: 777, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
         'lights/special/left_raios_internos.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
         'lights/special/right_raios_internos.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
         'lights/special/left_suporte.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
@@ -271,6 +272,11 @@ test('WheelMechanism optimized_v3 loads 3 WebP sheets once with zero runtime req
         await wheel.ready;
         assert.equal(requestedImages.length, 3, 'optimized_v3 must load only the 3 WebP sheets');
         assert.equal(refreshed, 1, 'initial batch must paint exactly once without partial-load flicker');
+        assert.equal(
+            drawnRegions.some(r => r.sx === 777 && r.sy === 777),
+            false,
+            'wheel must not paint pre-baked cordas_extremidades rope stub'
+        );
 
         rotations = [];
         await wheel.syncToPressure(80, 10);

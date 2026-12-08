@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { PressureArt } from '../../dist/arena-pressure/pressure-art.js';
 import { PressureVisualStateMachine } from '../../dist/arena-pressure/pressure-visual.js';
+import { transformGripPoint } from '../../dist/arena-pressure/micro-motion.js';
 
 function harness(available = true) {
     const images = [];
@@ -93,9 +94,13 @@ test('all fourteen pressure states face their opponent at the enlarged size', ()
     assert.equal(seen.size, 14);
 });
 
-test('versioned runtime includes both pressure modules', () => {
+test('versioned runtime includes pressure modules across rollback and current revisions', () => {
     for (const module of ['pressure-art', 'pressure-visual']) {
         assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208a.js`, import.meta.url)));
+    }
+    for (const module of ['micro-motion', 'pressure-art', 'pressure-visual', 'rope', 'engine']) {
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208b.js`, import.meta.url)));
+        assert.ok(existsSync(new URL(`../../dist/arena-pressure/${module}.20261208c.js`, import.meta.url)));
     }
 });
 
@@ -226,5 +231,61 @@ test('PressureArt ignores stale deferred textures after rapid BUY/SELL reversals
     art.notifyTextureLoaded('sell_state_4_extreme');
     assert.equal(images.length, 12);
     assert.equal(images[9].key, 'sell_state_4_extreme');
+    art.destroy();
+});
+
+test('PressureArt Layer-3 micro-motions keep grips locked, respond to calibration, and match snapToPressure deterministically', () => {
+    const h = harness();
+    const art = new PressureArt(h.scene, h.candles, false, 50, 20261120);
+
+    art.update(1400, 50, 50);
+    const buyGripsA = art.getRopeGripPoints('buy').map(p => ({ ...p }));
+    const sellGripsA = art.getRopeGripPoints('sell').map(p => ({ ...p }));
+    const buyImgX = h.images[0].x;
+    const buyImgY = h.images[0].y;
+
+    art.update(2900, 50, 50);
+    const buyGripsB = art.getRopeGripPoints('buy').map(p => ({ ...p }));
+    assert.notDeepEqual(buyGripsA, buyGripsB);
+    assert.ok(h.images[0].x !== buyImgX || h.images[0].y !== buyImgY);
+
+    // Determinism: snapping back to t=1400 reproduces the exact same grip points & sprite transforms.
+    art.snapToPressure(50, 50, 1400);
+    assert.deepEqual(art.getRopeGripPoints('buy'), buyGripsA);
+    assert.deepEqual(art.getRopeGripPoints('sell'), sellGripsA);
+    assert.equal(h.images[0].x, buyImgX);
+    assert.equal(h.images[0].y, buyImgY);
+
+    // Disabling micro-motion via calibration restores exact rest grip points.
+    art.setMicroMotionConfig({ enabled: false });
+    assert.deepEqual(art.getRopeGripPoints('buy').map(p => Math.round(p.x)), [106, 155, 204]);
+    assert.deepEqual(art.getRopeGripPoints('sell').map(p => Math.round(p.x)), [854, 805, 756]);
+    assert.equal(Math.round(art.getRopeGripPoints('buy')[0].y), 350);
+
+    // Re-enabling and checking intact buy_state_2_pressed sprite keeps all 3 hand grips locked to its affine transform.
+    art.setMicroMotionConfig({ enabled: true });
+    art.snapToPressure(37, 63, 3500);
+    const intactImg = h.images.find(img => img.key === 'buy_state_2_pressed' && !img.destroyed);
+    assert.ok(intactImg);
+    const intactGrips = art.getRopeGripPoints('buy');
+    assert.equal(intactGrips.length, 3);
+    const expectedMid = { x: 0, y: 0 };
+    transformGripPoint(
+        143,
+        434,
+        165 - 143,
+        -69,
+        {
+            offsetX: intactImg.x - 143,
+            offsetY: intactImg.y - 434,
+            rotation: intactImg.rotation,
+            scaleX: intactImg.displayWidth / 335,
+            scaleY: intactImg.displayHeight / (335 * 528 / 1200)
+        },
+        expectedMid
+    );
+    assert.ok(Math.abs(intactGrips[1].x - expectedMid.x) < 1e-6);
+    assert.ok(Math.abs(intactGrips[1].y - expectedMid.y) < 1e-6);
+
     art.destroy();
 });

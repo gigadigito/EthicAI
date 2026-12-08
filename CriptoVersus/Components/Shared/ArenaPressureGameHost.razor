@@ -334,6 +334,8 @@
     [Parameter] public int PreviewLeftPressure { get; set; } = 50;
     [Parameter] public MatchDto? PreviewMatch { get; set; }
     [Parameter] public DateTimeOffset? PreviewNowUtc { get; set; }
+    [Parameter] public ArenaPressureMicroMotionOptions? PreviewMicroMotion { get; set; }
+    [Parameter] public int? PreviewSeed { get; set; }
     [Parameter] public bool VideoCapture { get; set; }
 
     private const int LiveRefreshIntervalSeconds = 5;
@@ -391,6 +393,8 @@
     private string _status = string.Empty;
     private string? _lastAppliedCulture;
     private (int Pressure, string State, string? Result)? _lastPreviewFrame;
+    private ArenaPressureMicroMotionOptions? _lastPreviewMicroMotion;
+    private int? _lastPreviewSeed;
     private (int Pressure, bool Finished, string? Result)? _lastLiveEngineFrame;
     private (string Lifecycle, string? Result, int ScoreA, int ScoreB, string Status)? _lastRenderedLiveState;
     private long _lastRefreshTickMs;
@@ -459,6 +463,18 @@
             catch (JSDisconnectedException) { }
             _lastPreviewFrame = previewFrame;
         }
+        if (PreviewMode && _engine is not null && !_disposed && PreviewMicroMotion is not null && _lastPreviewMicroMotion != PreviewMicroMotion)
+        {
+            try { await _engine.InvokeVoidAsync("setMicroMotionConfig", PreviewMicroMotion); }
+            catch (JSDisconnectedException) { }
+            _lastPreviewMicroMotion = PreviewMicroMotion;
+        }
+        if (PreviewMode && _engine is not null && !_disposed && PreviewSeed.HasValue && _lastPreviewSeed != PreviewSeed)
+        {
+            try { await _engine.InvokeVoidAsync("setMicroMotionSeed", PreviewSeed.Value); }
+            catch (JSDisconnectedException) { }
+            _lastPreviewSeed = PreviewSeed;
+        }
     }
 
     private string T(string key) => L.T($"arenaPressure.{key}", Culture);
@@ -515,7 +531,7 @@
         {
             var moduleTask = _module is not null
                 ? Task.FromResult(_module)
-                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208a.js").AsTask();
+                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208c.js").AsTask();
             var historyTask = PreviewMode
                 ? Task.FromResult<IReadOnlyList<ArenaPressureHistoryPoint>>([])
                 : LoadHistoryAsync(_lifetime.Token);
@@ -566,11 +582,15 @@
                     history = scaledHistory,
                     historyDurationSeconds = _durationSeconds,
                     videoCapture = VideoCapture,
-                    captureFinalHoldMs = 2000
+                    captureFinalHoldMs = 2000,
+                    microMotion = PreviewMode ? PreviewMicroMotion : null,
+                    microMotionSeed = PreviewMode ? (PreviewSeed ?? 20261120) : MatchId
                 });
 
             if (_disposed) return;
             _lastAppliedCulture = Culture;
+            _lastPreviewMicroMotion = PreviewMode ? PreviewMicroMotion : null;
+            _lastPreviewSeed = PreviewMode ? PreviewSeed : null;
             _lastLiveEngineFrame = (pair.Left, IsFinished, OfficialResult);
             _failed = false;
             _status = IsFinished ? T("finished") : T("live");

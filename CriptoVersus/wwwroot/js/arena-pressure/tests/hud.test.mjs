@@ -166,13 +166,22 @@ test('all i18n arenaPressure winner templates use {symbol} and remove hardcoded 
     assert.equal(en.winner, '{symbol} WIN');
 });
 
-test('compiled 20261208a runtime bundles exist and contain no OIL WINS or LEMON WINS text', () => {
+test('compiled 20261208a, 20261208b and 20261208c runtime bundles exist and contain no OIL WINS or LEMON WINS text', () => {
     for (const moduleName of ['engine', 'hud', 'model']) {
         const url = new URL(`../../dist/arena-pressure/${moduleName}.20261208a.js`, import.meta.url);
         assert.ok(existsSync(url), `Missing ${moduleName}.20261208a.js`);
         const content = readFileSync(url, 'utf8');
         assert.equal(content.includes('OIL WINS'), false);
         assert.equal(content.includes('LEMON WINS'), false);
+    }
+    for (const revision of ['20261208b', '20261208c']) {
+        for (const moduleName of ['engine', 'hud', 'model', 'micro-motion', 'pressure-art', 'rope', 'wheel']) {
+            const url = new URL(`../../dist/arena-pressure/${moduleName}.${revision}.js`, import.meta.url);
+            assert.ok(existsSync(url), `Missing ${moduleName}.${revision}.js`);
+            const content = readFileSync(url, 'utf8');
+            assert.equal(content.includes('OIL WINS'), false);
+            assert.equal(content.includes('LEMON WINS'), false);
+        }
     }
 });
 
