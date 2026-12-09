@@ -81,4 +81,21 @@ public sealed class ArenaPressurePageRoutingTests
             "/pt/tv/pressure/46156/ação-vs-btc",
             "/pt/tv/pressure/46156/a%C3%A7%C3%A3o-vs-btc"));
     }
+
+    [Theory]
+    [InlineData(false, "Ongoing", true)]
+    [InlineData(false, " ongoing ", true)]
+    [InlineData(false, "Completed", false)]
+    [InlineData(false, "Finished", false)]
+    [InlineData(false, "Pending", false)]
+    [InlineData(false, null, false)]
+    [InlineData(true, "Ongoing", false)]
+    [InlineData(true, "Completed", false)]
+    public void ShouldResolveHotMatch_OnlyForNonCaptureOngoingMatches(
+        bool isVideoCapture,
+        string? matchStatus,
+        bool expected)
+    {
+        Assert.Equal(expected, ArenaPressurePageRouting.ShouldResolveHotMatch(isVideoCapture, matchStatus));
+    }
 }

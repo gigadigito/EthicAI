@@ -9,6 +9,7 @@ public sealed class HotMatchService
 {
     private const string CacheKey = "hot-match-feed-v1";
     private const string LastKnownGoodCacheKey = "hot-match-feed-v1:last-good";
+    private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(8);
     private static readonly SemaphoreSlim CacheLock = new(1, 1);
 
     private readonly CriptoVersusApiClient _api;
@@ -37,7 +38,7 @@ public sealed class HotMatchService
         }
 
         var sw = Stopwatch.StartNew();
-        await CacheLock.WaitAsync(ct);
+        await CacheLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (_cache.TryGetValue<IReadOnlyList<HotMatchDto>>(CacheKey, out cached) && cached is not null)
@@ -46,7 +47,19 @@ public sealed class HotMatchService
                 return cached;
             }
 
-            var items = await LoadHotMatchesCoreAsync(ct);
+            using var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            refreshCts.CancelAfter(RefreshTimeout);
+
+            IReadOnlyList<HotMatchDto> items;
+            try
+            {
+                items = await LoadHotMatchesCoreAsync(refreshCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && refreshCts.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync timed out after {TimeoutSeconds}s.", RefreshTimeout.TotalSeconds);
+                throw new TimeoutException($"Timed out refreshing hot match feed after {RefreshTimeout.TotalSeconds:0.#}s.", ex);
+            }
             if (items.Count == 0 &&
                 _cache.TryGetValue<IReadOnlyList<HotMatchDto>>(LastKnownGoodCacheKey, out var lastKnownGood) &&
                 lastKnownGood is { Count: > 0 })
@@ -112,7 +125,7 @@ public sealed class HotMatchService
         var matchesTask = MeasureHotMatchCallAsync("HotMatchService.TryGetMatchesAsync", () => TryGetMatchesAsync(ct));
         var socialHotMatchesTask = MeasureHotMatchCallAsync("HotMatchService.TryGetSocialHotMatchesAsync", () => TryGetSocialHotMatchesAsync(ct));
 
-        await Task.WhenAll(matchesTask, socialHotMatchesTask);
+        await Task.WhenAll(matchesTask, socialHotMatchesTask).ConfigureAwait(false);
 
         var matches = matchesTask.Result ?? [];
         var socialHotMatches = socialHotMatchesTask.Result;
@@ -127,7 +140,7 @@ public sealed class HotMatchService
             }
         }
 
-        var fallback = await BuildFallbackHotMatchesAsync(matches, ct);
+        var fallback = await BuildFallbackHotMatchesAsync(matches, ct).ConfigureAwait(false);
         _logger.LogWarning("[HOT_MATCH] Falling back to legacy/local ranking. Count={Count}", fallback.Count);
         _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.LoadHotMatchesCoreAsync fallback elapsedMs={ElapsedMs}", sw.ElapsedMilliseconds);
         return fallback;
@@ -138,7 +151,7 @@ public sealed class HotMatchService
         var sw = Stopwatch.StartNew();
         try
         {
-            var result = await action();
+            var result = await action().ConfigureAwait(false);
             _logger.LogInformation("[TV_MATCH_LOAD] {Call} elapsedMs={ElapsedMs}", name, sw.ElapsedMilliseconds);
             return result;
         }
@@ -155,7 +168,7 @@ public sealed class HotMatchService
         {
             try
             {
-                return await _api.GetSocialHotMatchesAsync(ct);
+                return await _api.GetSocialHotMatchesAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -164,7 +177,7 @@ public sealed class HotMatchService
             catch (Exception ex) when (attempt < 2)
             {
                 _logger.LogDebug(ex, "[HOT_MATCH] social hot feed attempt {Attempt} failed; retrying silently.", attempt);
-                await Task.Delay(250, ct);
+                await Task.Delay(250, ct).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -179,12 +192,12 @@ public sealed class HotMatchService
     {
         try
         {
-            var ongoing = await _api.GetMatchesAsync(includeParticipants: false, status: "Ongoing", take: 100, ct);
+            var ongoing = await _api.GetMatchesAsync(includeParticipants: false, status: "Ongoing", take: 100, ct).ConfigureAwait(false);
             _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.TryGetMatchesAsync ongoing count={Count}", ongoing?.Count ?? 0);
             if (ongoing is { Count: > 0 })
                 return ongoing;
 
-            var fallback = await _api.GetMatchesAsync(includeParticipants: false, status: null, take: 100, ct);
+            var fallback = await _api.GetMatchesAsync(includeParticipants: false, status: null, take: 100, ct).ConfigureAwait(false);
             _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.TryGetMatchesAsync fallback-all count={Count}", fallback?.Count ?? 0);
             return fallback;
         }
@@ -205,7 +218,7 @@ public sealed class HotMatchService
 
         try
         {
-            legacyHotMatch = await _api.GetTvHotMatchAsync(ct);
+            legacyHotMatch = await _api.GetTvHotMatchAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

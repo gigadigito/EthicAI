@@ -293,14 +293,20 @@
 
     private async Task<TvHotMatchDto?> ResolveHotMatchAsync(MatchDto match)
     {
-        if (MatchId <= 0)
+        if (MatchId <= 0 || !ArenaPressurePageRouting.ShouldResolveHotMatch(IsVideoCapture, match.Status))
             return null;
 
         try
         {
-            var hotMatches = await HotMatches.GetHotMatchesAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var hotMatches = await HotMatches.GetHotMatchesAsync(cts.Token);
             var current = hotMatches.FirstOrDefault(x => x.MatchId == MatchId);
             return current is null ? null : HotMatches.ToTvHotMatch(current, _culture, RouteLocalization);
+        }
+        catch (OperationCanceledException ex) when (!_isDisposed)
+        {
+            Logger.LogDebug(ex, "Arena Pressure page timed out resolving hot match for {MatchId}", match.MatchId);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

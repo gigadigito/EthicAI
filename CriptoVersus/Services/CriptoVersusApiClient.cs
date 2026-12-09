@@ -13,6 +13,7 @@ namespace CriptoVersus.Web.Services;
 public sealed class CriptoVersusApiClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan BearerTokenTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CoinSocialProfileCacheDuration = TimeSpan.FromMinutes(10);
     private static readonly ConcurrentDictionary<string, CachedCoinSocialProfileResult> CoinSocialProfileCache = new();
     private readonly HttpClient _http;
@@ -235,14 +236,14 @@ public sealed class CriptoVersusApiClient
         if (!string.IsNullOrWhiteSpace(status))
             path += $"&status={Uri.EscapeDataString(status)}";
 
-        return await GetFromJsonWithBearerAsync<List<MatchDto>>(path, ct);
+        return await GetFromJsonAnonymousAsync<List<MatchDto>>(path, ct);
     }
 
     public async Task<List<MatchDto>?> GetMatchesAsync(
         string? status,
         int take,
         CancellationToken ct = default)
-        => await GetFromJsonWithBearerAsync<List<MatchDto>>(
+        => await GetFromJsonAnonymousAsync<List<MatchDto>>(
             $"api/Matches?includeParticipants=false&take={Math.Clamp(take, 1, 200)}{(string.IsNullOrWhiteSpace(status) ? string.Empty : $"&status={Uri.EscapeDataString(status)}")}",
             ct);
 
@@ -418,7 +419,7 @@ public sealed class CriptoVersusApiClient
     }
 
     public async Task<List<SocialHotMatchDto>?> GetSocialHotMatchesAsync(CancellationToken ct = default)
-        => await GetFromJsonWithBearerAsync<List<SocialHotMatchDto>>("api/social/hot-matches", ct);
+        => await GetFromJsonAnonymousAsync<List<SocialHotMatchDto>>("api/social/hot-matches", ct);
     public async Task<SocialWinRate24hDto?> GetSocialWinRate24hAsync(CancellationToken ct = default)
         => await GetFromJsonWithBearerAsync<SocialWinRate24hDto>("api/social/win-rate-24h", ct);
 
@@ -481,7 +482,7 @@ public sealed class CriptoVersusApiClient
         return await GetFromJsonWithBearerAsync<List<MatchDto>>(path, ct);
     }
     public async Task<TvHotMatchDto?> GetTvHotMatchAsync(CancellationToken ct = default)
-        => await GetFromJsonWithBearerAsync<TvHotMatchDto>("api/tv/hot-match", ct);
+        => await GetFromJsonAnonymousAsync<TvHotMatchDto>("api/tv/hot-match", ct);
 
     public async Task<TvNarrationResponse?> GenerateTvNarrationAsync(
         int matchId,
@@ -699,21 +700,34 @@ public sealed class CriptoVersusApiClient
     private static string BuildCoinSocialProfileCacheKey(string? symbol, string? coinGeckoId)
         => $"{symbol?.Trim().ToUpperInvariant() ?? string.Empty}|{coinGeckoId?.Trim().ToLowerInvariant() ?? string.Empty}";
 
+    private async Task<T?> GetFromJsonAnonymousAsync<T>(
+        string url,
+        CancellationToken ct = default)
+        => await SendJsonAsync<T>(HttpMethod.Get, url, static () => null, includeBearerToken: false, ct).ConfigureAwait(false);
+
     private async Task<T?> GetFromJsonWithBearerAsync<T>(
         string url,
         CancellationToken ct = default)
-        => await SendJsonWithBearerAsync<T>(HttpMethod.Get, url, static () => null, ct);
+        => await SendJsonAsync<T>(HttpMethod.Get, url, static () => null, includeBearerToken: true, ct).ConfigureAwait(false);
 
     private async Task<T?> PostAsJsonWithBearerAsync<T>(
         string url,
         object payload,
         CancellationToken ct = default)
-        => await SendJsonWithBearerAsync<T>(HttpMethod.Post, url, () => JsonContent.Create(payload), ct);
+        => await SendJsonAsync<T>(HttpMethod.Post, url, () => JsonContent.Create(payload), includeBearerToken: true, ct).ConfigureAwait(false);
 
     private async Task<T?> SendJsonWithBearerAsync<T>(
         HttpMethod method,
         string url,
         Func<HttpContent?> contentFactory,
+        CancellationToken ct = default)
+        => await SendJsonAsync<T>(method, url, contentFactory, includeBearerToken: true, ct).ConfigureAwait(false);
+
+    private async Task<T?> SendJsonAsync<T>(
+        HttpMethod method,
+        string url,
+        Func<HttpContent?> contentFactory,
+        bool includeBearerToken,
         CancellationToken ct = default)
     {
         var requestUris = BuildCandidateRequestUris(url);
@@ -727,7 +741,8 @@ public sealed class CriptoVersusApiClient
                 Content = contentFactory()
             };
 
-            await AddBearerTokenAsync(request);
+            if (includeBearerToken)
+                await AddBearerTokenAsync(request, ct).ConfigureAwait(false);
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(RequestTimeout);
 
@@ -735,11 +750,11 @@ public sealed class CriptoVersusApiClient
             try
             {
                 var httpSw = Stopwatch.StartNew();
-                using var response = await _http.SendAsync(request, timeoutCts.Token);
+                using var response = await _http.SendAsync(request, timeoutCts.Token).ConfigureAwait(false);
                 httpSw.Stop();
-                await EnsureSuccessOrThrowAsync(response, timeoutCts.Token);
+                await EnsureSuccessOrThrowAsync(response, timeoutCts.Token).ConfigureAwait(false);
                 var deserializeSw = Stopwatch.StartNew();
-                var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken: timeoutCts.Token);
+                var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken: timeoutCts.Token).ConfigureAwait(false);
                 deserializeSw.Stop();
                 _logger.LogInformation(
                     "[TV_MATCH_LOAD] HTTP {Method} {Url} status={StatusCode} attempt={Attempt} fallback={Fallback} httpMs={HttpMs} deserializeMs={DeserializeMs} elapsedMs={ElapsedMs}",
@@ -1012,13 +1027,19 @@ public sealed class CriptoVersusApiClient
         }
     }
 
-    private async Task AddBearerTokenAsync(HttpRequestMessage request)
+    private async Task AddBearerTokenAsync(HttpRequestMessage request, CancellationToken ct = default)
     {
+        using var bearerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bearerCts.CancelAfter(BearerTokenTimeout);
         try
         {
-            var token = await _sessionStorage.GetItemAsync<string>("authToken");
+            var token = await _sessionStorage.GetItemAsync<string>("authToken", bearerCts.Token).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(token))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && bearerCts.IsCancellationRequested)
+        {
+            // Se o circuito/JS interop demorar para responder, seguimos sem bearer para nao travar chamadas publicas.
         }
         catch (Exception ex) when (InteropSafety.IsDeferredInteropException(ex))
         {

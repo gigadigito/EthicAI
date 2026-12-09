@@ -896,11 +896,13 @@
             {
                 try
                 {
-                    var hotMatches = await HotMatches.GetHotMatchesAsync(_lifetime.Token);
+                    using var hotCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+                    hotCts.CancelAfter(TimeSpan.FromSeconds(3));
+                    var hotMatches = await HotMatches.GetHotMatchesAsync(hotCts.Token);
                     var current = hotMatches.FirstOrDefault(x => x.MatchId == MatchId);
                     hotMatch = current is not null ? HotMatches.ToTvHotMatch(current, Culture, RouteLocalization) : null;
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
                 {
                     return;
                 }

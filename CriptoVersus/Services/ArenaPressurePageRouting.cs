@@ -41,6 +41,9 @@ public static class ArenaPressurePageRouting
         string canonicalPath)
         => !authorizedVideoCapture && !PathsEquivalent(currentPath, canonicalPath);
 
+    public static bool ShouldResolveHotMatch(bool isVideoCapture, string? matchStatus)
+        => !isVideoCapture && string.Equals(matchStatus?.Trim(), "Ongoing", StringComparison.OrdinalIgnoreCase);
+
     public static bool PathsEquivalent(string left, string right)
         => SafeUnescape(left).Equals(SafeUnescape(right), StringComparison.OrdinalIgnoreCase);
 
