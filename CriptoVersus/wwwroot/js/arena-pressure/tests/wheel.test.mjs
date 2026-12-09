@@ -6,6 +6,7 @@ import {
     crownColorForPressure,
     hubAngleForPressure,
     hubColorForPressure,
+    preloadWheelPack,
     stepWheelMechanicalTension,
     wheelWobbleAngleDegrees
 } from '../../dist/arena-pressure/wheel.js';
@@ -421,6 +422,243 @@ test('WheelMechanism falls back to legacy manifest.json and PNGs when an optimiz
         assert.ok(requestedImages.some(u => u.endsWith('base/suporte_fixo.png')), 'must fall back to legacy PNGs');
         assert.ok(drawCalls > 10, 'legacy fallback must actually paint sprites rather than a blank canvas');
         assert.equal(refreshed, 1);
+        wheel.destroy();
+    } finally {
+        globalThis.document = prevDocument;
+        globalThis.Image = prevImage;
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('preloadWheelPack and WheelMechanism do not deadlock when document.hidden is true and Image.decode() never resolves', async () => {
+    const prevDocument = globalThis.document;
+    const prevImage = globalThis.Image;
+    const prevFetch = globalThis.fetch;
+
+    let decodeCalled = 0;
+    let refreshed = 0;
+    const mockCtx = {
+        imageSmoothingEnabled: false,
+        setTransform() {},
+        clearRect() {},
+        save() {},
+        restore() {},
+        translate() {},
+        rotate() {},
+        beginPath() {},
+        moveTo() {},
+        arc() {},
+        closePath() {},
+        clip() {},
+        drawImage() {}
+    };
+    globalThis.document = {
+        hidden: true,
+        createElement() {
+            return { width: 0, height: 0, getContext: () => mockCtx };
+        }
+    };
+    globalThis.Image = class HiddenTabImage {
+        constructor() { this.onload = null; this.onerror = null; }
+        decode() {
+            decodeCalled += 1;
+            return new Promise(() => {}); // Never resolves on hidden Chromium tab
+        }
+        set src(_value) {
+            queueMicrotask(() => this.onload?.());
+        }
+    };
+
+    const segments = Array.from({ length: 18 }, (_, index) => ({
+        index,
+        orange: `lights/fullring/glass_${index}_orange.png`,
+        cyan: `lights/fullring/glass_${index}_cyan.png`
+    }));
+    const frames = {
+        'base/suporte_fixo.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'lights/special/left_raios_internos.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'lights/special/right_raios_internos.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'lights/special/left_suporte.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'lights/special/right_suporte.png': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'wheel/shell': { sheet: 'shell', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'hub/neutral': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'hub/orange': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 },
+        'hub/cyan': { sheet: 'parts', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 }
+    };
+    for (const seg of segments) {
+        frames[seg.orange] = { sheet: 'fullring', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 };
+        frames[seg.cyan] = { sheet: 'fullring', sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 0, dw: 100, dh: 100 };
+    }
+    globalThis.fetch = async () => ({
+        ok: true,
+        async json() {
+            return {
+                source_size: [1254, 1254],
+                center_pivot_px: [626, 599],
+                full_ring_v2: { mode: 'full', wheel_pivot: [626, 599], segments },
+                optimized_v3: {
+                    version: 'hidden-tab-v3',
+                    wheel_pivot: [626, 599],
+                    sheets: {
+                        shell: 'opt/wheel-shell.aaaaaaaa.webp',
+                        parts: 'opt/wheel-parts-atlas.bbbbbbbb.webp',
+                        fullring: 'opt/fullring-atlas.cccccccc.webp'
+                    },
+                    frames
+                }
+            };
+        }
+    });
+
+    const scene = {
+        sys: {
+            textures: {
+                addCanvas() { return { refresh() { refreshed += 1; } }; },
+                remove() {}
+            }
+        },
+        add: {
+            image() {
+                return { setDisplaySize() { return this; }, setDepth() { return this; }, destroy() {} };
+            }
+        }
+    };
+
+    try {
+        const preloaded = preloadWheelPack('/games/arena-pressure/sprites/');
+        const wheel = new WheelMechanism(scene, 480, 277, 410, '/games/arena-pressure/sprites/', false, 0.5, undefined, preloaded);
+        await wheel.ready;
+        assert.equal(decodeCalled, 0, 'must skip Image.decode() while document.hidden is true');
+        assert.equal(refreshed, 1);
+        wheel.destroy();
+    } finally {
+        globalThis.document = prevDocument;
+        globalThis.Image = prevImage;
+        globalThis.fetch = prevFetch;
+    }
+});
+
+test('WheelMechanism falls back directly to legacy manifest without re-fetching failed WebP sheets after preloadWheelPack', async () => {
+    const prevDocument = globalThis.document;
+    const prevImage = globalThis.Image;
+    const prevFetch = globalThis.fetch;
+
+    const fetchedUrls = [];
+    const requestedImages = [];
+    const mockCtx = {
+        imageSmoothingEnabled: false,
+        setTransform() {},
+        clearRect() {},
+        save() {},
+        restore() {},
+        translate() {},
+        rotate() {},
+        beginPath() {},
+        moveTo() {},
+        arc() {},
+        closePath() {},
+        clip() {},
+        drawImage() {}
+    };
+    globalThis.document = {
+        hidden: false,
+        createElement() {
+            return { width: 0, height: 0, getContext: () => mockCtx };
+        }
+    };
+    globalThis.Image = class FallbackImage {
+        constructor() { this.onload = null; this.onerror = null; }
+        decode() { return Promise.resolve(); }
+        set src(value) {
+            requestedImages.push(value);
+            if (value.endsWith('.webp')) {
+                queueMicrotask(() => this.onerror?.());
+            } else {
+                queueMicrotask(() => this.onload?.());
+            }
+        }
+    };
+
+    const segments = Array.from({ length: 18 }, (_, index) => ({
+        index,
+        orange: `lights/fullring/glass_${index}_orange.png`,
+        cyan: `lights/fullring/glass_${index}_cyan.png`
+    }));
+    const legacySprites = {
+        'base/suporte_fixo.png': { x: 0, y: 0, width: 100, height: 100 },
+        'lights/special/left_raios_internos.png': { x: 0, y: 0, width: 100, height: 100 },
+        'lights/special/right_raios_internos.png': { x: 0, y: 0, width: 100, height: 100 },
+        'lights/special/left_suporte.png': { x: 0, y: 0, width: 100, height: 100 },
+        'lights/special/right_suporte.png': { x: 0, y: 0, width: 100, height: 100 },
+        'hub/frames/neutral/angulo_+00.png': { x: 0, y: 0, width: 100, height: 100 }
+    };
+    for (let angle = -6; angle <= 6; angle++) {
+        const name = `${angle >= 0 ? '+' : '-'}${String(Math.abs(angle)).padStart(2, '0')}`;
+        legacySprites[`wheel/wobble/inclinacao_${name}.png`] = { x: 0, y: 0, width: 100, height: 100 };
+    }
+    for (const seg of segments) {
+        legacySprites[seg.orange] = { x: 0, y: 0, width: 100, height: 100 };
+        legacySprites[seg.cyan] = { x: 0, y: 0, width: 100, height: 100 };
+    }
+
+    globalThis.fetch = async url => {
+        fetchedUrls.push(String(url));
+        if (String(url).includes('manifest.v3.json')) {
+            return {
+                ok: true,
+                async json() {
+                    return {
+                        source_size: [1254, 1254],
+                        center_pivot_px: [626, 599],
+                        full_ring_v2: { mode: 'full', wheel_pivot: [626, 599], segments },
+                        optimized_v3: {
+                            version: 'v3-no-double-fetch',
+                            wheel_pivot: [626, 599],
+                            sheets: {
+                                shell: 'opt/wheel-shell.aaaaaaaa.webp',
+                                parts: 'opt/wheel-parts-atlas.bbbbbbbb.webp',
+                                fullring: 'opt/fullring-atlas.cccccccc.webp'
+                            },
+                            frames: {}
+                        }
+                    };
+                }
+            };
+        }
+        return {
+            ok: true,
+            async json() {
+                return {
+                    source_size: [1254, 1254],
+                    center_pivot_px: [626, 599],
+                    sprites: legacySprites,
+                    full_ring_v2: { mode: 'full', wheel_pivot: [626, 599], segments }
+                };
+            }
+        };
+    };
+
+    const scene = {
+        sys: {
+            textures: {
+                addCanvas() { return { refresh() {} }; },
+                remove() {}
+            }
+        },
+        add: {
+            image() {
+                return { setDisplaySize() { return this; }, setDepth() { return this; }, destroy() {} };
+            }
+        }
+    };
+
+    try {
+        const preloaded = preloadWheelPack('/games/arena-pressure/sprites/');
+        const wheel = new WheelMechanism(scene, 480, 277, 410, '/games/arena-pressure/sprites/', false, 0.65, undefined, preloaded);
+        await wheel.ready;
+        assert.equal(fetchedUrls.filter(u => u.includes('manifest.v3.json')).length, 1, 'must not re-fetch opt/manifest.v3.json');
+        assert.equal(requestedImages.filter(u => u.endsWith('.webp')).length, 3, 'must not re-fetch failed WebP sheets a second time');
+        assert.ok(fetchedUrls.some(u => u.endsWith('/manifest.json')), 'must fall back to legacy manifest.json');
         wheel.destroy();
     } finally {
         globalThis.document = prevDocument;

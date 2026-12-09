@@ -7,31 +7,93 @@ const LEFT_ROPE_ANCHOR = { x: 70, y: 606 };
 const RIGHT_ROPE_ANCHOR = { x: 1184, y: 606 };
 const MAX_WOBBLE_DEGREES = 6;
 const FULL_RING_SEGMENT_COUNT = 18;
-function loadAndDecodeImage(url) {
+const WHEEL_MANIFEST_TIMEOUT_MS = 5000;
+const WHEEL_IMAGE_LOAD_TIMEOUT_MS = 8000;
+const WHEEL_IMAGE_DECODE_TIMEOUT_MS = 1500;
+function isDocumentHidden() {
+    return typeof document !== 'undefined' && Boolean(document.hidden);
+}
+function decodeImageBounded(image, timeoutMs = WHEEL_IMAGE_DECODE_TIMEOUT_MS) {
+    // Chromium suspends HTMLImageElement.decode() indefinitely on hidden tabs
+    // (e.g. headless screencast sessions before startScreencast()). Since onload
+    // has already completed, skip decode() while hidden and bound it otherwise.
+    if (isDocumentHidden() || typeof image.decode !== 'function') {
+        return Promise.resolve();
+    }
     return new Promise(resolve => {
+        let settled = false;
+        const done = () => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timer);
+            resolve();
+        };
+        const timer = setTimeout(done, timeoutMs);
+        try {
+            void image.decode().then(done, done);
+        }
+        catch {
+            done();
+        }
+    });
+}
+function loadAndDecodeImage(url, loadTimeoutMs = WHEEL_IMAGE_LOAD_TIMEOUT_MS, decodeTimeoutMs = WHEEL_IMAGE_DECODE_TIMEOUT_MS) {
+    return new Promise(resolve => {
+        let settled = false;
         const image = new Image();
         image.decoding = 'async';
-        image.onload = () => {
-            if (typeof image.decode === 'function') {
-                void image.decode().then(() => resolve(image), () => resolve(image));
-            }
-            else {
-                resolve(image);
-            }
+        const finish = (result) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(loadTimer);
+            image.onload = null;
+            image.onerror = null;
+            resolve(result);
         };
-        image.onerror = () => resolve(null);
+        const loadTimer = setTimeout(() => finish(null), loadTimeoutMs);
+        image.onload = () => {
+            clearTimeout(loadTimer);
+            void decodeImageBounded(image, decodeTimeoutMs).then(() => finish(image));
+        };
+        image.onerror = () => finish(null);
         image.src = url;
     });
 }
-async function fetchWheelManifest(assetRoot, manifestUrl) {
-    const primaryUrl = manifestUrl || `${assetRoot}opt/manifest.v3.json`;
-    let response = await fetch(primaryUrl, { cache: 'default' });
-    if (!response.ok && primaryUrl !== `${assetRoot}manifest.json`) {
-        response = await fetch(`${assetRoot}manifest.json`, { cache: 'default' });
+async function fetchJsonWithTimeout(url, timeoutMs = WHEEL_MANIFEST_TIMEOUT_MS) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        const response = await fetch(url, controller ? { cache: 'default', signal: controller.signal } : { cache: 'default' });
+        if (!response.ok) {
+            throw new Error(`arena_pressure_manifest_${response.status}`);
+        }
+        return await response.json();
     }
-    if (!response.ok)
-        throw new Error(`arena_pressure_manifest_${response.status}`);
-    return await response.json();
+    catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+            throw new Error('arena_pressure_manifest_timeout');
+        }
+        throw error;
+    }
+    finally {
+        if (timer !== null)
+            clearTimeout(timer);
+    }
+}
+async function fetchWheelManifest(assetRoot, manifestUrl, timeoutMs = WHEEL_MANIFEST_TIMEOUT_MS) {
+    const primaryUrl = manifestUrl || `${assetRoot}opt/manifest.v3.json`;
+    const legacyUrl = `${assetRoot}manifest.json`;
+    try {
+        return await fetchJsonWithTimeout(primaryUrl, timeoutMs);
+    }
+    catch (primaryError) {
+        if (primaryUrl === legacyUrl) {
+            throw primaryError;
+        }
+        return await fetchJsonWithTimeout(legacyUrl, timeoutMs);
+    }
 }
 /**
  * Starts downloading and decoding the optimized wheel manifest and WebP atlases
@@ -43,17 +105,18 @@ export async function preloadWheelPack(assetRoot = '/games/arena-pressure/sprite
         const manifest = await fetchWheelManifest(root, manifestUrl);
         const opt = manifest.optimized_v3;
         if (!opt) {
-            return { manifest, sheets: new Map() };
+            return { manifest, sheets: new Map(), optimizedFailed: false };
         }
         const entries = Object.entries(opt.sheets);
         const loaded = await Promise.all(entries.map(async ([name, rel]) => [name, await loadAndDecodeImage(`${root}${rel}`)]));
         const sheets = new Map();
         for (const [name, img] of loaded) {
-            if (!img)
-                return null;
+            if (!img) {
+                return { manifest, sheets: new Map(), optimizedFailed: true };
+            }
             sheets.set(name, img);
         }
-        return { manifest, sheets };
+        return { manifest, sheets, optimizedFailed: false };
     }
     catch {
         return null;
@@ -209,7 +272,7 @@ export class WheelMechanism {
             throw new Error('arena_pressure_full_ring_manifest_unavailable');
         }
         const opt = this.manifest.optimized_v3;
-        if (opt && opt.sheets && opt.frames) {
+        if (opt && opt.sheets && opt.frames && !preloaded?.optimizedFailed) {
             let sheetsLoaded = true;
             if (preloaded && preloaded.sheets.size >= 3) {
                 for (const [name, img] of preloaded.sheets.entries()) {
@@ -241,13 +304,7 @@ export class WheelMechanism {
         }
         // Legacy fallback when manifest has no optimized_v3 section or when WebP sheets fail to load.
         if (!this.manifest.sprites) {
-            const legacyResponse = await fetch(`${this.assetRoot}manifest.json`, { cache: 'default' });
-            if (this.destroyed)
-                return;
-            if (!legacyResponse.ok) {
-                throw new Error(`arena_pressure_legacy_manifest_${legacyResponse.status}`);
-            }
-            this.manifest = await legacyResponse.json();
+            this.manifest = await fetchJsonWithTimeout(`${this.assetRoot}manifest.json`, WHEEL_MANIFEST_TIMEOUT_MS);
             if (this.destroyed)
                 return;
             if (this.manifest.source_size[0] !== SOURCE_SIZE || this.manifest.source_size[1] !== SOURCE_SIZE) {
@@ -289,30 +346,34 @@ export class WheelMechanism {
         if (this.failedImages.has(path))
             return Promise.resolve(null);
         const promise = new Promise(resolve => {
+            let settled = false;
             const image = new Image();
             image.decoding = 'async';
-            image.onload = () => {
-                const finish = () => {
-                    if (!this.destroyed) {
-                        this.images.set(path, image);
-                        if (renderOnLoad) {
-                            this.lastRenderKey = '';
-                            this.render(this.lastPressure);
-                        }
+            const done = (result) => {
+                if (settled)
+                    return;
+                settled = true;
+                clearTimeout(loadTimer);
+                image.onload = null;
+                image.onerror = null;
+                if (result === null) {
+                    this.failedImages.add(path);
+                }
+                else if (!this.destroyed) {
+                    this.images.set(path, result);
+                    if (renderOnLoad) {
+                        this.lastRenderKey = '';
+                        this.render(this.lastPressure);
                     }
-                    resolve(image);
-                };
-                if (typeof image.decode === 'function') {
-                    void image.decode().then(finish, finish);
                 }
-                else {
-                    finish();
-                }
+                resolve(result);
             };
-            image.onerror = () => {
-                this.failedImages.add(path);
-                resolve(null);
+            const loadTimer = setTimeout(() => done(null), WHEEL_IMAGE_LOAD_TIMEOUT_MS);
+            image.onload = () => {
+                clearTimeout(loadTimer);
+                void decodeImageBounded(image, WHEEL_IMAGE_DECODE_TIMEOUT_MS).then(() => done(image));
             };
+            image.onerror = () => done(null);
             image.src = `${this.assetRoot}${path}`;
         });
         this.imageLoads.set(path, promise);

@@ -144,6 +144,9 @@ export async function browserlessFunctionHandler({ page, context, startScreencas
     try {
         await page.setRequestInterception(true);
         page.on('request', requestHandler);
+        if (typeof page.bringToFront === 'function') {
+            await page.bringToFront();
+        }
         await page.setViewport({ width: context.width, height: context.height, deviceScaleFactor: 1 });
 
         stage = 'NAVIGATION';
@@ -184,6 +187,8 @@ export async function browserlessFunctionHandler({ page, context, startScreencas
                         () => {
                             const captureState = window.__arenaPressureCapture?.getState?.();
                             if (captureState?.status === 'ready') return 'ready';
+                            const initState = window.__arenaPressureInitState;
+                            if (initState?.stage === 'error') return `init_error:${String(initState.error ?? 'unknown')}`;
                             const pageState = typeof document !== 'undefined'
                                 ? document.querySelector('[data-arena-pressure-page-state]')?.getAttribute('data-arena-pressure-page-state')
                                 : null;
@@ -203,10 +208,29 @@ export async function browserlessFunctionHandler({ page, context, startScreencas
                 'PHASER_TIMEOUT'
             );
         } catch (error) {
-            if (securityViolation || error.captureCode) throw securityViolation ?? error;
-            if (error.name === 'TimeoutError') {
+            if (securityViolation) throw securityViolation;
+            const isPhaserTimeout = error?.captureCode === 'PHASER_TIMEOUT' || error?.name === 'TimeoutError';
+            if (isPhaserTimeout) {
+                const diag = typeof page.evaluate === 'function'
+                    ? await Promise.race([
+                        page.evaluate(() => ({
+                            stage: window.__arenaPressureInitState?.stage ?? 'unknown',
+                            error: window.__arenaPressureInitState?.error ?? null,
+                            hidden: typeof document !== 'undefined' ? Boolean(document.hidden) : null
+                        })).catch(() => null),
+                        new Promise(resolve => setTimeout(() => resolve(null), 500))
+                    ])
+                    : null;
+                if (diag && typeof diag === 'object' && 'stage' in diag) {
+                    diagnostic(
+                        'PHASER_DIAG',
+                        `initStage=${String(diag.stage)} hidden=${String(diag.hidden)}`
+                        + (diag.error ? ` error=${String(diag.error).slice(0, 120)}` : '')
+                    );
+                }
                 throw fail('Capture timed out waiting for Phaser ready.', 'PHASER_TIMEOUT');
             }
+            if (error?.captureCode) throw error;
             throw error;
         }
         if (securityViolation) throw securityViolation;
@@ -215,6 +239,10 @@ export async function browserlessFunctionHandler({ page, context, startScreencas
             : waitResult;
         if (waitOutcome === 'notfound') {
             throw fail('Historical Arena Pressure match was not found.', 'MATCH_NOT_FOUND');
+        }
+        if (typeof waitOutcome === 'string' && waitOutcome.startsWith('init_error:')) {
+            const detail = waitOutcome.slice('init_error:'.length).slice(0, 160);
+            throw fail(`Arena Pressure initialization failed (${detail}).`, 'MATCH_LOAD_ERROR');
         }
         if (waitOutcome === 'error' || waitOutcome === 'capture_error') {
             throw fail('Arena Pressure capture page failed to load.', 'MATCH_LOAD_ERROR');
@@ -570,6 +598,9 @@ export async function browserlessMetadataHandler({ page, context }) {
     try {
         await page.setRequestInterception(true);
         page.on('request', requestHandler);
+        if (typeof page.bringToFront === 'function') {
+            await page.bringToFront();
+        }
         await page.setViewport({ width: context.width ?? 1280, height: context.height ?? 720, deviceScaleFactor: 1 });
 
         stage = 'NAVIGATION';

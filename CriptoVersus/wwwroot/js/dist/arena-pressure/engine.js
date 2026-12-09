@@ -9,16 +9,38 @@ import { ArenaParticleSystem } from './particles.js';
 import { TeamLogoRenderer } from './logos.js';
 import { deriveMicroMotionSeed, normalizeMicroMotionConfig } from './micro-motion.js';
 import { ArenaEnvironmentRenderer, MEME_ARENA_ASSET_KEYS, MEME_ARENA_ASSET_PATHS, normalizeArenaEnvironmentConfig, resolveFearGreedMood } from './arena-environment.js';
+function recordInitStage(stage, error = null) {
+    if (typeof window === 'undefined')
+        return;
+    window.__arenaPressureInitState = {
+        stage,
+        hidden: typeof document !== 'undefined' ? Boolean(document.hidden) : false,
+        error,
+        updatedAtMs: typeof performance !== 'undefined' ? Math.round(performance.now()) : Date.now()
+    };
+}
 export async function create(host, options = {}) {
     const phaserUrl = '/games/candle-battles/vendor/phaser-3.90.0.esm.min.js';
-    const wheelPackPromise = preloadWheelPack(options.spriteBaseUrl || '/games/arena-pressure/sprites/', options.spriteManifestUrl);
-    const Phaser = await import(phaserUrl);
-    const engine = new ArenaPressureEngine(host, options, Phaser, wheelPackPromise);
-    await engine.ready;
-    if (options.videoCapture) {
-        engine.installVideoCaptureControl();
+    try {
+        recordInitStage('wheel_preload_start');
+        const wheelPackPromise = preloadWheelPack(options.spriteBaseUrl || '/games/arena-pressure/sprites/', options.spriteManifestUrl);
+        recordInitStage('phaser_import_start');
+        const Phaser = await import(phaserUrl);
+        recordInitStage('phaser_boot');
+        const engine = new ArenaPressureEngine(host, options, Phaser, wheelPackPromise);
+        await engine.ready;
+        recordInitStage('engine_ready');
+        if (options.videoCapture) {
+            engine.installVideoCaptureControl();
+            recordInitStage('capture_control_ready');
+        }
+        return engine;
     }
-    return engine;
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        recordInitStage('error', message);
+        throw error;
+    }
 }
 function createPerfCollectorState() {
     return {
@@ -192,6 +214,7 @@ export class ArenaPressureEngine {
             },
             scene: {
                 preload() {
+                    recordInitStage('phaser_preload_start');
                     self.loadErrorHandler = (file) => {
                         if (self.isDisposed)
                             return;
@@ -262,7 +285,9 @@ export class ArenaPressureEngine {
                     }
                 },
                 create() {
+                    recordInitStage('phaser_scene_create');
                     if (loadFailure) {
+                        recordInitStage('error', loadFailure.message);
                         self.readyReject(loadFailure);
                         return;
                     }
@@ -293,6 +318,7 @@ export class ArenaPressureEngine {
                         self.hud = new ArenaPressureHud(this, self.options.labels || DEFAULT_LABELS, self.leftSymbol, self.rightSymbol);
                         self.installVisibilityGuard();
                         void self.wheel.ready.then(() => {
+                            recordInitStage('wheel_ready');
                             self.readyResolve();
                             if (!self.isDisposed && deferredPressureKeys.length > 0) {
                                 self.progressiveFileHandler = (key) => {
@@ -441,7 +467,7 @@ export class ArenaPressureEngine {
      * already throttles timers, but skipping scene work avoids background CPU use.
      */
     installVisibilityGuard() {
-        if (typeof document === 'undefined') {
+        if (typeof document === 'undefined' || this.options.videoCapture) {
             return;
         }
         this.visibilityHandler = () => {

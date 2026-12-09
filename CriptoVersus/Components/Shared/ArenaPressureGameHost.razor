@@ -573,7 +573,7 @@
 
             var moduleTask = _module is not null
                 ? Task.FromResult(_module)
-                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208h.js").AsTask();
+                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208i.js").AsTask();
             var shouldLoadHistory = !PreviewMode && ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc);
             var historyTask = shouldLoadHistory
                 ? LoadHistoryAsync(_lifetime.Token)

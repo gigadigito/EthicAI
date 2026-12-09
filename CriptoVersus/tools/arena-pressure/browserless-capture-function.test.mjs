@@ -903,3 +903,23 @@ test('browserlessMetadataFunction is self-contained, protects captureKey, and ex
         /unauthorized navigation/
     );
 });
+
+test('browserlessFunctionHandler brings target page to front and propagates explicit init_error instead of PHASER_TIMEOUT', async () => {
+    const broughtToFront = [];
+    const page = new FakeSegmentPage({ waitOutcome: 'init_error:arena_pressure_manifest_503' });
+    page.bringToFront = async () => { broughtToFront.push(Date.now()); };
+
+    await captureDiagnostics(async () => {
+        await assert.rejects(
+            browserlessFunctionHandler({
+                page,
+                context: context(),
+                startScreencast() {},
+                stopScreencast() {}
+            }),
+            error => error.captureCode === 'MATCH_LOAD_ERROR'
+                && /arena_pressure_manifest_503/.test(error.message)
+        );
+    });
+    assert.equal(broughtToFront.length, 1, 'must call page.bringToFront() before navigation');
+});

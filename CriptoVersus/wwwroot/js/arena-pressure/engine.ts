@@ -43,22 +43,50 @@ import {
     resolveFearGreedMood
 } from './arena-environment.js';
 
+export interface ArenaPressureInitState {
+    stage: string;
+    hidden: boolean;
+    error: string | null;
+    updatedAtMs: number;
+}
+
+function recordInitStage(stage: string, error: string | null = null): void {
+    if (typeof window === 'undefined') return;
+    window.__arenaPressureInitState = {
+        stage,
+        hidden: typeof document !== 'undefined' ? Boolean(document.hidden) : false,
+        error,
+        updatedAtMs: typeof performance !== 'undefined' ? Math.round(performance.now()) : Date.now()
+    };
+}
+
 export async function create(
     host: HTMLElement,
     options: ArenaPressureOptions = {}
 ): Promise<ArenaPressureEngine> {
     const phaserUrl = '/games/candle-battles/vendor/phaser-3.90.0.esm.min.js';
-    const wheelPackPromise = preloadWheelPack(
-        options.spriteBaseUrl || '/games/arena-pressure/sprites/',
-        options.spriteManifestUrl
-    );
-    const Phaser: typeof PhaserTypes = await import(phaserUrl);
-    const engine = new ArenaPressureEngine(host, options, Phaser, wheelPackPromise);
-    await engine.ready;
-    if (options.videoCapture) {
-        engine.installVideoCaptureControl();
+    try {
+        recordInitStage('wheel_preload_start');
+        const wheelPackPromise = preloadWheelPack(
+            options.spriteBaseUrl || '/games/arena-pressure/sprites/',
+            options.spriteManifestUrl
+        );
+        recordInitStage('phaser_import_start');
+        const Phaser: typeof PhaserTypes = await import(phaserUrl);
+        recordInitStage('phaser_boot');
+        const engine = new ArenaPressureEngine(host, options, Phaser, wheelPackPromise);
+        await engine.ready;
+        recordInitStage('engine_ready');
+        if (options.videoCapture) {
+            engine.installVideoCaptureControl();
+            recordInitStage('capture_control_ready');
+        }
+        return engine;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        recordInitStage('error', message);
+        throw error;
     }
-    return engine;
 }
 
 type CaptureStatus = 'ready' | 'recording' | 'completed' | 'error';
@@ -166,6 +194,7 @@ function summarizeValues(values: number[]): { avg: number; p50: number; p95: num
 declare global {
     interface Window {
         __arenaPressureCapture?: ArenaPressureCaptureControl;
+        __arenaPressureInitState?: ArenaPressureInitState;
     }
 }
 
@@ -360,6 +389,7 @@ export class ArenaPressureEngine {
             },
             scene: {
                 preload(this: PhaserTypes.Scene) {
+                    recordInitStage('phaser_preload_start');
                     self.loadErrorHandler = (file: PhaserTypes.Loader.File) => {
                         if (self.isDisposed) return;
                         const key = file?.key;
@@ -431,7 +461,9 @@ export class ArenaPressureEngine {
                     }
                 },
                 create(this: PhaserTypes.Scene) {
+                    recordInitStage('phaser_scene_create');
                     if (loadFailure) {
+                        recordInitStage('error', loadFailure.message);
                         self.readyReject(loadFailure);
                         return;
                     }
@@ -497,6 +529,7 @@ export class ArenaPressureEngine {
                         self.installVisibilityGuard();
                         void self.wheel.ready.then(
                             () => {
+                                recordInitStage('wheel_ready');
                                 self.readyResolve();
                                 if (!self.isDisposed && deferredPressureKeys.length > 0) {
                                     self.progressiveFileHandler = (key: string) => {
@@ -711,7 +744,7 @@ export class ArenaPressureEngine {
      * already throttles timers, but skipping scene work avoids background CPU use.
      */
     private installVisibilityGuard(): void {
-        if (typeof document === 'undefined') {
+        if (typeof document === 'undefined' || this.options.videoCapture) {
             return;
         }
 
