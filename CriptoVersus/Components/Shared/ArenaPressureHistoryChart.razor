@@ -1,0 +1,200 @@
+@using CriptoVersus.Web.Services
+@inject LocalizationService L
+@inject StaticAssetVersionService AssetVersions
+@inject IJSRuntime JS
+@inject ILogger<ArenaPressureHistoryChart> Logger
+@implements IAsyncDisposable
+
+<section class="ap-card ap-chart-card" aria-label="@T("pressureEvolution")">
+    <div class="ap-card__header ap-chart-card__header">
+        <div class="ap-card__title-group">
+            <span class="ap-card__icon ap-card__icon--chart" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 3v18h18" />
+                    <path d="M7 14l4-4 4 3 5-6" />
+                </svg>
+            </span>
+            <h2 class="ap-card__heading">@T("pressureEvolution")</h2>
+        </div>
+
+        <div class="ap-chart-card__legend" aria-label="@($"{LeftSymbol} / {RightSymbol}")">
+            <span class="ap-legend-pill">
+                <span class="ap-dot ap-dot--left" aria-hidden="true"></span>
+                <span>@LeftSymbol</span>
+                <strong class="ap-num ap-text-left">@CurrentLeftPercent%</strong>
+            </span>
+            <span class="ap-legend-pill">
+                <span class="ap-dot ap-dot--right" aria-hidden="true"></span>
+                <span>@RightSymbol</span>
+                <strong class="ap-num ap-text-right">@CurrentRightPercent%</strong>
+            </span>
+        </div>
+    </div>
+
+    @if (Samples.Count >= 2)
+    {
+        <div class="ap-chart__canvas" @ref="_container"></div>
+    }
+    else
+    {
+        <div class="ap-chart__empty" role="status">
+            <span>@T("chartUnavailable")</span>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<ArenaPressureObservedSample> Samples { get; set; } = [];
+    [Parameter] public string LeftSymbol { get; set; } = "--";
+    [Parameter] public string RightSymbol { get; set; } = "--";
+    [Parameter] public int CurrentLeftPercent { get; set; } = 50;
+    [Parameter] public int CurrentRightPercent { get; set; } = 50;
+    [Parameter] public double? PlayheadSeconds { get; set; }
+    [Parameter] public double? TotalDurationSeconds { get; set; }
+    [Parameter] public string Culture { get; set; } = AppCultureService.DefaultRouteCulture;
+
+    private ElementReference _container;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _chart;
+    private bool _initializing;
+    private bool _disposed;
+    private string _lastPayloadKey = string.Empty;
+    private double? _lastPlayhead;
+
+    private string T(string key) => L.T($"arenaPressure.{key}", Culture);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed)
+            return;
+
+        if (Samples.Count < 2)
+        {
+            await DisposeChartAsync();
+            return;
+        }
+
+        if (_chart is null && !_initializing)
+        {
+            _initializing = true;
+            try
+            {
+                var moduleUrl = AssetVersions.VersionedUrl("/js/dist/arena-pressure/dashboard-chart.js");
+                _module ??= await JS.InvokeAsync<IJSObjectReference>("import", moduleUrl);
+                if (_disposed || Samples.Count < 2)
+                    return;
+
+                var payload = BuildPayload();
+                _chart = await _module.InvokeAsync<IJSObjectReference>("createPressureHistoryChart", _container, payload);
+                _lastPayloadKey = BuildPayloadKey();
+                _lastPlayhead = PlayheadSeconds;
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Arena Pressure dashboard chart initialization failed.");
+            }
+            finally
+            {
+                _initializing = false;
+            }
+            return;
+        }
+
+        if (_chart is not null)
+        {
+            var key = BuildPayloadKey();
+            try
+            {
+                if (!string.Equals(key, _lastPayloadKey, StringComparison.Ordinal))
+                {
+                    await _chart.InvokeVoidAsync("update", BuildPayload());
+                    _lastPayloadKey = key;
+                    _lastPlayhead = PlayheadSeconds;
+                }
+                else if (PlayheadSeconds != _lastPlayhead)
+                {
+                    await _chart.InvokeVoidAsync("setPlayhead", PlayheadSeconds);
+                    _lastPlayhead = PlayheadSeconds;
+                }
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+    }
+
+    private string BuildPayloadKey()
+    {
+        var first = Samples[0];
+        var last = Samples[^1];
+        return $"{Samples.Count}|{first.TimestampUtc.ToUnixTimeMilliseconds()}|{last.TimestampUtc.ToUnixTimeMilliseconds()}|{last.LeftPercent}|{LeftSymbol}|{RightSymbol}|{Culture}";
+    }
+
+    private object BuildPayload()
+    {
+        return new
+        {
+            leftSymbol = LeftSymbol,
+            rightSymbol = RightSymbol,
+            culture = Culture,
+            playheadSeconds = PlayheadSeconds,
+            totalDurationSeconds = TotalDurationSeconds,
+            points = Samples.Select(s => new
+            {
+                t = s.SecondsFromStart,
+                utcMs = s.TimestampUtc.ToUnixTimeMilliseconds(),
+                l = s.LeftPercent,
+                r = s.RightPercent
+            }).ToArray(),
+            labels = new
+            {
+                equilibrium = T("equilibriumLine"),
+                advantageUnit = T("percentagePointsUnit"),
+                utcLabel = T("utcLabel"),
+                replayLabel = T("replayPosition")
+            }
+        };
+    }
+
+    private async Task DisposeChartAsync()
+    {
+        var chart = _chart;
+        _chart = null;
+        _lastPayloadKey = string.Empty;
+        _lastPlayhead = null;
+        if (chart is not null)
+        {
+            try
+            {
+                await chart.InvokeVoidAsync("dispose");
+                await chart.DisposeAsync();
+            }
+            catch (JSDisconnectedException) { }
+            catch (InvalidOperationException) { }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        await DisposeChartAsync();
+
+        var module = _module;
+        _module = null;
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+            catch (InvalidOperationException) { }
+        }
+    }
+}

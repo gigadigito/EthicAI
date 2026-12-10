@@ -337,9 +337,18 @@
 
 <style>
     .arena-pressure-page {
-        max-width: 1440px;
-        margin: 0 auto;
-        padding: 1rem 0.75rem 2rem;
+        width: 100%;
+        max-width: min(1880px, calc(100vw - 24px));
+        margin-inline: auto;
+        padding: 0 12px 1.25rem;
+        box-sizing: border-box;
+    }
+
+    @@media (max-width: 760px) {
+        .arena-pressure-page {
+            max-width: 100%;
+            padding: 0 4px 1rem;
+        }
     }
 
     .arena-pressure-page--video-capture {

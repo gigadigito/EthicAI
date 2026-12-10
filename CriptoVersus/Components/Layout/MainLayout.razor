@@ -392,7 +392,7 @@ else
     private IJSObjectReference? _cultureModule;
     private IJSObjectReference? _appVersionModule;
     private DotNetObjectReference<MainLayout>? _walletObserverRef;
-    private string CurrentCulture => AppCulture.GetCurrentRouteCulture(Nav);
+    private string CurrentCulture => AppCulture.ResolveNavigationCulture(Nav, HttpContextAccessor.HttpContext);
     private bool _interactiveChromeReady;
     private bool _showPostLoginPrompt;
     private bool _isAuthorizedVideoCapture;

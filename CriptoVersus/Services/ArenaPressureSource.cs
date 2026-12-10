@@ -165,6 +165,193 @@ public static class ArenaPressureSource
         return Decimate(points, MaxHistorySamples);
     }
 
+    /// <summary>
+    /// Builds the observed-only pressure timeline from actual recorded score events and
+    /// metric snapshots without extrapolating periods that lack historical coverage.
+    /// </summary>
+    public static ArenaPressureObservedHistory BuildObservedHistory(
+        MatchDto match,
+        IReadOnlyList<MatchScoreEventDto>? events,
+        IReadOnlyList<MatchMetricSnapshotDto>? snapshots,
+        DateTimeOffset? nowUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+
+        var scored = (events ?? [])
+            .Where(x => x is not null)
+            .OrderBy(x => x.EventTimeUtc)
+            .ThenBy(x => x.EventSequence)
+            .ThenBy(x => x.MatchScoreEventId)
+            .ToList();
+
+        var captured = (snapshots ?? [])
+            .Where(x => x is not null)
+            .OrderBy(x => x.CapturedAtUtc)
+            .ThenBy(x => x.MatchMetricSnapshotId)
+            .ToList();
+
+        var startUtc = ResolveStartUtc(match, scored, captured);
+        var matchStartOffset = new DateTimeOffset(startUtc, TimeSpan.Zero);
+
+        var endUtc = match.EndTime is { } endTime
+            ? AsUtc(endTime)
+            : ResolveEndUtc(match, scored, captured);
+
+        if (nowUtc.HasValue && match.EndTime is null && nowUtc.Value.UtcDateTime > endUtc)
+            endUtc = nowUtc.Value.UtcDateTime;
+
+        if (endUtc < startUtc)
+            endUtc = startUtc;
+
+        var rawCount = scored.Count + captured.Count;
+        if (rawCount == 0)
+        {
+            return new ArenaPressureObservedHistory(
+                Samples: [],
+                MatchStartUtc: matchStartOffset,
+                FirstObservedSeconds: null,
+                LastObservedSeconds: null,
+                CoveredSeconds: 0d,
+                IsPartial: true,
+                RawSourceRecordCount: 0);
+        }
+
+        var eventRows = new List<ScoreRow>(scored.Count);
+        var totalsA = 0;
+        var totalsB = 0;
+        foreach (var scoreEvent in scored)
+        {
+            var isTeamA = ResolveIsTeamA(scoreEvent, match);
+            var eventPoints = Math.Max(0, scoreEvent.Points);
+            if (isTeamA) totalsA += eventPoints;
+            else totalsB += eventPoints;
+            eventRows.Add(new ScoreRow(AsUtc(scoreEvent.EventTimeUtc), isTeamA, eventPoints));
+        }
+
+        var baseA = Math.Max(0, match.ScoreA - totalsA);
+        var baseB = Math.Max(0, match.ScoreB - totalsB);
+
+        var variationA = BuildVariationSeries(match.TeamA, match.PctA, captured, scored);
+        var variationB = BuildVariationSeries(match.TeamB, match.PctB, captured, scored);
+
+        var realStampsUtc = new SortedSet<DateTime>();
+        foreach (var row in eventRows)
+            realStampsUtc.Add(ClampToRange(row.AtUtc, startUtc, endUtc));
+        foreach (var snapshot in captured)
+            realStampsUtc.Add(ClampToRange(AsUtc(snapshot.CapturedAtUtc), startUtc, endUtc));
+
+        var samples = new List<ArenaPressureObservedSample>(realStampsUtc.Count);
+        var runningA = baseA;
+        var runningB = baseB;
+        var eventIndex = 0;
+
+        foreach (var atUtc in realStampsUtc)
+        {
+            while (eventIndex < eventRows.Count && eventRows[eventIndex].AtUtc <= atUtc)
+            {
+                if (eventRows[eventIndex].IsTeamA) runningA += eventRows[eventIndex].Points;
+                else runningB += eventRows[eventIndex].Points;
+                eventIndex++;
+            }
+
+            var pctA = variationA.Resolve(atUtc);
+            var pctB = variationB.Resolve(atUtc);
+
+            var identity = TvFieldPositionService.BuildPossessionInputs(
+                match.TeamA,
+                match.TeamB,
+                runningA,
+                runningB,
+                pctA,
+                pctB,
+                hotMatch: null);
+            var pair = NormalizePair(identity.PossessionA, identity.PossessionB);
+            var seconds = Math.Round(ToSeconds(startUtc, atUtc), 3);
+            samples.Add(new ArenaPressureObservedSample(
+                seconds,
+                new DateTimeOffset(atUtc, TimeSpan.Zero),
+                pair.Left,
+                pair.Right));
+        }
+
+        double? firstObserved = samples.Count > 0 ? samples[0].SecondsFromStart : null;
+        double? lastObserved = samples.Count > 0 ? samples[^1].SecondsFromStart : null;
+        var coveredSeconds = samples.Count >= 2
+            ? Math.Max(0d, samples[^1].SecondsFromStart - samples[0].SecondsFromStart)
+            : 0d;
+
+        var isFinished = string.Equals(match.Status?.Trim(), "Completed", StringComparison.OrdinalIgnoreCase)
+                         && match.EndTime.HasValue;
+        var missingTail = isFinished && match.StartTime.HasValue && match.EndTime.HasValue && lastObserved.HasValue
+            && ((AsUtc(match.EndTime.Value) - AsUtc(match.StartTime.Value)).TotalSeconds - lastObserved.Value) > 60d;
+
+        var isPartial = samples.Count < 2
+                        || coveredSeconds <= 0d
+                        || !isFinished
+                        || (firstObserved.HasValue && firstObserved.Value > 60d)
+                        || missingTail;
+
+        return new ArenaPressureObservedHistory(
+            Samples: samples,
+            MatchStartUtc: matchStartOffset,
+            FirstObservedSeconds: firstObserved,
+            LastObservedSeconds: lastObserved,
+            CoveredSeconds: coveredSeconds,
+            IsPartial: isPartial,
+            RawSourceRecordCount: rawCount);
+    }
+
+    /// <summary>
+    /// Appends a real-time observed pressure point to an existing observed timeline without
+    /// altering or synthesizing historical samples.
+    /// </summary>
+    public static IReadOnlyList<ArenaPressureObservedSample> AppendLiveSample(
+        IReadOnlyList<ArenaPressureObservedSample>? existing,
+        DateTimeOffset matchStartUtc,
+        DateTimeOffset sampleUtc,
+        int leftPercent,
+        int maxSamples = 1500)
+    {
+        var clampedLeft = Math.Clamp(leftPercent, 0, 100);
+        var clampedRight = 100 - clampedLeft;
+        var utc = sampleUtc.ToUniversalTime();
+        var seconds = Math.Max(0d, Math.Round((utc - matchStartUtc.ToUniversalTime()).TotalSeconds, 3));
+        var next = new ArenaPressureObservedSample(seconds, utc, clampedLeft, clampedRight);
+
+        if (existing is null || existing.Count == 0)
+            return [next];
+
+        var last = existing[^1];
+        if (utc < last.TimestampUtc)
+            return existing;
+
+        var list = new List<ArenaPressureObservedSample>(existing.Count + 1);
+        list.AddRange(existing);
+
+        if (utc == last.TimestampUtc)
+        {
+            if (last.LeftPercent == clampedLeft)
+                return existing;
+            list[^1] = next;
+        }
+        else
+        {
+            list.Add(next);
+        }
+
+        if (maxSamples >= 2 && list.Count > maxSamples)
+        {
+            var decimated = new List<ArenaPressureObservedSample>(maxSamples) { list[0] };
+            var step = (list.Count - 1) / (double)(maxSamples - 1);
+            for (var i = 1; i < maxSamples - 1; i++)
+                decimated.Add(list[(int)Math.Round(i * step)]);
+            decimated.Add(list[^1]);
+            return decimated;
+        }
+
+        return list;
+    }
+
     private static bool ResolveIsTeamA(MatchScoreEventDto scoreEvent, MatchDto match)
     {
         if (scoreEvent.TeamId != 0 && match.TeamAId != 0 && match.TeamBId != 0)
@@ -311,3 +498,24 @@ public static class ArenaPressureSource
 /// the match start so the game can replay it against a clock.
 /// </summary>
 public sealed record ArenaPressureHistoryPoint(double SecondsFromStart, int LeftPercent);
+
+/// <summary>
+/// One real observed Arena Pressure sample with its authoritative UTC timestamp.
+/// </summary>
+public sealed record ArenaPressureObservedSample(
+    double SecondsFromStart,
+    DateTimeOffset TimestampUtc,
+    int LeftPercent,
+    int RightPercent);
+
+/// <summary>
+/// Real observed pressure history without synthetic endpoint extrapolation.
+/// </summary>
+public sealed record ArenaPressureObservedHistory(
+    IReadOnlyList<ArenaPressureObservedSample> Samples,
+    DateTimeOffset? MatchStartUtc,
+    double? FirstObservedSeconds,
+    double? LastObservedSeconds,
+    double CoveredSeconds,
+    bool IsPartial,
+    int RawSourceRecordCount);

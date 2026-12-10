@@ -6,6 +6,9 @@
 @using DTOs
 @inject IWebHostEnvironment Environment
 @inject IConfiguration Configuration
+@inject AppCultureService AppCulture
+@inject NavigationManager Nav
+@inject IHttpContextAccessor HttpContextAccessor
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
@@ -16,7 +19,16 @@
 {
     <main class="arena-dev">
         <div class="arena-dev__preview" style="@PreviewStyle" @ref="_previewElement">
-            <ArenaPressureGameHost @key="_cycleGeneration" PreviewMode="true" PreviewLeftPressure="@Simulator.LeftPercent" PreviewMatch="@PreviewMatch" PreviewNowUtc="@Simulator.NowUtc" PreviewMicroMotion="@CurrentMicroMotion" PreviewEnvironment="@CurrentEnvironment" PreviewSeed="@_seed" Culture="pt-BR" />
+            <ArenaPressureGameHost @key="_cycleGeneration"
+                                   PreviewMode="true"
+                                   PreviewLeftPressure="@Simulator.LeftPercent"
+                                   PreviewMatch="@PreviewMatch"
+                                   PreviewNowUtc="@Simulator.NowUtc"
+                                   PreviewMicroMotion="@CurrentMicroMotion"
+                                   PreviewEnvironment="@CurrentEnvironment"
+                                   PreviewSeed="@_seed"
+                                   PreviewObservedSamples="@_previewSamples"
+                                   Culture="@ActiveCulture" />
         </div>
         <details class="arena-dev__panel" open>
             <summary>Controles DEV</summary>
@@ -182,6 +194,8 @@
     private string _diagnostics = "Aguardando canvas";
     private MatchDto? _cachedPreviewMatch;
     private (string Status, DateTimeOffset StartUtc, int DurationMinutes, DateTimeOffset? EndUtc, int? WinnerSide, int ScoreA, int ScoreB) _cachedPreviewMatchKey;
+    private IReadOnlyList<ArenaPressureObservedSample> _previewSamples = [];
+    private string ActiveCulture => AppCulture.ResolveNavigationCulture(Nav, HttpContextAccessor.HttpContext);
     private bool _mmEnabled = true;
     private bool _freezePressure;
     private double _mmGlobalIntensity = 1.0;
@@ -274,11 +288,26 @@
         }
     }
     private void SetDuration(ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var minutes)) Simulator.SetDuration(minutes); }
-    private void NearEnd() { Simulator.Advance(Simulator.StartUtc.AddMinutes(Simulator.DurationMinutes) - Simulator.NowUtc - TimeSpan.FromSeconds(10)); Simulator.SetPressure(80, 20); }
-    private void StartMatch() { Simulator.Start(); _cycleGeneration++; }
-    private void ResetLifecycle() { Simulator.ResetLifecycle(); _playing = false; _cycleGeneration++; }
+    private void NearEnd() { Simulator.Advance(Simulator.StartUtc.AddMinutes(Simulator.DurationMinutes) - Simulator.NowUtc - TimeSpan.FromSeconds(10)); Simulator.SetPressure(80, 20); RecordPreviewSample(); }
+    private void StartMatch() { Simulator.Start(); ResetPreviewSamples(); _cycleGeneration++; }
+    private void ResetLifecycle() { Simulator.ResetLifecycle(); ResetPreviewSamples(); _playing = false; _cycleGeneration++; }
 
-    protected override void OnInitialized() => _loop = RunAsync(_lifetime.Token);
+    private void RecordPreviewSample()
+    {
+        _previewSamples = ArenaPressureSource.AppendLiveSample(_previewSamples, Simulator.StartUtc, Simulator.NowUtc, Simulator.LeftPercent);
+    }
+
+    private void ResetPreviewSamples()
+    {
+        _previewSamples = [];
+        RecordPreviewSample();
+    }
+
+    protected override void OnInitialized()
+    {
+        ResetPreviewSamples();
+        _loop = RunAsync(_lifetime.Token);
+    }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && Allowed)
@@ -317,6 +346,7 @@
                 if (!_automatic || _freezePressure) { await InvokeAsync(StateHasChanged); continue; }
                 accumulated += speedValue;
                 while (accumulated >= 1) { Simulator.TickOnce(); accumulated--; }
+                RecordPreviewSample();
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -324,16 +354,17 @@
     }
     private void TogglePlay() => _playing = !_playing;
     private void Reset() { Simulator.Reset(_seed, _scenario); ResetLifecycle(); }
-    private void Step() { Simulator.Advance(TimeSpan.FromMilliseconds(ArenaPressurePreviewSimulator.TickMilliseconds)); Simulator.TickOnce(); }
-    private void Set(int buy, int sell) => Simulator.SetPressure(buy, sell);
+    private void Step() { Simulator.Advance(TimeSpan.FromMilliseconds(ArenaPressurePreviewSimulator.TickMilliseconds)); Simulator.TickOnce(); RecordPreviewSample(); }
+    private void Set(int buy, int sell) { Simulator.SetPressure(buy, sell); RecordPreviewSample(); }
     private void SetBuy(ChangeEventArgs e) => Set(int.Parse(e.Value?.ToString() ?? "50"), Simulator.Sell);
     private void SetSell(ChangeEventArgs e) => Set(Simulator.Buy, int.Parse(e.Value?.ToString() ?? "50"));
-    private void Order(bool buy, int quantity = 12) => Simulator.Order(buy, quantity);
+    private void Order(bool buy, int quantity = 12) { Simulator.Order(buy, quantity); RecordPreviewSample(); }
     private void Reverse() => Set(Simulator.Sell, Simulator.Buy);
     private void SelectStatePreset(int buy, int sell)
     {
         _freezePressure = true;
         Simulator.SetPressure(buy, sell);
+        RecordPreviewSample();
     }
     private void ResetMicroMotionDefaults()
     {
