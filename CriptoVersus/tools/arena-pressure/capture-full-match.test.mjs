@@ -319,3 +319,171 @@ test('real FFmpeg/FFprobe: --max-segments partial validation preserves full-matc
         await rm(outDir, { recursive: true, force: true });
     }
 });
+
+test('real FFmpeg/FFprobe: retries transient NAV_TIMEOUT HTTP 400 on metadata probe with backoff and succeeds', { skip: !FFMPEG_AVAILABLE }, async () => {
+    const outDir = await mkdtemp(join(tmpdir(), 'arena-pressure-meta-retry-'));
+    const sleepCalls = [];
+    const logs = [];
+    const originalFetch = globalThis.fetch;
+    let fetchCount = 0;
+
+    try {
+        globalThis.fetch = async () => {
+            fetchCount += 1;
+            if (fetchCount === 1) {
+                return new Response('Metadata probe timed out during navigation.', { status: 400 });
+            }
+            return new Response(JSON.stringify({
+                data: {
+                    found: true,
+                    pageError: false,
+                    isFinished: true,
+                    officialResult: 'right',
+                    historyPoints: 120,
+                    historySpanSeconds: 1800,
+                    leftSymbol: 'NIL',
+                    rightSymbol: 'CRCLB',
+                    supportsSegmentedCapture: true
+                }
+            }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+
+        const report = await runFullMatchCapture({
+            matchId: 48672,
+            targetDurationSeconds: 10,
+            segmentDurationSeconds: 5,
+            maxSegments: 1,
+            width: 320,
+            height: 180,
+            fps: 30,
+            tailPadSeconds: 0.2,
+            maxRetries: 2,
+            outputRoot: outDir,
+            runId: 'metaretry01',
+            browserlessBaseUrl: new URL('http://127.0.0.1:3000'),
+            allowedCaptureOrigin: new URL('https://criptoversus.com'),
+            captureKey: 'secret-capture-key-test',
+            secrets: ['secret-capture-key-test'],
+            ffmpeg: FFMPEG,
+            ffprobe: FFPROBE,
+            sleep: async ms => { sleepCalls.push(ms); },
+            onLog: line => logs.push(line),
+            captureSegmentWebm: async ({ outputWebmPartialPath }) => {
+                await generateStreamingWebm(outputWebmPartialPath, 5.2, 320, 180);
+            }
+        });
+
+        assert.equal(fetchCount, 2);
+        assert.deepEqual(sleepCalls, [2000]);
+        assert.equal(report.status, 'validated');
+        assert.ok(logs.some(line => line.includes('[FULL_MATCH:METADATA_RETRY]') && line.includes('code=NAV_TIMEOUT')));
+        assert.equal(logs.some(line => line.includes('secret-capture-key-test')), false);
+    } finally {
+        globalThis.fetch = originalFetch;
+        await rm(outDir, { recursive: true, force: true });
+    }
+});
+
+test('real FFmpeg/FFprobe: permanent metadata errors do not retry and emit safe redacted diagnostics', { skip: !FFMPEG_AVAILABLE }, async () => {
+    const outDir = await mkdtemp(join(tmpdir(), 'arena-pressure-meta-perm-'));
+    const secret = 'perm-secret-key-555';
+    const logs = [];
+    let metadataCalls = 0;
+
+    try {
+        await assert.rejects(
+            runFullMatchCapture({
+                matchId: 48614,
+                targetDurationSeconds: 10,
+                segmentDurationSeconds: 5,
+                maxRetries: 2,
+                outputRoot: outDir,
+                secrets: [secret],
+                ffmpeg: FFMPEG,
+                ffprobe: FFPROBE,
+                sleep: async () => { throw new Error('sleep must not be called for non-retryable errors'); },
+                onLog: line => logs.push(line),
+                fetchMetadata: async () => {
+                    metadataCalls += 1;
+                    const err = new Error(`Metadata probe blocked an unauthorized navigation using ${secret}`);
+                    err.code = 'UNAUTHORIZED_NAVIGATION';
+                    err.retryable = false;
+                    throw err;
+                },
+                captureSegmentWebm: async () => {}
+            }),
+            error => error.code === 'UNAUTHORIZED_NAVIGATION'
+        );
+
+        assert.equal(metadataCalls, 1);
+        const diagLine = logs.find(line => line.includes('[FULL_MATCH:DIAGNOSTICS]'));
+        assert.ok(diagLine, 'expected [FULL_MATCH:DIAGNOSTICS] line');
+        const parsed = JSON.parse(diagLine.slice(diagLine.indexOf('{')));
+        assert.equal(parsed.attemptedMatchId, 48614);
+        assert.equal(parsed.captureExitCode, 1);
+        assert.equal(parsed.captureErrorCode, 'UNAUTHORIZED_NAVIGATION');
+        assert.equal(parsed.captureStage, 'METADATA');
+        assert.equal(parsed.retryable, false);
+        assert.ok(typeof parsed.logPath === 'string' && parsed.logPath.length > 0);
+        assert.equal(logs.some(line => line.includes(secret)), false);
+    } finally {
+        await rm(outDir, { recursive: true, force: true });
+    }
+});
+
+test('real FFmpeg/FFprobe: shared global Browserless lock prevents concurrent capture and releases on exit', { skip: !FFMPEG_AVAILABLE }, async () => {
+    const outDir = await mkdtemp(join(tmpdir(), 'arena-pressure-shared-lock-'));
+    const sharedLockPath = join(outDir, 'global-browserless.lock');
+    await writeFile(sharedLockPath, JSON.stringify({ owner: 'candle-battle', matchId: 48692 }), 'utf8');
+
+    try {
+        await assert.rejects(
+            runFullMatchCapture({
+                matchId: 48672,
+                outputRoot: join(outDir, 'ap-1'),
+                sharedLockPath,
+                sharedLockWaitMs: 0,
+                ffmpeg: FFMPEG,
+                ffprobe: FFPROBE,
+                fetchMetadata: async () => { throw new Error('fetchMetadata must not run while shared lock is busy'); },
+                captureSegmentWebm: async () => {}
+            }),
+            error => error.code === 'CAPTURE_LOCKED' && error.retryable === true
+        );
+
+        await rm(sharedLockPath, { force: true });
+
+        const report = await runFullMatchCapture({
+            matchId: 48672,
+            targetDurationSeconds: 10,
+            segmentDurationSeconds: 5,
+            maxSegments: 1,
+            width: 320,
+            height: 180,
+            fps: 30,
+            tailPadSeconds: 0.2,
+            outputRoot: join(outDir, 'ap-2'),
+            runId: 'lockrelease01',
+            sharedLockPath,
+            ffmpeg: FFMPEG,
+            ffprobe: FFPROBE,
+            fetchMetadata: async () => ({
+                found: true,
+                pageError: false,
+                isFinished: true,
+                officialResult: 'right',
+                historyPoints: 100,
+                historySpanSeconds: 600,
+                supportsSegmentedCapture: true
+            }),
+            captureSegmentWebm: async ({ outputWebmPartialPath }) => {
+                await generateStreamingWebm(outputWebmPartialPath, 5.2, 320, 180);
+            }
+        });
+
+        assert.equal(report.status, 'validated');
+        assert.equal(await fileExists(sharedLockPath), false, 'shared lock must be released after completion');
+    } finally {
+        await rm(outDir, { recursive: true, force: true });
+    }
+});

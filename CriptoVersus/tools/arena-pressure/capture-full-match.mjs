@@ -50,6 +50,20 @@ const NON_RETRYABLE_CODES = new Set([
     'OUTPUT_EXISTS'
 ]);
 
+const RETRYABLE_TRANSIENT_CODES = new Set([
+    'NAV_TIMEOUT',
+    'PHASER_TIMEOUT',
+    'BUDGET_EXHAUSTED',
+    'METADATA_TIMEOUT',
+    'METADATA_INVALID_JSON',
+    'SCREENCAST_TIMEOUT',
+    'SEGMENT_HTTP_TIMEOUT',
+    'SEGMENT_SEEK_TIMEOUT',
+    'UNEXPECTED_CONTENT_TYPE'
+]);
+
+const DEFAULT_SHARED_LOCK_STALE_MS = 15 * 60 * 1000;
+
 const toolRoot = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(toolRoot, '..', '..', '..');
 const defaultOutputRoot = resolve(repositoryRoot, '.codex-artifacts-local', 'arena-pressure');
@@ -120,8 +134,15 @@ async function writeJsonAtomic(filePath, value) {
 }
 
 function extractCaptureCodeFromText(text) {
-    const match = String(text ?? '').match(/\b(TARGET_CONTRACT|SEGMENT_CONTRACT|UNAUTHORIZED_NAVIGATION|MATCH_UNAVAILABLE|MATCH_NOT_FOUND|MATCH_LOAD_ERROR|MATCH_NOT_FINISHED|MATCH_CANCELLED|HISTORY_UNAVAILABLE|HISTORY_DURATION_MISMATCH|CAPTURE_CONTRACT_OUTDATED|SEGMENT_SEEK_TIMEOUT|SEGMENT_SEEK_FAILED|REPLAY_START_FAILED|REPLAY_CLOCK|REPLAY_END_NOT_REACHED|NAV_TIMEOUT|PHASER_TIMEOUT|SCREENCAST_TIMEOUT|BUDGET_EXHAUSTED)\b/);
-    return match ? match[1] : null;
+    const raw = String(text ?? '');
+    const match = raw.match(/\b(TARGET_CONTRACT|SEGMENT_CONTRACT|UNAUTHORIZED_NAVIGATION|MATCH_UNAVAILABLE|MATCH_NOT_FOUND|MATCH_LOAD_ERROR|MATCH_NOT_FINISHED|MATCH_CANCELLED|HISTORY_UNAVAILABLE|HISTORY_DURATION_MISMATCH|CAPTURE_CONTRACT_OUTDATED|SEGMENT_SEEK_TIMEOUT|SEGMENT_SEEK_FAILED|REPLAY_START_FAILED|REPLAY_CLOCK|REPLAY_END_NOT_REACHED|NAV_TIMEOUT|PHASER_TIMEOUT|SCREENCAST_TIMEOUT|BUDGET_EXHAUSTED|CAPTURE_LOCKED)\b/);
+    if (match) return match[1];
+    if (/Metadata probe timed out during navigation|Capture timed out during navigation/i.test(raw)) return 'NAV_TIMEOUT';
+    if (/Metadata probe timed out waiting for Phaser ready|Capture timed out waiting for Phaser ready/i.test(raw)) return 'PHASER_TIMEOUT';
+    if (/Metadata budget exhausted|Capture budget exhausted/i.test(raw)) return 'BUDGET_EXHAUSTED';
+    if (/blocked an unauthorized navigation|Unauthorized navigation/i.test(raw)) return 'UNAUTHORIZED_NAVIGATION';
+    if (/Historical Arena Pressure match was not found|could not be loaded/i.test(raw)) return 'MATCH_UNAVAILABLE';
+    return null;
 }
 
 function buildTargetNavigation(allowedOriginUrl, culture, matchId) {
@@ -186,7 +207,11 @@ async function defaultFetchMetadata({
         const safeBody = redactSecret(rawText, secrets);
         if (!response.ok) {
             const extractedCode = extractCaptureCodeFromText(safeBody) ?? 'METADATA_HTTP_ERROR';
-            const retryable = !NON_RETRYABLE_CODES.has(extractedCode) && (response.status >= 500 || response.status === 429 || response.status === 408);
+            const retryable = !NON_RETRYABLE_CODES.has(extractedCode)
+                && (RETRYABLE_TRANSIENT_CODES.has(extractedCode)
+                    || response.status >= 500
+                    || response.status === 429
+                    || response.status === 408);
             throw createOrchestratorError(
                 `Browserless metadata probe failed with HTTP ${response.status}: ${safeBody.slice(0, 300)}`,
                 extractedCode,
@@ -363,10 +388,62 @@ async function resolveWorkDirectory({ matchId, outputRoot, resumeTarget, explici
 
 function isRetryableError(error) {
     if (!error) return false;
-    const code = error.code ?? error.captureCode;
+    const code = error.code ?? error.captureCode ?? extractCaptureCodeFromText(error.message);
     if (code && NON_RETRYABLE_CODES.has(code)) return false;
     if (error.retryable === false) return false;
+    if (code && RETRYABLE_TRANSIENT_CODES.has(code)) return true;
     return true;
+}
+
+async function acquireSharedCaptureLock({
+    lockPath,
+    ownerInfo,
+    waitMs = 0,
+    staleMs = DEFAULT_SHARED_LOCK_STALE_MS,
+    sleep,
+    now
+}) {
+    const resolvedPath = resolve(lockPath);
+    await mkdir(dirname(resolvedPath), { recursive: true });
+    const boundedWaitMs = Number.isFinite(waitMs) && waitMs > 0 ? waitMs : 0;
+    const deadlineMs = now().getTime() + boundedWaitMs;
+
+    while (true) {
+        try {
+            const handle = await open(resolvedPath, 'wx');
+            await handle.writeFile(JSON.stringify({
+                ...ownerInfo,
+                startedAt: now().toISOString()
+            }));
+            return { handle, path: resolvedPath };
+        } catch (error) {
+            if (error?.code !== 'EEXIST') {
+                throw error;
+            }
+        }
+
+        try {
+            const info = await stat(resolvedPath);
+            if (staleMs > 0 && (now().getTime() - info.mtimeMs) > staleMs) {
+                await rm(resolvedPath, { force: true }).catch(() => {});
+                continue;
+            }
+        } catch (error) {
+            if (error?.code === 'ENOENT') {
+                continue;
+            }
+        }
+
+        const remainingMs = deadlineMs - now().getTime();
+        if (remainingMs <= 0) {
+            throw createOrchestratorError(
+                `Shared Browserless capture lock is busy (${resolvedPath}).`,
+                'CAPTURE_LOCKED',
+                true
+            );
+        }
+        await sleep(Math.min(500, remainingMs));
+    }
 }
 
 export async function runFullMatchCapture({
@@ -390,6 +467,9 @@ export async function runFullMatchCapture({
     allowedCaptureOrigin = null,
     captureKey = null,
     secrets = [],
+    sharedLockPath = process.env.CRIPTOVERSUS_BROWSERLESS_CAPTURE_LOCK_PATH || null,
+    sharedLockWaitMs = Number(process.env.CRIPTOVERSUS_BROWSERLESS_CAPTURE_LOCK_WAIT_MS ?? 0),
+    sharedLockStaleMs = DEFAULT_SHARED_LOCK_STALE_MS,
     ffmpeg = process.env.FFMPEG_PATH ?? 'ffmpeg',
     ffprobe = process.env.FFPROBE_PATH ?? 'ffprobe',
     run = runCommand,
@@ -402,10 +482,12 @@ export async function runFullMatchCapture({
     const resolvedOutputRoot = resolve(outputRoot);
     const notes = [];
     let lockHandle = null;
+    let sharedLock = null;
     const lockPath = resolve(resolvedOutputRoot, 'browserless-preview.lock');
     let logPath = resolve(resolvedOutputRoot, `arena-pressure-match-${matchId}-full-error-${Date.now()}.log`);
     let manifestPath = null;
     let manifest = null;
+    let currentStage = 'SETUP';
 
     const log = message => {
         const safe = redactSecret(message, secrets);
@@ -419,6 +501,7 @@ export async function runFullMatchCapture({
     };
 
     try {
+        currentStage = 'LOCK';
         await mkdir(resolvedOutputRoot, { recursive: true });
         lockHandle = await open(lockPath, 'wx')
             .catch(() => {
@@ -435,6 +518,23 @@ export async function runFullMatchCapture({
             startedAt: now().toISOString()
         }));
 
+        if (sharedLockPath && String(sharedLockPath).trim()) {
+            sharedLock = await acquireSharedCaptureLock({
+                lockPath: String(sharedLockPath).trim(),
+                ownerInfo: {
+                    pid: process.pid,
+                    owner: 'arena-pressure',
+                    mode: 'full-match',
+                    matchId
+                },
+                waitMs: sharedLockWaitMs,
+                staleMs: sharedLockStaleMs,
+                sleep,
+                now
+            });
+        }
+
+        currentStage = 'PREFLIGHT';
         await run(ffmpeg, ['-version']);
         await run(ffprobe, ['-version']);
 
@@ -465,18 +565,54 @@ export async function runFullMatchCapture({
             targetNav = buildTargetNavigation(allowedCaptureOrigin, culture, matchId);
         }
 
-        const rawMetadata = await fetchMetadata({
-            matchId,
-            culture,
-            browserlessBaseUrl,
-            targetUrl: targetNav.targetUrl,
-            authorizedNavigation: targetNav.authorizedNavigation,
-            captureKey,
-            width,
-            height,
-            secrets
-        });
-        const metadata = validateMatchHistoryMetadata(rawMetadata);
+        currentStage = 'METADATA';
+        const maxMetadataAttempts = 1 + Math.max(0, Math.min(maxRetries, 2));
+        let metadata = null;
+        for (let attempt = 1; attempt <= maxMetadataAttempts; attempt++) {
+            try {
+                const rawMetadata = await fetchMetadata({
+                    matchId,
+                    culture,
+                    browserlessBaseUrl,
+                    targetUrl: targetNav.targetUrl,
+                    authorizedNavigation: targetNav.authorizedNavigation,
+                    captureKey,
+                    width,
+                    height,
+                    attempt,
+                    secrets
+                });
+                metadata = validateMatchHistoryMetadata(rawMetadata);
+                break;
+            } catch (error) {
+                const retryable = isRetryableError(error);
+                const code = error?.code ?? error?.captureCode ?? extractCaptureCodeFromText(error?.message) ?? 'METADATA_FAILED';
+                const safeReason = redactSecret(
+                    String(error?.message ?? error).replace(/\s+/g, ' ').trim(),
+                    secrets
+                );
+                log(
+                    `[FULL_MATCH:METADATA_FAILED] matchId=${matchId}`
+                    + ` attempt=${attempt}/${maxMetadataAttempts}`
+                    + ` code=${code}`
+                    + ` retryable=${retryable}`
+                    + ` reason=${safeReason}`
+                );
+                if (!retryable || attempt >= maxMetadataAttempts) {
+                    throw error;
+                }
+                const backoffMs = attempt * 2000;
+                log(
+                    `[FULL_MATCH:METADATA_RETRY] matchId=${matchId}`
+                    + ` attempt=${attempt}/${maxMetadataAttempts}`
+                    + ` code=${code}`
+                    + ` backoffMs=${backoffMs}`
+                );
+                await sleep(backoffMs);
+            }
+        }
+
+        currentStage = 'PLAN';
 
         log(
             `[FULL_MATCH:HISTORY_LOADED] matchId=${matchId}`
@@ -608,6 +744,7 @@ export async function runFullMatchCapture({
             );
         }
 
+        currentStage = 'SEGMENT';
         let segmentsReused = 0;
         let segmentsCaptured = 0;
         const segmentMp4Paths = [];
@@ -817,6 +954,7 @@ export async function runFullMatchCapture({
             }
         }
 
+        currentStage = 'ASSEMBLY';
         log(
             `[FULL_MATCH:ASSEMBLY_START] matchId=${matchId}`
             + ` segments=${segmentMp4Paths.length}`
@@ -867,6 +1005,7 @@ export async function runFullMatchCapture({
             + ` maxGapMs=${v.maxGapMs.toFixed(1)}`
         );
 
+        currentStage = 'REPORT';
         const report = {
             schemaVersion: 1,
             status: 'validated',
@@ -959,10 +1098,31 @@ export async function runFullMatchCapture({
             manifest.updatedAtUtc = now().toISOString();
             await writeJsonAtomic(manifestPath, manifest).catch(() => {});
         }
+        const rawCode = error?.code ?? error?.captureCode ?? extractCaptureCodeFromText(error?.message);
+        const captureErrorCode = rawCode || 'CAPTURE_FAILED';
+        const retryable = isRetryableError(error);
+        const safeDiagnostics = {
+            attemptedMatchId: matchId,
+            captureExitCode: 1,
+            captureErrorCode,
+            captureStage: currentStage,
+            retryable,
+            logPath
+        };
+        const safeDiagJson = redactSecret(JSON.stringify(safeDiagnostics), secrets);
+        const diagLine = `${now().toISOString()} [FULL_MATCH:DIAGNOSTICS] ${safeDiagJson}`;
+        notes.push(diagLine);
+        if (typeof onLog === 'function') {
+            onLog(diagLine, `[FULL_MATCH:DIAGNOSTICS] ${safeDiagJson}`);
+        } else {
+            console.error(diagLine);
+        }
         const diagnostic = redactSecret(error?.stack ?? error?.message ?? error, secrets);
         notes.push(`${now().toISOString()} FATAL ${diagnostic}`);
         throw error;
     } finally {
+        if (sharedLock?.handle) await sharedLock.handle.close().catch(() => {});
+        if (sharedLock?.path) await rm(sharedLock.path, { force: true }).catch(() => {});
         if (lockHandle) await lockHandle.close().catch(() => {});
         if (lockHandle) await rm(lockPath, { force: true }).catch(() => {});
         await mkdir(dirname(logPath), { recursive: true }).catch(() => {});
