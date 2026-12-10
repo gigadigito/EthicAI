@@ -6,6 +6,8 @@ import {
     ArenaPressureMode,
     ArenaPressureOptions,
     ArenaPressureResult,
+    ArenaPressureTimelineConfig,
+    ArenaPressureTopHudState,
     ARENA_COLORS,
     clampCaptureSpeed,
     clampPercent,
@@ -16,6 +18,7 @@ import {
     resolveEngineMode,
     resolveHistoryDuration,
     resolveCapturePlayhead,
+    resolveTopHudState,
     sampleHistory,
     shouldRevealResult
 } from './model.js';
@@ -235,6 +238,11 @@ export class ArenaPressureEngine {
     private rightSymbol: string = 'BMT';
     private isFinished: boolean = false;
     private officialResult: ArenaPressureResult = null;
+    private culture: string = 'en-US';
+    private labels: Record<string, string> = { ...DEFAULT_LABELS };
+    private timeline: ArenaPressureTimelineConfig = {};
+    private timelineAnchorServerUtcMs: number | null = null;
+    private timelineAnchorVisualMs: number = 0;
     private isDisposed: boolean = false;
 
     // Replay state (only used in 'replay' mode)
@@ -289,6 +297,11 @@ export class ArenaPressureEngine {
         this.rightSymbol = options.rightSymbol || 'BMT';
         this.isFinished = Boolean(options.isFinished);
         this.officialResult = options.officialResult ?? null;
+        this.culture = options.culture || 'en-US';
+        this.labels = { ...DEFAULT_LABELS, ...(options.labels || {}) };
+        if (options.timeline) {
+            this.applyTimelineConfig(options.timeline);
+        }
         this.microMotionSeed = deriveMicroMotionSeed(this.leftSymbol, this.rightSymbol, options.microMotionSeed);
         this.microMotionConfig = normalizeMicroMotionConfig(options.microMotion);
         const initialMood = options.marketSentiment !== undefined && options.marketSentiment !== null
@@ -521,9 +534,20 @@ export class ArenaPressureEngine {
                         self.particles = new ArenaParticleSystem(this, self.reducedMotion);
                         self.hud = new ArenaPressureHud(
                             this,
-                            self.options.labels || DEFAULT_LABELS,
+                            self.labels,
                             self.leftSymbol,
                             self.rightSymbol
+                        );
+                        const initialVisualFinished = self.isVisualFinished();
+                        self.hud.update(
+                            self.currentPressure,
+                            determineDominance(self.currentPressure, 100 - self.currentPressure),
+                            self.leftSymbol,
+                            self.rightSymbol,
+                            initialVisualFinished,
+                            self.officialResult,
+                            self.resolveCurrentTopHudState(initialVisualFinished),
+                            self.reducedMotion
                         );
 
                         self.installVisibilityGuard();
@@ -650,14 +674,16 @@ export class ArenaPressureEngine {
                         self.pressureArt?.getRopeMicroMotion()
                     );
 
-                    // 5. HUD (values, dominance, proportion gauge)
+                    // 5. HUD (values, dominance, proportion gauge, top timeline HUD)
                     self.hud.update(
                         self.currentPressure,
                         dominance,
                         self.leftSymbol,
                         self.rightSymbol,
                         visualFinished,
-                        self.officialResult
+                        self.officialResult,
+                        self.resolveCurrentTopHudState(visualFinished),
+                        self.reducedMotion
                     );
 
                     // 6. Pooled strain effects
@@ -844,8 +870,73 @@ export class ArenaPressureEngine {
     /**
      * Updates localized labels.
      */
-    public setLabels(labels: Record<string, string>): void {
+    public setLabels(labels: Record<string, string>, culture?: string): void {
+        if (culture) {
+            this.culture = culture;
+        }
+        this.labels = { ...this.labels, ...labels };
         this.hud?.setLabels(labels);
+        this.refreshHudNow();
+    }
+
+    /**
+     * Updates the authoritative match timeline metadata without recreating the engine.
+     */
+    public updateTimeline(timeline: ArenaPressureTimelineConfig, culture?: string): void {
+        if (this.isDisposed || !timeline) {
+            return;
+        }
+        if (culture) {
+            this.culture = culture;
+        }
+        this.applyTimelineConfig(timeline);
+        this.refreshHudNow();
+    }
+
+    private applyTimelineConfig(timeline: ArenaPressureTimelineConfig): void {
+        this.timeline = { ...this.timeline, ...timeline };
+        if (typeof timeline.serverNowUtcMs === 'number' && Number.isFinite(timeline.serverNowUtcMs)) {
+            this.timelineAnchorServerUtcMs = timeline.serverNowUtcMs;
+            this.timelineAnchorVisualMs = this.liveVisualTimeMs;
+        }
+    }
+
+    private resolveCurrentTopHudState(visualFinished: boolean): ArenaPressureTopHudState {
+        const liveNowUtcMs = this.mode === 'live'
+            ? (this.timelineAnchorServerUtcMs !== null
+                ? this.timelineAnchorServerUtcMs + Math.max(0, this.liveVisualTimeMs - this.timelineAnchorVisualMs)
+                : (this.timeline.serverNowUtcMs ?? null))
+            : null;
+        return resolveTopHudState({
+            mode: this.mode,
+            visualFinished,
+            officialResult: this.officialResult,
+            leftSymbol: this.leftSymbol,
+            rightSymbol: this.rightSymbol,
+            playheadSeconds: this.playheadSeconds,
+            historyDurationSeconds: this.historyDurationSeconds,
+            liveNowUtcMs,
+            timeline: this.timeline,
+            culture: this.culture,
+            labels: this.labels
+        });
+    }
+
+    private refreshHudNow(): void {
+        if (this.isDisposed || !this.hud) {
+            return;
+        }
+        const visualFinished = this.isVisualFinished();
+        this.hud.update(
+            this.currentPressure,
+            determineDominance(this.currentPressure, 100 - this.currentPressure),
+            this.leftSymbol,
+            this.rightSymbol,
+            visualFinished,
+            this.officialResult,
+            this.resolveCurrentTopHudState(visualFinished),
+            this.reducedMotion
+        );
     }
 
     /**
@@ -965,6 +1056,7 @@ export class ArenaPressureEngine {
                             this.isVisualFinished(),
                             this.officialResult
                         );
+                        this.refreshHudNow();
                     }
                 }
                 break;
@@ -1199,7 +1291,9 @@ export class ArenaPressureEngine {
             this.leftSymbol,
             this.rightSymbol,
             visualFinished,
-            this.officialResult
+            this.officialResult,
+            this.resolveCurrentTopHudState(visualFinished),
+            this.reducedMotion
         );
         return resolvedPressure;
     }

@@ -16,7 +16,10 @@ import {
     resolveHudStatus,
     shouldRevealResult,
     hasValidReplayHistory,
-    resolveEngineMode
+    resolveEngineMode,
+    formatMatchDuration,
+    formatUtcDateTime,
+    resolveTopHudState
 } from '../../dist/arena-pressure/model.js';
 
 test('normalizePressure handles balanced defaults when empty or null', () => {
@@ -280,4 +283,114 @@ test('resolveEngineMode strictly separates Ongoing/Pending/Cancelled from finish
     // Finished match with valid history enters replay.
     assert.equal(resolveEngineMode({ isLive: false, isFinished: true, history: validHistory }), 'replay');
     assert.equal(resolveEngineMode({ mode: 'replay', isLive: false, isFinished: true, history: validHistory }), 'replay');
+});
+
+test('formatMatchDuration formats standard, >90m, and early finishes as HH:MM:SS', () => {
+    assert.equal(formatMatchDuration(0), '00:00:00');
+    assert.equal(formatMatchDuration(5078), '01:24:38');
+    assert.equal(formatMatchDuration(5400), '01:30:00');
+    assert.equal(formatMatchDuration(5426), '01:30:26');
+    assert.equal(formatMatchDuration(9005), '02:30:05');
+    assert.equal(formatMatchDuration(-12), '00:00:00');
+});
+
+test('formatUtcDateTime formats strictly in UTC across PT, EN, and ZH', () => {
+    const utcMs = Date.UTC(2026, 11, 9, 23, 42, 3);
+    assert.equal(formatUtcDateTime(utcMs, 'pt-BR', false, 'UTC'), '09/12/2026 · 23:42 UTC');
+    assert.equal(formatUtcDateTime(utcMs, 'pt-BR', true, 'UTC'), '09/12/2026 23:42:03 UTC');
+    assert.equal(formatUtcDateTime(utcMs, 'en-US', true, 'UTC'), '2026-12-09 23:42:03 UTC');
+    assert.equal(formatUtcDateTime(utcMs, 'zh-CN', true, 'UTC'), '2026/12/09 23:42:03 UTC');
+});
+
+test('resolveTopHudState reflects live progress, replay seek without anticipating winner, and official end', () => {
+    const startMs = Date.UTC(2026, 11, 9, 22, 11, 37);
+    const scheduledEndMs = startMs + 5400 * 1000; // 90m
+    const endMs = startMs + 5426 * 1000;          // 01:30:26 -> 23:42:03 UTC
+    const timeline = {
+        matchStartUtcMs: startMs,
+        scheduledEndUtcMs: scheduledEndMs,
+        matchEndUtcMs: endMs,
+        serverNowUtcMs: startMs + 5078 * 1000,
+        matchSpanSeconds: 5426,
+        lifecycleState: 'live'
+    };
+    const ptLabels = {
+        inProgress: 'EM ANDAMENTO',
+        winnerBanner: '{symbol} VENCEU!',
+        draw: 'EMPATE',
+        cancelled: 'CANCELADA',
+        utcLabel: 'UTC'
+    };
+
+    // Live match at 01:24:38
+    const liveState = resolveTopHudState({
+        mode: 'live',
+        visualFinished: false,
+        officialResult: null,
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 0,
+        historyDurationSeconds: 0,
+        liveNowUtcMs: startMs + 5078 * 1000,
+        timeline,
+        culture: 'pt-BR',
+        labels: ptLabels
+    });
+    assert.equal(liveState.primaryText, '01:24:38 / 01:30:00');
+    assert.equal(liveState.secondaryText, '09/12/2026 · 23:36 UTC');
+    assert.equal(liveState.tertiaryText, 'EM ANDAMENTO');
+    assert.equal(liveState.isFinished, false);
+
+    // Replay at 50% must not anticipate CRCLB winner
+    const midReplay = resolveTopHudState({
+        mode: 'replay',
+        visualFinished: false,
+        officialResult: 'right',
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 60,
+        historyDurationSeconds: 120,
+        timeline: { ...timeline, lifecycleState: 'finished' },
+        culture: 'pt-BR',
+        labels: ptLabels
+    });
+    assert.equal(midReplay.primaryText, '00:45:13 / 01:30:00');
+    assert.equal(midReplay.secondaryText, '09/12/2026 · 22:56 UTC');
+    assert.equal(midReplay.tertiaryText, 'EM ANDAMENTO');
+    assert.equal(midReplay.isFinished, false);
+
+    // Replay / finished at end reveals CRCLB VENCEU!, effective duration, and official UTC end
+    const finishedState = resolveTopHudState({
+        mode: 'replay',
+        visualFinished: true,
+        officialResult: 'right',
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 120,
+        historyDurationSeconds: 120,
+        timeline: { ...timeline, lifecycleState: 'finished' },
+        culture: 'pt-BR',
+        labels: ptLabels
+    });
+    assert.equal(finishedState.primaryText, 'CRCLB VENCEU!');
+    assert.equal(finishedState.secondaryText, '01:30:26');
+    assert.equal(finishedState.tertiaryText, '09/12/2026 23:42:03 UTC');
+    assert.equal(finishedState.isFinished, true);
+    assert.equal(finishedState.accentSide, 'right');
+
+    // Draw / cancelled do not invent a winner
+    const drawState = resolveTopHudState({
+        mode: 'replay',
+        visualFinished: true,
+        officialResult: 'draw',
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 120,
+        historyDurationSeconds: 120,
+        timeline,
+        culture: 'pt-BR',
+        labels: ptLabels
+    });
+    assert.equal(drawState.primaryText, 'EMPATE');
+    assert.equal(drawState.accentSide, 'neutral');
 });

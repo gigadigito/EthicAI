@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { ArenaPressureHud } from '../../dist/arena-pressure/hud.js';
-import { determineDominance, shouldRevealResult } from '../../dist/arena-pressure/model.js';
+import { determineDominance, resolveTopHudState, shouldRevealResult } from '../../dist/arena-pressure/model.js';
 
 const WEB_ROOT = new URL('../../../../', import.meta.url);
 
@@ -200,5 +200,95 @@ test('ArenaPressureHud disables letterSpacing for non-Latin scripts and clamps l
     assert.equal(mock.texts[0].style.letterSpacing, 0);
     assert.ok(mock.texts[3].scaleX < 1);
     assert.equal(mock.statusText.style.letterSpacing, 0);
+    hud.destroy();
+});
+
+test('ArenaPressureHud renders top-center timer, UTC timestamp, status, and localized winner banner', () => {
+    const ptLabels = loadArenaPressureLabels('pt-BR');
+    const enLabels = loadArenaPressureLabels('en-US');
+    const zhLabels = loadArenaPressureLabels('zh-CN');
+    const mock = createHudSceneMock();
+    const hud = new ArenaPressureHud(mock.scene, ptLabels, 'NIL/USDT', 'CRCLB/USDT');
+
+    const startMs = Date.UTC(2026, 11, 9, 22, 11, 37);
+    const timeline = {
+        matchStartUtcMs: startMs,
+        scheduledEndUtcMs: startMs + 5400 * 1000,
+        matchEndUtcMs: startMs + 5426 * 1000,
+        serverNowUtcMs: startMs + 5078 * 1000,
+        matchSpanSeconds: 5426,
+        lifecycleState: 'live'
+    };
+
+    const liveTop = resolveTopHudState({
+        mode: 'live',
+        visualFinished: false,
+        officialResult: null,
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 0,
+        historyDurationSeconds: 0,
+        liveNowUtcMs: startMs + 5078 * 1000,
+        timeline,
+        culture: 'pt-BR',
+        labels: ptLabels
+    });
+    hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', false, null, liveTop, true);
+    assert.equal(mock.texts[0].text, '01:24:38 / 01:30:00');
+    assert.equal(mock.texts[8].text, '09/12/2026 · 23:36 UTC');
+    assert.equal(mock.texts[9].text, 'EM ANDAMENTO');
+
+    const finishedPt = resolveTopHudState({
+        mode: 'replay',
+        visualFinished: true,
+        officialResult: 'right',
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 120,
+        historyDurationSeconds: 120,
+        timeline: { ...timeline, lifecycleState: 'finished' },
+        culture: 'pt-BR',
+        labels: ptLabels
+    });
+    hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', true, 'right', finishedPt, true);
+    assert.equal(mock.texts[0].text, 'CRCLB VENCEU!');
+    assert.equal(mock.texts[0].color, '#18d8d2');
+    assert.equal(mock.texts[8].text, '01:30:26');
+    assert.equal(mock.texts[9].text, '09/12/2026 23:42:03 UTC');
+
+    hud.setLabels(enLabels);
+    const finishedEn = resolveTopHudState({
+        mode: 'replay',
+        visualFinished: true,
+        officialResult: 'right',
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 120,
+        historyDurationSeconds: 120,
+        timeline: { ...timeline, lifecycleState: 'finished' },
+        culture: 'en-US',
+        labels: enLabels
+    });
+    hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', true, 'right', finishedEn, true);
+    assert.equal(mock.texts[0].text, 'CRCLB WINS!');
+    assert.equal(mock.texts[9].text, '2026-12-09 23:42:03 UTC');
+
+    hud.setLabels(zhLabels);
+    const finishedZh = resolveTopHudState({
+        mode: 'replay',
+        visualFinished: true,
+        officialResult: 'right',
+        leftSymbol: 'NIL/USDT',
+        rightSymbol: 'CRCLB/USDT',
+        playheadSeconds: 120,
+        historyDurationSeconds: 120,
+        timeline: { ...timeline, lifecycleState: 'finished' },
+        culture: 'zh-CN',
+        labels: zhLabels
+    });
+    hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', true, 'right', finishedZh, true);
+    assert.equal(mock.texts[0].text, 'CRCLB 获胜！');
+    assert.equal(mock.texts[9].text, '2026/12/09 23:42:03 UTC');
+
     hud.destroy();
 });

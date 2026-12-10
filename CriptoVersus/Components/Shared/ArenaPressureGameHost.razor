@@ -48,13 +48,13 @@
         </nav>
     </header>
 
-    <div class="arena-pressure__lifecycle">
-        <strong role="status" aria-live="polite">@T(LifecycleState)</strong>
+    <div class="arena-pressure__lifecycle @(_failed ? null : "arena-pressure__lifecycle--sr")" role="status" aria-live="polite">
+        <strong>@T(LifecycleState)</strong>
         @if (LifecycleState == "live" && ActiveMatch?.ScheduledEndTimeUtc is not null) { <span>@T("remainingTime") @ArenaPressureLifecycle.Clock(ActiveMatch?.ScheduledEndTimeUtc, _clockUtc)</span> }
         @if (LifecycleState == "pending" && ActiveMatch?.StartTime is { } start) { <span>@T("startsAt") @FormatUtcTimestamp(ArenaPressureLifecycle.Utc(start))</span> }
         @if (LifecycleState == "finished")
         {
-            <strong class="arena-pressure__result">@OfficialResultText · @ActiveMatch!.ScoreA × @ActiveMatch!.ScoreB</strong>
+            <strong class="arena-pressure__result">@OfficialResultText · @T("officialScore"): @ActiveMatch!.ScoreA × @ActiveMatch!.ScoreB</strong>
             @if (ActiveMatch!.EndTime is { } ended) { <span>@T("endedAt") @FormatUtcTimestamp(ArenaPressureLifecycle.Utc(ended))</span> }
         }
     </div>
@@ -104,7 +104,7 @@
     {
     <footer class="arena-pressure__footer">
         <span>@(ShowReplayControls ? T("historyCaption") : T("liveCaption"))</span>
-        <span>@(_failed ? _status : Scoreline)</span>
+        <span>@(_failed ? _status : (ActiveMatch is not null ? $"{T("officialScore")}: {Scoreline}" : Scoreline))</span>
     </footer>
     }
 </section>
@@ -143,6 +143,7 @@
         gap: 0.5rem 1rem;
     }
     .arena-pressure__lifecycle { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:.35rem 1rem; font-size:.82rem; font-variant-numeric:tabular-nums; text-align:center; }
+    .arena-pressure__lifecycle--sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
     .arena-pressure__result { color:#f4c66b; }
 
     .arena-pressure__brand {
@@ -346,8 +347,8 @@
     private static readonly string[] LabelKeys =
     [
         "title", "leftPressure", "rightPressure", "leftDominance", "rightDominance",
-        "balanced", "live", "finished", "winner", "draw",
-        "resultPending", "cancelled", "pressureEngine"
+        "balanced", "live", "inProgress", "pending", "processing", "finished",
+        "winner", "winnerBanner", "draw", "resultPending", "cancelled", "utcLabel", "pressureEngine"
     ];
 
     private const string WheelManifestPath = "/games/arena-pressure/sprites/opt/manifest.v3.json";
@@ -407,7 +408,7 @@
     private string _speed = "1";
     private string _status = string.Empty;
     private string? _lastAppliedCulture;
-    private (int Pressure, string State, string? Result)? _lastPreviewFrame;
+    private (int Pressure, string State, string? Result, DateTimeOffset ClockUtc)? _lastPreviewFrame;
     private ArenaPressureMicroMotionOptions? _lastPreviewMicroMotion;
     private ArenaPressureEnvironmentOptions? _lastPreviewEnvironment;
     private int? _lastPreviewSeed;
@@ -480,16 +481,20 @@
         {
             try
             {
-                await _engine.InvokeVoidAsync("setLabels", LabelKeys.ToDictionary(k => k, T));
+                await _engine.InvokeVoidAsync("setLabels", LabelKeys.ToDictionary(k => k, T), Culture);
                 _lastAppliedCulture = Culture;
             }
             catch (JSDisconnectedException) { }
             catch (InvalidOperationException) { }
         }
-        var previewFrame = (PreviewLeftPressure, LifecycleState, OfficialResult);
+        var previewFrame = (PreviewLeftPressure, LifecycleState, OfficialResult, _clockUtc);
         if (PreviewMode && _engine is not null && !_disposed && _lastPreviewFrame != previewFrame)
         {
-            try { await _engine.InvokeVoidAsync("updatePressure", PreviewLeftPressure, IsFinished, OfficialResult); }
+            try
+            {
+                await _engine.InvokeVoidAsync("updatePressure", PreviewLeftPressure, IsFinished, OfficialResult);
+                await _engine.InvokeVoidAsync("updateTimeline", BuildTimelinePayload(), Culture);
+            }
             catch (JSDisconnectedException) { }
             _lastPreviewFrame = previewFrame;
         }
@@ -643,7 +648,8 @@
                     microMotion = PreviewMode ? PreviewMicroMotion : null,
                     microMotionSeed = PreviewMode ? (PreviewSeed ?? 20261120) : MatchId,
                     environment = EffectiveEnvironment,
-                    marketSentiment = MarketSentiment
+                    marketSentiment = MarketSentiment,
+                    timeline = BuildTimelinePayload()
                 });
 
             if (_disposed) return;
@@ -925,6 +931,7 @@
                 await _engine.InvokeVoidAsync("updatePressure", pair.Left, IsFinished, OfficialResult);
                 _lastLiveEngineFrame = engineFrame;
             }
+            await _engine.InvokeVoidAsync("updateTimeline", BuildTimelinePayload(), Culture);
             _status = StatusLabelForLifecycle(LifecycleState);
             Interlocked.Exchange(ref _lastRefreshTickMs, Environment.TickCount64);
 
@@ -1007,6 +1014,7 @@
                 _playing = false;
                 _speed = "1";
                 _hasValidHistory = true;
+                await _engine.InvokeVoidAsync("updateTimeline", BuildTimelinePayload(), Culture);
                 _transportLoop ??= RunTransportLoopAsync(_lifetime.Token);
                 await InvokeAsync(StateHasChanged);
                 return;
@@ -1087,6 +1095,23 @@
     {
         var total = Math.Max(0, (int)Math.Round(seconds));
         return $"{total / 60:00}:{total % 60:00}";
+    }
+
+    private object BuildTimelinePayload()
+    {
+        static long? ToUtcMs(DateTime? value) => value.HasValue
+            ? ArenaPressureLifecycle.Utc(value.Value).ToUnixTimeMilliseconds()
+            : null;
+
+        return new
+        {
+            matchStartUtcMs = ToUtcMs(ActiveMatch?.StartTime),
+            scheduledEndUtcMs = ToUtcMs(ActiveMatch?.ScheduledEndTimeUtc),
+            matchEndUtcMs = ToUtcMs(ActiveMatch?.EndTime),
+            serverNowUtcMs = _clockUtc.ToUnixTimeMilliseconds(),
+            matchSpanSeconds = _matchSpanSeconds > 0d ? _matchSpanSeconds : (double?)null,
+            lifecycleState = LifecycleState
+        };
     }
 
     private async Task RunClockAsync(CancellationToken ct)

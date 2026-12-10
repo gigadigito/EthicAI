@@ -234,11 +234,13 @@ test("multiverse-view progressive RAF reveal transitions from neutral to final o
         const containerId = "fm-test-raf";
         mount(containerId, root, buildPayload(5900, 3600, 500));
 
+        assert.equal(root.getAttribute("data-fm-revealing"), "true");
         assert.equal(targets.get("favorite-banner").getAttribute("data-revealed"), "false");
         assert.ok(dots.every((d) => d.getAttribute("data-outcome") === "neutral"));
 
         // Drive RAF loop through completion (> 820ms).
         let safety = 0;
+        let sawMidRevealPop = false;
         let now = performance.now() + 250;
         while (callbacks.size > 0 && safety < 20) {
             const entries = Array.from(callbacks.entries());
@@ -246,10 +248,15 @@ test("multiverse-view progressive RAF reveal transitions from neutral to final o
             for (const [, cb] of entries) {
                 cb(now);
             }
+            if (dots.some((d) => d.classList.contains("is-popping"))) {
+                sawMidRevealPop = true;
+            }
             now += 350;
             safety++;
         }
 
+        assert.equal(sawMidRevealPop, true, "progressive reveal must apply transient is-popping wave to revealed orbs");
+        assert.equal(root.getAttribute("data-fm-revealing"), "false");
         assert.equal(targets.get("favorite-banner").getAttribute("data-revealed"), "true");
         assert.equal(dots.filter((d) => d.getAttribute("data-outcome") === "a").length, 59);
 
@@ -259,6 +266,8 @@ test("multiverse-view progressive RAF reveal transitions from neutral to final o
 
         update(containerId, buildPayload(6000, 3500, 500), root);
 
+        assert.equal(root.getAttribute("data-fm-revealing"), "false", "live update must never restart full reveal");
+        assert.equal(callbacks.size, 0, "live update must not re-schedule progressive RAF reveal");
         for (let i = 0; i < TOTAL_DOTS; i++) {
             assert.equal(dots[i].classList.contains("is-flipping"), changed.has(i));
         }
@@ -268,5 +277,44 @@ test("multiverse-view progressive RAF reveal transitions from neutral to final o
         globalThis.window = prevWindow;
         globalThis.requestAnimationFrame = prevRaf;
         globalThis.cancelAnimationFrame = prevCancel;
+    }
+});
+
+test("multiverse-view populates accessible sphere aria-labels and syncs legend & dominance percentages", () => {
+    const prevWindow = globalThis.window;
+    globalThis.window = {
+        matchMedia: () => ({ matches: true })
+    };
+
+    try {
+        const { root, dots, targets } = createFakeMultiverseRoot();
+        const legendPctA = createFakeElement("small");
+        const domPctA = createFakeElement("span");
+        targets.set("legend-pct-a", legendPctA);
+        targets.set("dom-pct-a", domPctA);
+
+        const containerId = "fm-test-aria-legend";
+        mount(containerId, root, {
+            ...buildPayload(5217, 4409, 374),
+            drawMarginText: "0.2",
+            tooltipTitleTemplate: "Representative orb #{0} of 100",
+            tooltipFavorsTemplate: "Favors {0}",
+            tooltipDrawTemplate: "Draw (within ±{0} pp)",
+            tooltipApproxTemplate: "Represents ~{0} simulations (1% of total)",
+            tooltipGlobalTemplate: "Class total: {0} ({1} of {2} universes)"
+        });
+
+        assert.equal(legendPctA.textContent, "(52.2%)");
+        assert.equal(domPctA.textContent, "52.2%");
+        const firstA = dots.findIndex((d) => d.getAttribute("data-outcome") === "a");
+        assert.ok(firstA >= 0);
+        const aria = dots[firstA].getAttribute("aria-label") || "";
+        assert.ok(aria.includes("Representative orb #"), "aria-label must identify representative orb");
+        assert.ok(aria.includes("Favors SKY"), "aria-label must state favored asset");
+        assert.ok(aria.includes("52.2%"), "aria-label must state global class share");
+
+        dispose(containerId);
+    } finally {
+        globalThis.window = prevWindow;
     }
 });

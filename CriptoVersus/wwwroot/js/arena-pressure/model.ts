@@ -10,6 +10,25 @@ export type DominanceKind = 'left' | 'right' | 'balanced';
 
 export type ArenaPressureMode = 'live' | 'replay';
 
+export interface ArenaPressureTimelineConfig {
+    matchStartUtcMs?: number | null;
+    scheduledEndUtcMs?: number | null;
+    matchEndUtcMs?: number | null;
+    serverNowUtcMs?: number | null;
+    matchSpanSeconds?: number | null;
+    lifecycleState?: string | null;
+}
+
+export interface ArenaPressureTopHudState {
+    primaryText: string;
+    primaryColor: string;
+    secondaryText: string;
+    tertiaryText: string;
+    tertiaryColor: string;
+    isFinished: boolean;
+    accentSide: 'left' | 'right' | 'neutral';
+}
+
 /**
  * Official match outcome as confirmed by the backend. 'pending' means the match is
  * finished but no winner/draw has been confirmed yet; 'cancelled' is an interrupted
@@ -84,6 +103,8 @@ export interface ArenaPressureOptions {
     environment?: Partial<ArenaEnvironmentConfig>;
     /** Optional Fear & Greed market sentiment from match context (defaults to 'neutral'). */
     marketSentiment?: FearGreedMood | number | string | null;
+    /** Authoritative match timeline timestamps in UTC milliseconds. */
+    timeline?: ArenaPressureTimelineConfig | null;
 }
 
 export const CAPTURE_MIN_SPEED = 0.1;
@@ -164,11 +185,16 @@ export const DEFAULT_LABELS: Record<string, string> = {
     rightDominance: 'RIGHT DOMINANCE',
     balanced: 'BALANCED',
     live: 'LIVE',
+    inProgress: 'IN PROGRESS',
+    pending: 'WAITING',
+    processing: 'PROCESSING RESULT',
     finished: 'FINISHED',
     winner: '{symbol} WIN',
+    winnerBanner: '{symbol} WINS!',
     draw: 'DRAW',
     resultPending: 'RESULT PENDING',
     cancelled: 'CANCELLED',
+    utcLabel: 'UTC',
     pressureEngine: 'PRESSURE ENGINE'
 };
 
@@ -419,4 +445,194 @@ export function clampPercent(value: number): number {
         return 50;
     }
     return Math.max(0, Math.min(100, numeric));
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+    if (value === null || value === undefined) {
+        return null;
+    }
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
+}
+
+/**
+ * Formats an elapsed or scheduled duration in seconds as HH:MM:SS.
+ * Supports durations over 90 minutes and early completions deterministically.
+ */
+export function formatMatchDuration(seconds: number): string {
+    const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * Formats a UTC epoch timestamp deterministically using UTC getters only,
+ * independent of the viewer's local browser timezone.
+ */
+export function formatUtcDateTime(
+    utcMs: number,
+    culture: string = 'en-US',
+    includeSeconds: boolean = false,
+    utcLabel: string = 'UTC'
+): string {
+    if (!Number.isFinite(utcMs)) {
+        return '';
+    }
+    const d = new Date(utcMs);
+    const yyyy = String(d.getUTCFullYear()).padStart(4, '0');
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const hh = String(d.getUTCHours()).padStart(2, '0');
+    const min = String(d.getUTCMinutes()).padStart(2, '0');
+    const ss = String(d.getUTCSeconds()).padStart(2, '0');
+
+    const lang = (culture || 'en').trim().toLowerCase().split(/[-_]/)[0];
+    let datePart: string;
+    if (lang === 'pt' || lang === 'es' || lang === 'fr' || lang === 'it' || lang === 'hi') {
+        datePart = `${dd}/${mm}/${yyyy}`;
+    } else if (lang === 'de') {
+        datePart = `${dd}.${mm}.${yyyy}`;
+    } else if (lang === 'zh' || lang === 'ja') {
+        datePart = `${yyyy}/${mm}/${dd}`;
+    } else {
+        datePart = `${yyyy}-${mm}-${dd}`;
+    }
+
+    const timePart = includeSeconds ? `${hh}:${min}:${ss}` : `${hh}:${min}`;
+    const sep = includeSeconds ? ' ' : ' · ';
+    const suffix = (utcLabel || 'UTC').trim() || 'UTC';
+    return `${datePart}${sep}${timePart} ${suffix}`;
+}
+
+export interface ResolveTopHudParams {
+    mode: ArenaPressureMode;
+    visualFinished: boolean;
+    officialResult: ArenaPressureResult;
+    leftSymbol: string;
+    rightSymbol: string;
+    playheadSeconds: number;
+    historyDurationSeconds: number;
+    liveNowUtcMs?: number | null;
+    timeline?: ArenaPressureTimelineConfig | null;
+    culture?: string;
+    labels?: Record<string, string>;
+}
+
+/**
+ * Resolves the top-center dynamic HUD state from the authoritative match timeline
+ * and current playhead/live clock, without anticipating the winner during replay.
+ */
+export function resolveTopHudState(params: ResolveTopHudParams): ArenaPressureTopHudState {
+    const labels = { ...DEFAULT_LABELS, ...(params.labels ?? {}) };
+    const timeline = params.timeline ?? null;
+    const matchStartMs = finiteOrNull(timeline?.matchStartUtcMs);
+    const scheduledEndMs = finiteOrNull(timeline?.scheduledEndUtcMs);
+    const matchEndMs = finiteOrNull(timeline?.matchEndUtcMs);
+    const matchSpan = finiteOrNull(timeline?.matchSpanSeconds);
+    const utcLabel = labels.utcLabel || DEFAULT_LABELS.utcLabel;
+
+    const scheduledDurationSeconds = matchStartMs !== null && scheduledEndMs !== null && scheduledEndMs >= matchStartMs
+        ? (scheduledEndMs - matchStartMs) / 1000
+        : null;
+
+    const effectiveDurationSeconds = matchStartMs !== null && matchEndMs !== null && matchEndMs >= matchStartMs
+        ? (matchEndMs - matchStartMs) / 1000
+        : (matchSpan !== null && matchSpan >= 0
+            ? matchSpan
+            : (scheduledDurationSeconds !== null && scheduledDurationSeconds >= 0 ? scheduledDurationSeconds : 0));
+
+    let elapsedSeconds = 0;
+    let referenceUtcMs: number | null = null;
+
+    if (params.mode === 'replay') {
+        const dur = params.historyDurationSeconds > 0 ? params.historyDurationSeconds : 0;
+        const progress = dur > 0 ? Math.max(0, Math.min(1, params.playheadSeconds / dur)) : 0;
+        const replaySpan = matchSpan !== null && matchSpan > 0 ? matchSpan : effectiveDurationSeconds;
+        elapsedSeconds = progress * replaySpan;
+        referenceUtcMs = matchStartMs !== null ? matchStartMs + elapsedSeconds * 1000 : null;
+    } else {
+        referenceUtcMs = finiteOrNull(params.liveNowUtcMs) ?? finiteOrNull(timeline?.serverNowUtcMs);
+        if (timeline?.lifecycleState === 'pending') {
+            elapsedSeconds = 0;
+        } else if (params.visualFinished) {
+            elapsedSeconds = effectiveDurationSeconds;
+        } else if (matchStartMs !== null && referenceUtcMs !== null) {
+            elapsedSeconds = Math.max(0, (referenceUtcMs - matchStartMs) / 1000);
+        }
+    }
+
+    if (params.visualFinished) {
+        const finishedFallback = labels.finished || DEFAULT_LABELS.finished;
+        let primaryText = finishedFallback;
+        let primaryColor = '#f0f6fc';
+        let accentSide: 'left' | 'right' | 'neutral' = 'neutral';
+
+        if (params.officialResult === 'left') {
+            primaryText = formatWinnerLabel(labels.winnerBanner || labels.winner, params.leftSymbol, finishedFallback);
+            primaryColor = ARENA_COLORS.leftHex;
+            accentSide = 'left';
+        } else if (params.officialResult === 'right') {
+            primaryText = formatWinnerLabel(labels.winnerBanner || labels.winner, params.rightSymbol, finishedFallback);
+            primaryColor = ARENA_COLORS.rightHex;
+            accentSide = 'right';
+        } else if (params.officialResult === 'draw') {
+            primaryText = labels.draw || DEFAULT_LABELS.draw;
+            primaryColor = '#f4c66b';
+        } else if (params.officialResult === 'cancelled') {
+            primaryText = labels.cancelled || DEFAULT_LABELS.cancelled;
+            primaryColor = '#cbd5e1';
+        } else if (params.officialResult === 'pending') {
+            primaryText = labels.resultPending || DEFAULT_LABELS.resultPending;
+            primaryColor = '#f4c66b';
+        }
+
+        const secondaryText = (matchStartMs !== null || effectiveDurationSeconds > 0)
+            ? formatMatchDuration(effectiveDurationSeconds)
+            : '';
+        const tertiaryText = matchEndMs !== null
+            ? formatUtcDateTime(matchEndMs, params.culture, true, utcLabel)
+            : finishedFallback;
+
+        return {
+            primaryText,
+            primaryColor,
+            secondaryText,
+            tertiaryText,
+            tertiaryColor: '#a9bad0',
+            isFinished: true,
+            accentSide
+        };
+    }
+
+    const primaryText = scheduledDurationSeconds !== null && scheduledDurationSeconds > 0
+        ? `${formatMatchDuration(elapsedSeconds)} / ${formatMatchDuration(scheduledDurationSeconds)}`
+        : formatMatchDuration(elapsedSeconds);
+
+    const secondaryText = referenceUtcMs !== null
+        ? formatUtcDateTime(referenceUtcMs, params.culture, false, utcLabel)
+        : '';
+
+    let tertiaryText = labels.inProgress || DEFAULT_LABELS.inProgress;
+    let tertiaryColor = '#7cf7c5';
+    if (params.mode !== 'replay') {
+        if (timeline?.lifecycleState === 'pending') {
+            tertiaryText = labels.pending || DEFAULT_LABELS.pending;
+            tertiaryColor = '#a0aec0';
+        } else if (timeline?.lifecycleState === 'processing') {
+            tertiaryText = labels.processing || DEFAULT_LABELS.processing;
+            tertiaryColor = '#f4c66b';
+        }
+    }
+
+    return {
+        primaryText,
+        primaryColor: '#f0f6fc',
+        secondaryText,
+        tertiaryText,
+        tertiaryColor,
+        isFinished: false,
+        accentSide: 'neutral'
+    };
 }

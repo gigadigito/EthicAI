@@ -9,12 +9,15 @@ namespace CriptoVersus.Web.Services;
 
 public sealed class LocalizationService
 {
+    private const long DevRefreshCheckIntervalMs = 1000;
+
     private readonly object _resourceLock = new();
     private readonly AppCultureService _appCultureService;
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<LocalizationService> _logger;
     private IReadOnlyDictionary<string, JsonNode?> _resources;
     private DateTime _resourcesLastWriteUtc;
+    private long _lastRefreshCheckTickMs;
     private readonly JsonSerializerOptions _serializerOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -31,6 +34,7 @@ public sealed class LocalizationService
         _logger = logger;
         _resources = MergeResourcesWithFallback(LoadResources(environment.ContentRootPath));
         _resourcesLastWriteUtc = GetResourcesLastWriteUtc(environment.ContentRootPath);
+        _lastRefreshCheckTickMs = Environment.TickCount64;
 
         if (_environment.IsDevelopment())
         {
@@ -45,14 +49,14 @@ public sealed class LocalizationService
 
         var requestedCulture = culture ?? CultureInfo.CurrentUICulture.Name;
         var normalizedCulture = _appCultureService.ToCultureCode(requestedCulture);
-        var translated = GetString(key, normalizedCulture);
-        var fallback = translated is null ? GetString(key, AppCultureService.DefaultRouteCulture) : null;
+        var translated = GetStringCore(key, normalizedCulture);
+        var fallback = translated is null ? GetStringCore(key, AppCultureService.DefaultRouteCulture) : null;
 
         var template = translated
             ?? fallback
             ?? key;
 
-        if (_environment.IsDevelopment())
+        if (_environment.IsDevelopment() && _logger.IsEnabled(LogLevel.Debug))
         {
             var sourceCulture = translated is not null
                 ? normalizedCulture
@@ -77,7 +81,11 @@ public sealed class LocalizationService
     public string? GetString(string key, string? culture = null)
     {
         RefreshResourcesIfNeeded();
+        return GetStringCore(key, culture ?? CultureInfo.CurrentUICulture.Name);
+    }
 
+    private string? GetStringCore(string key, string? culture)
+    {
         var node = GetNode(key, culture ?? CultureInfo.CurrentUICulture.Name);
         if (node is JsonValue value && value.TryGetValue<string>(out var text))
             return text;
@@ -98,13 +106,20 @@ public sealed class LocalizationService
         if (!_environment.IsDevelopment())
             return;
 
-        var currentStamp = GetResourcesLastWriteUtc(_environment.ContentRootPath);
-        if (currentStamp <= _resourcesLastWriteUtc)
+        var nowTick = Environment.TickCount64;
+        var lastCheck = Volatile.Read(ref _lastRefreshCheckTickMs);
+        if (nowTick - lastCheck < DevRefreshCheckIntervalMs)
             return;
 
         lock (_resourceLock)
         {
-            currentStamp = GetResourcesLastWriteUtc(_environment.ContentRootPath);
+            nowTick = Environment.TickCount64;
+            if (nowTick - _lastRefreshCheckTickMs < DevRefreshCheckIntervalMs)
+                return;
+
+            _lastRefreshCheckTickMs = nowTick;
+
+            var currentStamp = GetResourcesLastWriteUtc(_environment.ContentRootPath);
             if (currentStamp <= _resourcesLastWriteUtc)
                 return;
 

@@ -2,6 +2,7 @@
 @using CriptoVersus.Web.Services
 @using DTOs
 @inject AppCultureService AppCulture
+@inject BrowserTimeZoneService TimeZoneService
 @inject LocalizationService Localization
 @inject MatchSlugHelper MatchSlugHelper
 
@@ -26,7 +27,7 @@ else if (Forecast is not { Available: true })
 }
 else if (Forecast.Charts is not { } charts)
 {
-    <section class="fm-charts fm-charts--unavailable"
+    <section class="fm-charts fm-charts--partial"
              data-fm-charts="true"
              data-fm-charts-state="unavailable"
              data-fm-forecast-id="@Forecast.ForecastId"
@@ -34,9 +35,12 @@ else if (Forecast.Charts is not { } charts)
              role="status"
              aria-live="polite"
              aria-label="@T("chartsUnavailableTitle")">
-        <div class="fm-charts__notice">
-            <h2>@T("chartsUnavailableTitle")</h2>
-            <p>@T("chartsUnavailableBody")</p>
+        <div class="fm-charts__bento fm-charts__bento--unavailable">
+            <div class="fm-charts__notice">
+                <h2>@T("chartsUnavailableTitle")</h2>
+                <p>@T("chartsUnavailableBody")</p>
+            </div>
+            @RenderSummaryPanel(Forecast, null)
         </div>
     </section>
 }
@@ -52,58 +56,118 @@ else
              data-fm-universes="@charts.TotalUniverses"
              data-fm-margin-pp="@Forecast.MinimumAdvantagePercentagePoints.ToString("0.####", CultureInfo.InvariantCulture)"
              aria-label="@T("chartsSectionAria")">
-        <article class="fm-charts__card"
-                 data-fm-chart="terminal-distribution"
-                 aria-label="@T("chartsTerminalTitle", FormatInt(charts.TotalUniverses))">
-            <header class="fm-charts__head">
-                <div>
-                    <span class="fm-charts__tag fm-charts__tag--terminal">@T("chartsTerminalTag", FormatInt(charts.TotalUniverses), Forecast.HorizonMinutes)</span>
-                    <h2>@T("chartsTerminalTitle", FormatInt(charts.TotalUniverses))</h2>
-                    <p class="fm-charts__subtitle">@T("chartsTerminalSubtitle")</p>
-                </div>
-                <div class="fm-charts__legend">
-                    <span><i class="fm-charts__swatch fm-charts__swatch--a" aria-hidden="true"></i>@DisplaySymbolA</span>
-                    <span><i class="fm-charts__swatch fm-charts__swatch--b" aria-hidden="true"></i>@DisplaySymbolB</span>
-                    <span><i class="fm-charts__swatch fm-charts__swatch--draw" aria-hidden="true"></i>@T("chartsDrawLegend", marginText)</span>
-                </div>
-            </header>
 
+        <div class="fm-charts__bento" data-fm-chart="terminal-distribution">
             <div class="fm-charts__pair">
-                <div class="fm-charts__svg-box" data-fm-chart="return-histogram">
-                    <p class="fm-charts__caption">
-                        @T("chartsReturnHistogramTitle")
-                        <span class="fm-charts__formula">@T("chartsReturnHistogramFormula")</span>
-                    </p>
-                    @((MarkupString)_cachedReturnHistogramSvg)
+                <article class="fm-charts__card fm-charts__card--terminal"
+                         data-fm-chart="return-histogram"
+                         aria-label="@T("chartsTerminalTitle", FormatInt(charts.TotalUniverses))">
+                    <header class="fm-charts__card-head">
+                        <div class="fm-charts__card-top">
+                            <span class="fm-charts__icon-box fm-charts__icon-box--a" aria-hidden="true">
+                                <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                                    <rect x="3" y="10" width="3" height="7" rx="0.8" fill="#c6ff00" />
+                                    <rect x="8.5" y="5" width="3" height="12" rx="0.8" fill="#00e5e5" />
+                                    <rect x="14" y="8" width="3" height="9" rx="0.8" fill="#c6ff00" fill-opacity="0.75" />
+                                </svg>
+                            </span>
+                            <div class="fm-charts__card-titles">
+                                <h2>@T("chartsTerminalCardTitle")</h2>
+                                <p class="fm-charts__subtitle">@T("chartsTerminalCardMeta", FormatInt(charts.TotalUniverses), Forecast.HorizonMinutes)</p>
+                            </div>
+                        </div>
+                        <div class="fm-charts__legend fm-charts__legend--compact">
+                            <span><i class="fm-charts__swatch fm-charts__swatch--a" aria-hidden="true"></i>@DisplaySymbolA</span>
+                            <span><i class="fm-charts__swatch fm-charts__swatch--b" aria-hidden="true"></i>@DisplaySymbolB</span>
+                        </div>
+                    </header>
+
+                    <div class="fm-charts__svg-box">
+                        @((MarkupString)_cachedReturnHistogramSvg)
+                        <div class="fm-charts__formula-row">
+                            <span class="fm-charts__math-chip" aria-label="R = S(T) / S(0) − 1">
+                                <span class="fm-eq-inline" aria-hidden="true">
+                                    <i>R</i> =
+                                    <span class="fm-eq-inline__frac">
+                                        <span class="fm-eq-inline__num"><i>S</i>(<i>T</i>)</span>
+                                        <span class="fm-eq-inline__den"><i>S</i>(0)</span>
+                                    </span>
+                                    &#x2212; 1
+                                </span>
+                            </span>
+                            <span class="fm-charts__formula-caption">@T("chartsReturnHistogramTitle")</span>
+                        </div>
+                    </div>
+
                     <div class="fm-charts__quantiles">
                         <span class="fm-charts__quantiles-legend">@T("chartsQuantilesLegend")</span>
                         <span>@T("chartsAssetQuantiles", DisplaySymbolA, FormatPct(charts.DistributionA.P05Percent), FormatPct(charts.DistributionA.P50Percent), FormatPct(charts.DistributionA.P95Percent))</span>
                         <span>@T("chartsAssetQuantiles", DisplaySymbolB, FormatPct(charts.DistributionB.P05Percent), FormatPct(charts.DistributionB.P50Percent), FormatPct(charts.DistributionB.P95Percent))</span>
                     </div>
-                </div>
+                </article>
 
-                <div class="fm-charts__svg-box" data-fm-chart="spread-histogram">
-                    <p class="fm-charts__caption">
-                        @T("chartsSpreadHistogramTitle")
-                        <span class="fm-charts__formula">@T("chartsSpreadHistogramFormula")</span>
-                    </p>
-                    @((MarkupString)_cachedSpreadHistogramSvg)
+                <article class="fm-charts__card fm-charts__card--spread"
+                         data-fm-chart="spread-histogram"
+                         aria-label="@T("chartsSpreadHistogramTitle")">
+                    <header class="fm-charts__card-head">
+                        <div class="fm-charts__card-top">
+                            <span class="fm-charts__icon-box fm-charts__icon-box--b" aria-hidden="true">
+                                <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                                    <circle cx="6.2" cy="6.2" r="2.2" stroke="#00e5e5" stroke-width="1.6" />
+                                    <circle cx="13.8" cy="13.8" r="2.2" stroke="#c6ff00" stroke-width="1.6" />
+                                    <path d="M14.5 5.5L5.5 14.5" stroke="#f1f5f9" stroke-width="1.6" stroke-linecap="round" />
+                                </svg>
+                            </span>
+                            <div class="fm-charts__card-titles">
+                                <h2>@T("chartsSpreadCardTitle")</h2>
+                                <p class="fm-charts__subtitle">@T("chartsSpreadCardMeta")</p>
+                            </div>
+                        </div>
+                        <div class="fm-charts__legend fm-charts__legend--compact">
+                            <span><i class="fm-charts__swatch fm-charts__swatch--draw" aria-hidden="true"></i>@T("chartsDrawLegend", marginText)</span>
+                        </div>
+                    </header>
+
+                    <div class="fm-charts__svg-box">
+                        @((MarkupString)_cachedSpreadHistogramSvg)
+                        <div class="fm-charts__formula-row">
+                            <span class="fm-charts__math-chip" aria-label="D = RA − RB">
+                                <span class="fm-eq-inline" aria-hidden="true">
+                                    <i>D</i> = <i>R</i><sub>A</sub> &#x2212; <i>R</i><sub>B</sub>
+                                </span>
+                            </span>
+                            <span class="fm-charts__formula-caption">@T("chartsDrawMargin", marginText)</span>
+                        </div>
+                    </div>
+
                     <div class="fm-charts__quantiles">
                         <span>@T("chartsSpreadQuantiles", FormatPp(charts.SpreadDistribution.P05Percent), FormatPp(charts.SpreadDistribution.P50Percent), FormatPp(charts.SpreadDistribution.P95Percent))</span>
-                        <span>@T("chartsDrawMargin", marginText)</span>
+                        <span>@T("chartsTerminalSubtitle")</span>
                     </div>
-                </div>
+                </article>
             </div>
-        </article>
 
-        <article class="fm-charts__card"
+            @RenderSummaryPanel(Forecast, charts)
+        </div>
+
+        <article class="fm-charts__card fm-charts__card--paths"
                  data-fm-chart="illustrative-paths"
                  aria-label="@T("chartsGbmTitle")">
             <header class="fm-charts__head">
-                <div>
-                    <span class="fm-charts__tag fm-charts__tag--paths">@T("chartsGbmPathsBadge", charts.IllustrativePathCount)</span>
-                    <h2>@T("chartsGbmTitle")</h2>
-                    <p class="fm-charts__subtitle">@T("chartsGbmSubtitle", Forecast.HorizonMinutes)</p>
+                <div class="fm-charts__head-left">
+                    <span class="fm-charts__icon-box fm-charts__icon-box--b" aria-hidden="true">
+                        <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                            <path d="M2.5 14L6.8 9.2L10.5 11.4L17.5 4.8" stroke="#c6ff00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                            <path d="M2.5 14L6.8 12.2L11.2 7.8L17.5 9.6" stroke="#00e5e5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </span>
+                    <div class="fm-charts__card-titles">
+                        <div class="fm-charts__head-title-row">
+                            <h2>@T("chartsGbmTitle")</h2>
+                            <span class="fm-charts__tag fm-charts__tag--paths">@T("chartsGbmPathsBadge", charts.IllustrativePathCount)</span>
+                        </div>
+                        <p class="fm-charts__subtitle">@T("chartsGbmSubtitle", Forecast.HorizonMinutes)</p>
+                    </div>
                 </div>
                 <div class="fm-charts__legend">
                     <span><i class="fm-charts__swatch fm-charts__swatch--a" aria-hidden="true"></i>@DisplaySymbolA</span>
@@ -150,6 +214,86 @@ else
 
     private string DisplaySymbolA => NormalizeDisplayTicker(Forecast?.AssetA);
     private string DisplaySymbolB => NormalizeDisplayTicker(Forecast?.AssetB);
+
+    private RenderFragment RenderSummaryPanel(FuturesMultiverseDto forecast, FuturesMultiverseChartsDto? charts) => __builder =>
+    {
+        var meanA = charts is not null ? charts.DistributionA.MeanPercent : (double)forecast.ProjectedMeanReturnAPercent;
+        var meanB = charts is not null ? charts.DistributionB.MeanPercent : (double)forecast.ProjectedMeanReturnBPercent;
+        var stdA = charts is not null ? charts.DistributionA.StdDevPercent : Math.Abs((double)forecast.HorizonVolatilityAPercent);
+        var stdB = charts is not null ? charts.DistributionB.StdDevPercent : Math.Abs((double)forecast.HorizonVolatilityBPercent);
+        var marginStr = forecast.MinimumAdvantagePercentagePoints.ToString("0.##", ActiveCultureInfo);
+
+        <aside class="fm-charts__card fm-summary-card" data-fm-summary="true" aria-label="@T("summaryTitle")">
+            <header class="fm-charts__card-head fm-summary-card__head">
+                <span class="fm-charts__icon-box fm-charts__icon-box--a" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" width="18" height="18" fill="none">
+                        <path d="M15 4.5H5.5L11 10L5.5 15.5H15" stroke="#c6ff00" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </span>
+                <div class="fm-charts__card-titles">
+                    <h2>@T("summaryTitle")</h2>
+                </div>
+            </header>
+
+            <dl class="fm-summary__list">
+                <div class="fm-summary__row">
+                    <dt>@T("summaryUniverses")</dt>
+                    <dd>@FormatInt(forecast.TotalUniverses)</dd>
+                </div>
+                <div class="fm-summary__row">
+                    <dt>@T("summaryHorizon")</dt>
+                    <dd>@T("summaryHorizonValue", forecast.HorizonMinutes)</dd>
+                </div>
+                <div class="fm-summary__row fm-summary__row--a">
+                    <dt>@T("summaryProbAsset", DisplaySymbolA)</dt>
+                    <dd>@FormatProbabilityPercent(forecast.ProbabilityA)</dd>
+                </div>
+                <div class="fm-summary__row fm-summary__row--draw">
+                    <dt>@T("summaryProbDraw")</dt>
+                    <dd>@FormatProbabilityPercent(forecast.ProbabilityDraw)</dd>
+                </div>
+                <div class="fm-summary__row fm-summary__row--b">
+                    <dt>@T("summaryProbAsset", DisplaySymbolB)</dt>
+                    <dd>@FormatProbabilityPercent(forecast.ProbabilityB)</dd>
+                </div>
+                <div class="fm-summary__row">
+                    <dt>@T("summaryMeanReturnA", DisplaySymbolA)</dt>
+                    <dd>@FormatPct(meanA)</dd>
+                </div>
+                <div class="fm-summary__row">
+                    <dt>@T("summaryMeanReturnB", DisplaySymbolB)</dt>
+                    <dd>@FormatPct(meanB)</dd>
+                </div>
+                <div class="fm-summary__row">
+                    <dt>@T("summaryStdDevA", DisplaySymbolA)</dt>
+                    <dd>@FormatUnsignedPct(stdA)</dd>
+                </div>
+                <div class="fm-summary__row">
+                    <dt>@T("summaryStdDevB", DisplaySymbolB)</dt>
+                    <dd>@FormatUnsignedPct(stdB)</dd>
+                </div>
+                @if (charts is not null)
+                {
+                    <div class="fm-summary__row">
+                        <dt>@T("summaryMeanSpread")</dt>
+                        <dd>@FormatPp(charts.SpreadDistribution.MeanPercent)</dd>
+                    </div>
+                    <div class="fm-summary__row">
+                        <dt>@T("summaryStdDevSpread")</dt>
+                        <dd>@FormatUnsignedPp(charts.SpreadDistribution.StdDevPercent)</dd>
+                    </div>
+                }
+                <div class="fm-summary__row">
+                    <dt>@T("summaryDrawTolerance")</dt>
+                    <dd>@($"±{marginStr}{T("chartsPointsSuffix")}")</dd>
+                </div>
+                <div class="fm-summary__row">
+                    <dt>@T("summaryUpdated")</dt>
+                    <dd>@FormatUtcTimestamp(forecast.GeneratedAtUtc)</dd>
+                </div>
+            </dl>
+        </aside>
+    };
 
     protected override void OnParametersSet()
     {
@@ -222,11 +366,28 @@ else
     private string FormatInt(int value)
         => value.ToString("N0", ActiveCultureInfo);
 
+    private string FormatProbabilityPercent(double probability)
+    {
+        var pct = Math.Clamp(probability * 100.0, 0.0, 100.0);
+        return pct.ToString("0.0", ActiveCultureInfo) + T("chartsPercentSuffix");
+    }
+
     private string FormatPct(double value)
         => $"{value.ToString("+0.00;-0.00;0.00", ActiveCultureInfo)}{T("chartsPercentSuffix")}";
 
+    private string FormatUnsignedPct(double value)
+        => $"{Math.Abs(value).ToString("0.00", ActiveCultureInfo)}{T("chartsPercentSuffix")}";
+
     private string FormatPp(double value)
         => $"{value.ToString("+0.00;-0.00;0.00", ActiveCultureInfo)}{T("chartsPointsSuffix")}";
+
+    private string FormatUnsignedPp(double value)
+        => $"{Math.Abs(value).ToString("0.00", ActiveCultureInfo)}{T("chartsPointsSuffix")}";
+
+    private string FormatUtcTimestamp(DateTime? utc)
+        => utc.HasValue
+            ? TimeZoneService.FormatDateTime(utc, AppCulture.ToCultureCode(NormalizedCulture), includeSeconds: false)
+            : "--";
 
     private sealed record SnapshotKey(
         bool IsLoading,

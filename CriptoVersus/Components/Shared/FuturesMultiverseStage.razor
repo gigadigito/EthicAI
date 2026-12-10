@@ -32,12 +32,15 @@
 }
 else
 {
+    var approxPerSphere = Math.Max(1, (int)Math.Round(Forecast.TotalUniverses / 100.0));
+
     <div @ref="_stageRef"
          id="@_containerId"
          class="fm-stage"
          data-fm-root="@Forecast.MatchId"
          data-fm-forecast-id="@Forecast.ForecastId"
-         data-fm-seed="@Forecast.SimulationSeed">
+         data-fm-seed="@Forecast.SimulationSeed"
+         data-fm-revealing="false">
         @if (Forecast.IsBacktest)
         {
             <div class="fm-notice fm-notice--backtest" role="note">
@@ -47,77 +50,252 @@ else
 
         <section class="fm-scoreboard" aria-label="@T("dominanceBarTitle")">
             <article class="fm-side-kpi fm-side-kpi--a">
-                <div class="fm-side-kpi__head">
-                    <span class="fm-marker fm-marker--a" aria-hidden="true"></span>
-                    <span class="fm-side-kpi__name">@EffectiveHeaderLabelA</span>
-                    <small>@T("sideALabel")</small>
-                </div>
-                <strong class="fm-side-kpi__pct" data-fm="pct-a">@FormatProbabilityPercent(EffectiveProbabilityA)</strong>
-                <div class="fm-side-kpi__sub">
-                    <span data-fm="wins-a">@T("universesCount", FormatInt(EffectiveWinsA))</span>
-                    <span class="fm-dot-tally" data-fm="dots-a">@($"{EffectiveDotsA}/100")</span>
+                @if (!string.IsNullOrEmpty(_cachedWaveASvg))
+                {
+                    <div class="fm-kpi-wave" aria-hidden="true">@((MarkupString)_cachedWaveASvg)</div>
+                }
+                else
+                {
+                    <div class="fm-kpi-sheen fm-kpi-sheen--a" aria-hidden="true"></div>
+                }
+                <div class="fm-side-kpi__content">
+                    <div class="fm-side-kpi__head">
+                        @if (!string.IsNullOrWhiteSpace(LogoUrlA))
+                        {
+                            <img class="fm-side-kpi__logo fm-side-kpi__logo--a" src="@LogoUrlA" alt="" loading="lazy"
+                                 onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block';" />
+                            <span class="fm-orb-swatch fm-orb-swatch--a" style="display:none" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <span class="fm-orb-swatch fm-orb-swatch--a" aria-hidden="true"></span>
+                        }
+                        <span class="fm-side-kpi__name">@EffectiveHeaderLabelA</span>
+                        <small>@T("sideALabel")</small>
+                    </div>
+                    <strong class="fm-side-kpi__pct" data-fm="pct-a">@FormatProbabilityPercent(EffectiveProbabilityA)</strong>
+                    <div class="fm-side-kpi__sub">
+                        <span data-fm="wins-a">@T("universesCount", FormatInt(EffectiveWinsA))</span>
+                        <span class="fm-dot-tally" data-fm="dots-a">@($"{EffectiveDotsA}/100")</span>
+                    </div>
                 </div>
             </article>
 
             <article class="fm-side-kpi fm-side-kpi--draw">
-                <div class="fm-side-kpi__head">
-                    <span class="fm-marker fm-marker--draw" aria-hidden="true"></span>
-                    <span class="fm-side-kpi__name">@T("drawsLabel")</span>
-                </div>
-                <strong class="fm-side-kpi__pct" data-fm="pct-draw">@FormatProbabilityPercent(EffectiveProbabilityDraw)</strong>
-                <div class="fm-side-kpi__sub">
-                    <span data-fm="wins-draw">@T("universesCount", FormatInt(EffectiveDraws))</span>
-                    <span class="fm-dot-tally" data-fm="dots-draw">@($"{EffectiveDotsDraw}/100")</span>
+                @if (!string.IsNullOrEmpty(_cachedWaveDrawSvg))
+                {
+                    <div class="fm-kpi-wave" aria-hidden="true">@((MarkupString)_cachedWaveDrawSvg)</div>
+                }
+                else
+                {
+                    <div class="fm-kpi-sheen fm-kpi-sheen--draw" aria-hidden="true"></div>
+                }
+                <div class="fm-side-kpi__content">
+                    <div class="fm-side-kpi__head">
+                        <span class="fm-orb-swatch fm-orb-swatch--draw" aria-hidden="true"></span>
+                        <span class="fm-side-kpi__name">@T("drawsLabel")</span>
+                    </div>
+                    <strong class="fm-side-kpi__pct" data-fm="pct-draw">@FormatProbabilityPercent(EffectiveProbabilityDraw)</strong>
+                    <div class="fm-side-kpi__sub">
+                        <span data-fm="wins-draw">@T("universesCount", FormatInt(EffectiveDraws))</span>
+                        <span class="fm-dot-tally" data-fm="dots-draw">@($"{EffectiveDotsDraw}/100")</span>
+                    </div>
                 </div>
             </article>
 
             <article class="fm-side-kpi fm-side-kpi--b">
-                <div class="fm-side-kpi__head">
-                    <span class="fm-marker fm-marker--b" aria-hidden="true"></span>
-                    <span class="fm-side-kpi__name">@EffectiveHeaderLabelB</span>
-                    <small>@T("sideBLabel")</small>
-                </div>
-                <strong class="fm-side-kpi__pct" data-fm="pct-b">@FormatProbabilityPercent(EffectiveProbabilityB)</strong>
-                <div class="fm-side-kpi__sub">
-                    <span data-fm="wins-b">@T("universesCount", FormatInt(EffectiveWinsB))</span>
-                    <span class="fm-dot-tally" data-fm="dots-b">@($"{EffectiveDotsB}/100")</span>
+                @if (!string.IsNullOrEmpty(_cachedWaveBSvg))
+                {
+                    <div class="fm-kpi-wave" aria-hidden="true">@((MarkupString)_cachedWaveBSvg)</div>
+                }
+                else
+                {
+                    <div class="fm-kpi-sheen fm-kpi-sheen--b" aria-hidden="true"></div>
+                }
+                <div class="fm-side-kpi__content">
+                    <div class="fm-side-kpi__head">
+                        @if (!string.IsNullOrWhiteSpace(LogoUrlB))
+                        {
+                            <img class="fm-side-kpi__logo fm-side-kpi__logo--b" src="@LogoUrlB" alt="" loading="lazy"
+                                 onerror="this.style.display='none';this.nextElementSibling.style.display='inline-block';" />
+                            <span class="fm-orb-swatch fm-orb-swatch--b" style="display:none" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <span class="fm-orb-swatch fm-orb-swatch--b" aria-hidden="true"></span>
+                        }
+                        <span class="fm-side-kpi__name">@EffectiveHeaderLabelB</span>
+                        <small>@T("sideBLabel")</small>
+                    </div>
+                    <strong class="fm-side-kpi__pct" data-fm="pct-b">@FormatProbabilityPercent(EffectiveProbabilityB)</strong>
+                    <div class="fm-side-kpi__sub">
+                        <span data-fm="wins-b">@T("universesCount", FormatInt(EffectiveWinsB))</span>
+                        <span class="fm-dot-tally" data-fm="dots-b">@($"{EffectiveDotsB}/100")</span>
+                    </div>
                 </div>
             </article>
         </section>
 
         <section class="fm-matrix-section" aria-label="@T("matrixAria", FormatInt(Forecast.TotalUniverses), DisplaySymbolA, DisplaySymbolB)">
-            <div class="fm-matrix-grid" data-fm-grid role="img"
-                 aria-label="@T("matrixAria", FormatInt(Forecast.TotalUniverses), DisplaySymbolA, DisplaySymbolB)">
-                @for (var i = 0; i < FinalGrid.Length; i++)
+            <div class="fm-universe-head">
+                <div class="fm-universe-head__title">
+                    <span class="fm-galaxy-mark" aria-hidden="true">
+                        <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+                            <ellipse cx="14" cy="14" rx="11" ry="4.8" transform="rotate(-24 14 14)" stroke="#00e5e5" stroke-width="1.5" stroke-opacity="0.88" />
+                            <ellipse cx="14" cy="14" rx="8.2" ry="3.4" transform="rotate(24 14 14)" stroke="#c6ff00" stroke-width="1.35" stroke-opacity="0.72" />
+                            <circle cx="14" cy="14" r="2.7" fill="#00e5e5" />
+                            <circle cx="13.2" cy="13.2" r="1" fill="#e6ffff" />
+                        </svg>
+                    </span>
+                    <h2>
+                        @T("universePanelTitle")
+                        <span class="fm-universe-head__count">@T("universePanelCount", FormatInt(Forecast.TotalUniverses))</span>
+                    </h2>
+                </div>
+
+                <div class="fm-view-switcher" role="group" aria-label="@T("viewModeLabel")">
+                    <span class="fm-view-switcher__label">@T("viewModeLabel")</span>
+                    <div class="fm-view-switcher__tabs" role="tablist">
+                        <button type="button"
+                                role="tab"
+                                class="fm-view-tab @(_viewMode == UniverseViewMode.Universe ? "is-active" : null)"
+                                aria-selected="@(_viewMode == UniverseViewMode.Universe ? "true" : "false")"
+                                data-fm-mode-btn="universe"
+                                @onclick="() => SetViewMode(UniverseViewMode.Universe)">
+                            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                                <circle cx="4.5" cy="4.5" r="2.2" fill="currentColor" />
+                                <circle cx="11.5" cy="4.5" r="2.2" fill="currentColor" fill-opacity="0.7" />
+                                <circle cx="4.5" cy="11.5" r="2.2" fill="currentColor" fill-opacity="0.7" />
+                                <circle cx="11.5" cy="11.5" r="2.2" fill="currentColor" />
+                            </svg>
+                            <span>@T("viewModeUniverse")</span>
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                class="fm-view-tab @(_viewMode == UniverseViewMode.Matrix ? "is-active" : null)"
+                                aria-selected="@(_viewMode == UniverseViewMode.Matrix ? "true" : "false")"
+                                data-fm-mode-btn="matrix"
+                                @onclick="() => SetViewMode(UniverseViewMode.Matrix)">
+                            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                                <rect x="2" y="2" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="6.4" y="2" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="10.8" y="2" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="2" y="6.4" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="6.4" y="6.4" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="10.8" y="6.4" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="2" y="10.8" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="6.4" y="10.8" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                                <rect x="10.8" y="10.8" width="3.2" height="3.2" rx="0.7" fill="currentColor" />
+                            </svg>
+                            <span>@T("viewModeMatrix")</span>
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                class="fm-view-tab @(_viewMode == UniverseViewMode.Dispersion ? "is-active" : null)"
+                                aria-selected="@(_viewMode == UniverseViewMode.Dispersion ? "true" : "false")"
+                                data-fm-mode-btn="dispersion"
+                                @onclick="() => SetViewMode(UniverseViewMode.Dispersion)">
+                            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                                <path d="M2.5 13.5V2.5M2.5 13.5H13.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+                                <circle cx="6" cy="9.5" r="1.4" fill="currentColor" />
+                                <circle cx="8.8" cy="6.8" r="1.4" fill="currentColor" />
+                                <circle cx="11.5" cy="4.8" r="1.4" fill="currentColor" />
+                                <circle cx="10.5" cy="9.8" r="1.4" fill="currentColor" fill-opacity="0.7" />
+                            </svg>
+                            <span>@T("viewModeDispersion")</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="fm-cosmos" data-fm-cosmos="true" data-active-mode="@ViewModeToken">
+                <div class="fm-cosmos__backdrop" aria-hidden="true"></div>
+                <div class="fm-cosmos__orbits" aria-hidden="true"></div>
+
+                <div class="fm-matrix-grid @(_viewMode == UniverseViewMode.Matrix ? "fm-matrix-grid--matrix" : "fm-matrix-grid--universe")"
+                     data-fm-grid
+                     data-view-mode="@ViewModeToken"
+                     hidden="@(_viewMode == UniverseViewMode.Dispersion)"
+                     role="group"
+                     aria-label="@T("matrixAria", FormatInt(Forecast.TotalUniverses), DisplaySymbolA, DisplaySymbolB)">
+                    @for (var i = 0; i < _cachedGrid.Length; i++)
+                    {
+                        var isRevealed = !ExternalRevealControl || i < ClampedRevealedDots;
+                        var outcomeToken = isRevealed ? ToDotToken(_cachedGrid[i]) : "neutral";
+                        <button type="button"
+                                class="fm-dot"
+                                data-fm-dot="@i"
+                                data-outcome="@outcomeToken"
+                                title="@_cachedDotTitles[i]"
+                                aria-label="@_cachedDotAriaLabels[i]"></button>
+                    }
+                </div>
+
+                <div class="fm-tooltip"
+                     data-fm-tooltip="true"
+                     data-visible="false"
+                     data-outcome="neutral"
+                     role="tooltip"
+                     aria-hidden="true">
+                    <span class="fm-tooltip__title" data-fm-tooltip-title="true"></span>
+                    <strong class="fm-tooltip__outcome" data-fm-tooltip-outcome="true"></strong>
+                    <span class="fm-tooltip__meta" data-fm-tooltip-approx="true"></span>
+                    <span class="fm-tooltip__meta fm-tooltip__global" data-fm-tooltip-global="true"></span>
+                </div>
+
+                @if (_viewMode == UniverseViewMode.Dispersion)
                 {
-                    var isRevealed = !ExternalRevealControl || i < ClampedRevealedDots;
-                    var outcomeToken = isRevealed ? ToDotToken(FinalGrid[i]) : "neutral";
-                    var dotTitle = !isRevealed
-                        ? T("pendingDotTitle")
-                        : FinalGrid[i] switch
-                        {
-                            MultiverseOutcome.AssetA => DisplaySymbolA,
-                            MultiverseOutcome.AssetB => DisplaySymbolB,
-                            _ => T("drawsLabel")
-                        };
-                    <span class="fm-dot" data-fm-dot="@i" data-outcome="@outcomeToken" title="@dotTitle" aria-hidden="true"></span>
+                    <div class="fm-dispersion-panel" data-fm-dispersion="true">
+                        <div class="fm-dispersion-panel__head">
+                            <h3>@T("dispersionTitle")</h3>
+                            <div class="fm-dispersion-panel__legend">
+                                <span><i class="fm-disp-dot fm-disp-dot--mean" aria-hidden="true"></i>@T("dispersionLegendMean")</span>
+                                <span><i class="fm-disp-dot fm-disp-dot--ellipse" aria-hidden="true"></i>@T("dispersionLegendEllipse", FormatCorrelation(Forecast.Correlation))</span>
+                                @if (DispersionSampleCount > 0)
+                                {
+                                    <span><i class="fm-disp-dot fm-disp-dot--sample" aria-hidden="true"></i>@T("dispersionLegendSamples", DispersionSampleCount)</span>
+                                }
+                                @if (HasObservedOutcome)
+                                {
+                                    <span><i class="fm-disp-dot fm-disp-dot--obs" aria-hidden="true"></i>@T("dispersionLegendObserved")</span>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="fm-dispersion-panel__plot">
+                            @((MarkupString)_cachedDispersionSvg)
+                        </div>
+
+                        <p class="fm-dispersion-panel__note">
+                            @T("dispersionDataNote", FormatInt(Forecast.TotalUniverses), DispersionSampleCount)
+                        </p>
+                    </div>
                 }
             </div>
 
             <div class="fm-legend">
                 <span class="fm-legend__item">
-                    <span class="fm-marker fm-marker--a" aria-hidden="true"></span>
+                    <span class="fm-orb-swatch fm-orb-swatch--a" aria-hidden="true"></span>
                     <span>@DisplaySymbolA</span>
+                    <small class="fm-legend__pct fm-legend__pct--a" data-fm="legend-pct-a">(@FormatProbabilityPercent(EffectiveProbabilityA))</small>
                 </span>
                 <span class="fm-legend__item">
-                    <span class="fm-marker fm-marker--draw" aria-hidden="true"></span>
+                    <span class="fm-orb-swatch fm-orb-swatch--draw" aria-hidden="true"></span>
                     <span>@T("drawsLabel")</span>
+                    <small class="fm-legend__pct fm-legend__pct--draw" data-fm="legend-pct-draw">(@FormatProbabilityPercent(EffectiveProbabilityDraw))</small>
                 </span>
                 <span class="fm-legend__item">
-                    <span class="fm-marker fm-marker--b" aria-hidden="true"></span>
+                    <span class="fm-orb-swatch fm-orb-swatch--b" aria-hidden="true"></span>
                     <span>@DisplaySymbolB</span>
+                    <small class="fm-legend__pct fm-legend__pct--b" data-fm="legend-pct-b">(@FormatProbabilityPercent(EffectiveProbabilityB))</small>
                 </span>
-                <span class="fm-legend__note">@T("matrixLegendNote", FormatInt(Math.Max(1, Forecast.TotalUniverses / 100)))</span>
+                <span class="fm-legend__note">
+                    <span>@T("sphereLegendNote", FormatInt(approxPerSphere))</span>
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3" />
+                        <path d="M8 7.2v3.6M8 4.9v.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                </span>
             </div>
         </section>
 
@@ -125,14 +303,14 @@ else
             <div class="fm-dominance__labels">
                 <span class="fm-dominance__label fm-dominance__label--a">
                     <strong>@DisplaySymbolA</strong>
-                    <span>@FormatProbabilityPercent(EffectiveProbabilityA)</span>
+                    <span data-fm="dom-pct-a">@FormatProbabilityPercent(EffectiveProbabilityA)</span>
                 </span>
                 <span class="fm-dominance__label fm-dominance__label--draw">
                     <span>@T("drawsLabel")</span>
-                    <strong>@FormatProbabilityPercent(EffectiveProbabilityDraw)</strong>
+                    <strong data-fm="dom-pct-draw">@FormatProbabilityPercent(EffectiveProbabilityDraw)</strong>
                 </span>
                 <span class="fm-dominance__label fm-dominance__label--b">
-                    <span>@FormatProbabilityPercent(EffectiveProbabilityB)</span>
+                    <span data-fm="dom-pct-b">@FormatProbabilityPercent(EffectiveProbabilityB)</span>
                     <strong>@DisplaySymbolB</strong>
                 </span>
             </div>
@@ -148,7 +326,24 @@ else
         </section>
 
         <section class="fm-favorite @FavoriteCssModifier" data-fm="favorite-banner" data-revealed="@(IsFavoriteRevealed ? "true" : "false")" aria-live="polite">
-            <h2>@FavoriteHeadline</h2>
+            <div class="fm-favorite__heading-row">
+                @if (IsDecisiveFavorite)
+                {
+                    <svg class="fm-favorite__icon" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+                        <path d="M3.5 17.5L5.2 7.8L9.6 11.4L12 5.5L14.4 11.4L18.8 7.8L20.5 17.5H3.5Z"
+                              fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+                        <path d="M4.5 20H19.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                    </svg>
+                }
+                else
+                {
+                    <svg class="fm-favorite__icon" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+                        <path d="M12 4v15M5 8h14M7 8l-2.5 5h5L7 8Zm10 0-2.5 5h5L17 8ZM8.5 19h7"
+                              stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                }
+                <h2>@FavoriteHeadline</h2>
+            </div>
             <p>@FavoriteSubline</p>
         </section>
 
@@ -224,6 +419,8 @@ else
     [Parameter] public bool IsMatchFinished { get; set; }
     [Parameter] public string? AssetADisplayName { get; set; }
     [Parameter] public string? AssetBDisplayName { get; set; }
+    [Parameter] public string? LogoUrlA { get; set; }
+    [Parameter] public string? LogoUrlB { get; set; }
     [Parameter] public bool ExternalRevealControl { get; set; }
     [Parameter] public int RevealedDotCount { get; set; } = MultiverseDotGridAllocator.TotalDots;
     [Parameter] public int? DisplayWinsA { get; set; }
@@ -241,7 +438,47 @@ else
     private IJSObjectReference? _module;
     private bool _jsMounted;
     private long? _renderedForecastKey;
+    private int _waveSvgCacheKey;
+    private int _dispersionSvgCacheKey;
+    private int _gridCacheKey;
+    private StageRenderKey? _lastRenderKey;
+    private bool _shouldRender = true;
+    private MultiverseDotGridAllocator.DotAllocation _cachedAllocation = new(0, 0, MultiverseDotGridAllocator.TotalDots);
+    private MultiverseOutcome[] _cachedGrid = Enumerable.Repeat(MultiverseOutcome.Draw, MultiverseDotGridAllocator.TotalDots).ToArray();
+    private string[] _cachedDotTitles = new string[MultiverseDotGridAllocator.TotalDots];
+    private string[] _cachedDotAriaLabels = new string[MultiverseDotGridAllocator.TotalDots];
+    private string _cachedWaveASvg = string.Empty;
+    private string _cachedWaveDrawSvg = string.Empty;
+    private string _cachedWaveBSvg = string.Empty;
+    private string _cachedDispersionSvg = string.Empty;
+    private UniverseViewMode _viewMode = UniverseViewMode.Universe;
     private bool _disposed;
+
+    private enum UniverseViewMode
+    {
+        Universe,
+        Matrix,
+        Dispersion
+    }
+
+    private string ViewModeToken => _viewMode switch
+    {
+        UniverseViewMode.Matrix => "matrix",
+        UniverseViewMode.Dispersion => "dispersion",
+        _ => "universe"
+    };
+
+    private void SetViewMode(UniverseViewMode mode)
+    {
+        if (_viewMode == mode)
+            return;
+
+        _viewMode = mode;
+        EnsureDispersionSvg();
+        if (_lastRenderKey is not null)
+            _lastRenderKey = _lastRenderKey with { ViewMode = mode };
+        _shouldRender = true;
+    }
 
     private string NormalizedCulture => AppCulture.NormalizeRouteCulture(Culture);
 
@@ -272,15 +509,20 @@ else
 
     private bool IsFavoriteRevealed => !ExternalRevealControl || ClampedRevealedDots >= MultiverseDotGridAllocator.TotalDots;
 
+    private bool IsDecisiveFavorite => Forecast is { Available: true }
+        && IsFavoriteRevealed
+        && !Forecast.IsBalanced
+        && !string.IsNullOrWhiteSpace(Forecast.Favorite);
+
     private int CurrentHorizonMinutes => Forecast?.HorizonMinutes > 0 ? Forecast.HorizonMinutes : 90;
 
-    private MultiverseDotGridAllocator.DotAllocation FinalAllocation => Forecast is { Available: true }
-        ? MultiverseDotGridAllocator.AllocateDots(Forecast.WinsA, Forecast.WinsB, Forecast.Draws)
-        : new MultiverseDotGridAllocator.DotAllocation(0, 0, MultiverseDotGridAllocator.TotalDots);
+    private int DispersionSampleCount => Forecast?.Charts?.IllustrativePaths?.Count ?? 0;
 
-    private MultiverseOutcome[] FinalGrid => Forecast is { Available: true }
-        ? MultiverseDotGridAllocator.BuildDeterministicGrid(Forecast.WinsA, Forecast.WinsB, Forecast.Draws)
-        : Enumerable.Repeat(MultiverseOutcome.Draw, MultiverseDotGridAllocator.TotalDots).ToArray();
+    private bool HasObservedOutcome => Forecast?.Outcome != null;
+
+    private MultiverseDotGridAllocator.DotAllocation FinalAllocation => _cachedAllocation;
+
+    private MultiverseOutcome[] FinalGrid => _cachedGrid;
 
     private int EffectiveWinsA => ExternalRevealControl && DisplayWinsA.HasValue ? Math.Max(0, DisplayWinsA.Value) : (Forecast?.WinsA ?? 0);
     private int EffectiveWinsB => ExternalRevealControl && DisplayWinsB.HasValue ? Math.Max(0, DisplayWinsB.Value) : (Forecast?.WinsB ?? 0);
@@ -362,10 +604,10 @@ else
     {
         get
         {
-            if (Forecast is not { Available: true } || !IsFavoriteRevealed || Forecast.IsBalanced || string.IsNullOrWhiteSpace(Forecast.Favorite))
+            if (!IsDecisiveFavorite)
                 return "fm-favorite--balanced";
 
-            return string.Equals(Forecast.Favorite, Forecast.AssetA, StringComparison.OrdinalIgnoreCase)
+            return string.Equals(Forecast!.Favorite, Forecast.AssetA, StringComparison.OrdinalIgnoreCase)
                 ? "fm-favorite--a"
                 : "fm-favorite--b";
         }
@@ -408,6 +650,198 @@ else
         }
     }
 
+    protected override void OnParametersSet()
+    {
+        var nextRenderKey = new StageRenderKey(
+            Forecast?.Available ?? false,
+            Forecast?.MatchId ?? 0,
+            Forecast?.ForecastId,
+            Forecast?.SimulationSeed ?? 0L,
+            Forecast?.GeneratedAtUtc,
+            Forecast?.UnavailableReason,
+            Forecast?.TotalUniverses ?? 0,
+            Forecast?.WinsA ?? 0,
+            Forecast?.WinsB ?? 0,
+            Forecast?.Draws ?? 0,
+            Forecast?.ProbabilityA ?? 0.0,
+            Forecast?.ProbabilityB ?? 0.0,
+            Forecast?.ProbabilityDraw ?? 0.0,
+            Forecast?.Outcome?.ObservedAtUtc,
+            Forecast?.Charts?.ReturnHistogram?.Count ?? 0,
+            NormalizedCulture,
+            IsMatchFinished,
+            AssetADisplayName,
+            AssetBDisplayName,
+            LogoUrlA,
+            LogoUrlB,
+            ExternalRevealControl,
+            ClampedRevealedDots,
+            DisplayWinsA,
+            DisplayWinsB,
+            DisplayDraws,
+            DisplayTotalRevealed,
+            _viewMode);
+
+        if (_lastRenderKey is not null && _lastRenderKey == nextRenderKey)
+        {
+            _shouldRender = false;
+            return;
+        }
+
+        _lastRenderKey = nextRenderKey;
+        _shouldRender = true;
+
+        if (Forecast is not { Available: true })
+        {
+            _cachedAllocation = new MultiverseDotGridAllocator.DotAllocation(0, 0, MultiverseDotGridAllocator.TotalDots);
+            _cachedGrid = Enumerable.Repeat(MultiverseOutcome.Draw, MultiverseDotGridAllocator.TotalDots).ToArray();
+            _gridCacheKey = 0;
+            _cachedWaveASvg = string.Empty;
+            _cachedWaveDrawSvg = string.Empty;
+            _cachedWaveBSvg = string.Empty;
+            _cachedDispersionSvg = string.Empty;
+            _waveSvgCacheKey = 0;
+            _dispersionSvgCacheKey = 0;
+            return;
+        }
+
+        var nextGridKey = HashCode.Combine(Forecast.WinsA, Forecast.WinsB, Forecast.Draws);
+        if (_gridCacheKey != nextGridKey)
+        {
+            _gridCacheKey = nextGridKey;
+            _cachedAllocation = MultiverseDotGridAllocator.AllocateDots(Forecast.WinsA, Forecast.WinsB, Forecast.Draws);
+            _cachedGrid = MultiverseDotGridAllocator.BuildDeterministicGrid(Forecast.WinsA, Forecast.WinsB, Forecast.Draws);
+        }
+
+        RebuildDotAccessibilityCache();
+
+        var nextWaveKey = HashCode.Combine(
+            Forecast.ForecastId ?? 0L,
+            Forecast.SimulationSeed,
+            Forecast.GeneratedAtUtc,
+            Forecast.Charts?.ReturnHistogram?.Count ?? 0,
+            Forecast.Charts?.SpreadHistogram?.Count ?? 0);
+
+        if (_waveSvgCacheKey != nextWaveKey)
+        {
+            _waveSvgCacheKey = nextWaveKey;
+            var prefix = _containerId;
+
+            _cachedWaveASvg = FuturesMultiverseChartSvg.BuildMiniDensityCurve(
+                Forecast.Charts?.ReturnHistogram,
+                forAssetA: true,
+                strokeColor: "#c6ff00",
+                gradientId: $"{prefix}-wave-a");
+
+            _cachedWaveDrawSvg = FuturesMultiverseChartSvg.BuildMiniSpreadCurve(
+                Forecast.Charts?.SpreadHistogram,
+                strokeColor: "#94a3b8",
+                gradientId: $"{prefix}-wave-draw");
+
+            _cachedWaveBSvg = FuturesMultiverseChartSvg.BuildMiniDensityCurve(
+                Forecast.Charts?.ReturnHistogram,
+                forAssetA: false,
+                strokeColor: "#00e5e5",
+                gradientId: $"{prefix}-wave-b");
+        }
+
+        if (_viewMode == UniverseViewMode.Dispersion)
+            EnsureDispersionSvg();
+    }
+
+    protected override bool ShouldRender() => _shouldRender;
+
+    private void EnsureDispersionSvg()
+    {
+        if (Forecast is not { Available: true })
+        {
+            _cachedDispersionSvg = string.Empty;
+            _dispersionSvgCacheKey = 0;
+            return;
+        }
+
+        var nextDispersionKey = HashCode.Combine(
+            Forecast.ForecastId ?? 0L,
+            Forecast.SimulationSeed,
+            Forecast.GeneratedAtUtc,
+            Forecast.Charts?.ReturnHistogram?.Count ?? 0,
+            Forecast.Charts?.IllustrativePaths?.Count ?? 0,
+            Forecast.Outcome?.ObservedAtUtc,
+            StringComparer.OrdinalIgnoreCase.GetHashCode(NormalizedCulture));
+
+        if (_dispersionSvgCacheKey == nextDispersionKey && !string.IsNullOrEmpty(_cachedDispersionSvg))
+            return;
+
+        _dispersionSvgCacheKey = nextDispersionKey;
+        _cachedDispersionSvg = FuturesMultiverseChartSvg.BuildDispersionPlot(
+            Forecast,
+            ActiveCultureInfo,
+            DisplaySymbolA,
+            DisplaySymbolB,
+            T("dispersionAria", DisplaySymbolA, DisplaySymbolB),
+            T("dispersionAxisX", DisplaySymbolA),
+            T("dispersionAxisY", DisplaySymbolB),
+            T("dispersionRegionA", DisplaySymbolA),
+            T("dispersionRegionB", DisplaySymbolB),
+            T("dispersionRegionDraw"),
+            T("chartsPercentSuffix"));
+    }
+
+    private void RebuildDotAccessibilityCache()
+    {
+        if (Forecast is not { Available: true })
+            return;
+
+        var totalText = FormatInt(Forecast.TotalUniverses);
+        var approxPerSphere = Math.Max(1, (int)Math.Round(Forecast.TotalUniverses / 100.0));
+        var marginText = Forecast.MinimumAdvantagePercentagePoints.ToString("0.##", ActiveCultureInfo);
+
+        var pendingTitle = T("pendingDotTitle");
+        var drawsLabel = T("drawsLabel");
+        var titleTemplate = T("tooltipRepresentativeTitle");
+        var pendingOutcome = T("tooltipPendingOutcome");
+        var approxText = T("tooltipApproxUniverses", FormatInt(approxPerSphere));
+
+        var suffixA = $"{T("tooltipFavorsAsset", DisplaySymbolA)}. {approxText}. {T("tooltipGlobalShare", FormatProbabilityPercent(EffectiveProbabilityA), FormatInt(EffectiveWinsA), totalText)}";
+        var suffixB = $"{T("tooltipFavorsAsset", DisplaySymbolB)}. {approxText}. {T("tooltipGlobalShare", FormatProbabilityPercent(EffectiveProbabilityB), FormatInt(EffectiveWinsB), totalText)}";
+        var suffixDraw = $"{T("tooltipDrawOutcome", marginText)}. {approxText}. {T("tooltipGlobalShare", FormatProbabilityPercent(EffectiveProbabilityDraw), FormatInt(EffectiveDraws), totalText)}";
+
+        var len = _cachedGrid.Length;
+        if (_cachedDotTitles.Length != len)
+            _cachedDotTitles = new string[len];
+        if (_cachedDotAriaLabels.Length != len)
+            _cachedDotAriaLabels = new string[len];
+
+        for (var i = 0; i < len; i++)
+        {
+            var isRevealed = !ExternalRevealControl || i < ClampedRevealedDots;
+            var orbTitle = titleTemplate.Replace("{0}", (i + 1).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+
+            if (!isRevealed)
+            {
+                _cachedDotTitles[i] = pendingTitle;
+                _cachedDotAriaLabels[i] = $"{orbTitle}. {pendingOutcome}";
+                continue;
+            }
+
+            switch (_cachedGrid[i])
+            {
+                case MultiverseOutcome.AssetA:
+                    _cachedDotTitles[i] = DisplaySymbolA;
+                    _cachedDotAriaLabels[i] = $"{orbTitle}. {suffixA}";
+                    break;
+                case MultiverseOutcome.AssetB:
+                    _cachedDotTitles[i] = DisplaySymbolB;
+                    _cachedDotAriaLabels[i] = $"{orbTitle}. {suffixB}";
+                    break;
+                default:
+                    _cachedDotTitles[i] = drawsLabel;
+                    _cachedDotAriaLabels[i] = $"{orbTitle}. {suffixDraw}";
+                    break;
+            }
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -447,7 +881,7 @@ else
             _module ??= await JS.InvokeAsync<IJSObjectReference>(
                 "import",
                 _disposeCts.Token,
-                "/js/dist/futures-multiverse/multiverse-view.js?v=20261201");
+                "/js/dist/futures-multiverse/multiverse-view.js?v=20261209b");
 
             var payload = new
             {
@@ -465,7 +899,14 @@ else
                 pendingDotTitle = T("pendingDotTitle"),
                 assetA = DisplaySymbolA,
                 assetB = DisplaySymbolB,
-                universesTemplate = T("universesCount")
+                universesTemplate = T("universesCount"),
+                drawMarginText = Forecast.MinimumAdvantagePercentagePoints.ToString("0.##", ActiveCultureInfo),
+                tooltipTitleTemplate = T("tooltipRepresentativeTitle"),
+                tooltipFavorsTemplate = T("tooltipFavorsAsset"),
+                tooltipDrawTemplate = T("tooltipDrawOutcome"),
+                tooltipPendingText = T("tooltipPendingOutcome"),
+                tooltipApproxTemplate = T("tooltipApproxUniverses"),
+                tooltipGlobalTemplate = T("tooltipGlobalShare")
             };
 
             if (!_jsMounted)
@@ -590,4 +1031,34 @@ else
         _jsGate.Dispose();
         _disposeCts.Dispose();
     }
+
+    private sealed record StageRenderKey(
+        bool Available,
+        int MatchId,
+        long? ForecastId,
+        long SimulationSeed,
+        DateTime? GeneratedAtUtc,
+        string? UnavailableReason,
+        int TotalUniverses,
+        int WinsA,
+        int WinsB,
+        int Draws,
+        double ProbabilityA,
+        double ProbabilityB,
+        double ProbabilityDraw,
+        DateTime? OutcomeObservedAtUtc,
+        int ReturnHistogramCount,
+        string Culture,
+        bool IsMatchFinished,
+        string? AssetADisplayName,
+        string? AssetBDisplayName,
+        string? LogoUrlA,
+        string? LogoUrlB,
+        bool ExternalRevealControl,
+        int ClampedRevealedDots,
+        int? DisplayWinsA,
+        int? DisplayWinsB,
+        int? DisplayDraws,
+        int? DisplayTotalRevealed,
+        UniverseViewMode ViewMode);
 }

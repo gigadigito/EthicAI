@@ -1,31 +1,39 @@
-/* Official CriptoVersus Multiverse palette: dark broadcast surfaces (#171c26 / #1e2430),
-   Asset A lime (#c1f20f), Asset B petrol (#185957), and neutral draws (#737a82). */
+/* CriptoVersus Futures Multiverse — Scientific Quantitative Surface
+   Deep space foundation (#08121D / #101D2B), Asset A lime (#C6FF00 / #c1f20f),
+   Asset B cyan (#00E5E5 / #185957 / #5ae2da), metallic draws (#94A3B8 / #737a82). */
 .fm-page {
-    --fm-bg: var(--cv-bg-deep, #171c26);
-    --fm-surface: var(--cv-surface, #1e2430);
-    --fm-surface-elevated: var(--cv-slate-alt, #222938);
-    --fm-side-a: var(--team-a-color, #c1f20f);
-    --fm-side-a-rgb: var(--team-a-rgb, 193, 242, 15);
+    --fm-bg: #08121d;
+    --fm-surface: #101d2b;
+    --fm-surface-elevated: #142538;
+    --fm-side-a: #c6ff00;
+    --fm-side-a-brand: var(--team-a-color, #c1f20f);
+    --fm-side-a-rgb: 198, 255, 0;
     --fm-side-b: var(--team-b-color, #185957);
-    --fm-side-b-rgb: var(--team-b-rgb, 24, 89, 87);
-    --fm-side-b-ink: #5ae2da;
-    --fm-draw: #737a82;
-    --fm-text: var(--cv-text-primary, #f3f5f7);
-    --fm-text-muted: #c2ccd9;
-    --fm-text-soft: #97a4b5;
-    --fm-border: rgba(243, 245, 247, 0.14);
+    --fm-side-b-rgb: 0, 229, 229;
+    --fm-side-b-ink: #00e5e5;
+    --fm-draw: #94a3b8;
+    --fm-draw-base: #737a82;
+    --fm-text: var(--cv-text, #f1f5f9);
+    --fm-text-muted: #cbd5e1;
+    --fm-text-soft: var(--cv-text-muted, #94a3b8);
+    --fm-border: rgba(148, 163, 184, 0.16);
+    --fm-border-strong: rgba(148, 163, 184, 0.28);
 
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: clamp(0.75rem, 2vw, 1.5rem);
+    width: 100%;
+    max-width: min(1880px, calc(100vw - 24px));
+    min-width: 0;
+    box-sizing: border-box;
+    margin-inline: auto;
+    padding: 0.25rem 0 1rem;
     color: var(--fm-text);
     display: grid;
-    gap: clamp(0.9rem, 1.8vw, 1.4rem);
+    gap: clamp(0.85rem, 1.4vw, 1.15rem);
+    font-variant-numeric: tabular-nums;
 }
 
 .fm-page ::selection {
     background: var(--fm-side-a);
-    color: #171c26;
+    color: #08121d;
 }
 
 .fm-page :is(a, button):focus-visible {
@@ -33,63 +41,408 @@
     outline-offset: 2px;
 }
 
-/* Header */
+/* Scientific Header Frame */
 .fm-header {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    display: grid;
+    gap: 0.85rem;
+    padding: clamp(0.95rem, 1.6vw, 1.35rem);
+    background:
+        radial-gradient(circle at 8% 0%, rgba(0, 229, 229, 0.09), transparent 36%),
+        radial-gradient(circle at 92% 0%, rgba(198, 255, 0, 0.08), transparent 36%),
+        linear-gradient(180deg, #0d1a28 0%, #091421 100%);
+    border: 1px solid var(--fm-border);
+    border-radius: 18px;
+    box-shadow:
+        0 18px 40px rgba(2, 6, 14, 0.45),
+        inset 0 1px 0 rgba(241, 245, 249, 0.06);
+}
+
+.fm-header__top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.9rem 1.25rem;
-    padding: clamp(0.9rem, 1.8vw, 1.35rem);
-    background: var(--fm-surface);
-    border: 1px solid var(--fm-border);
-    border-radius: 14px;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+    min-width: 0;
 }
 
-.fm-header__brand h1 {
+.fm-header__brand {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.fm-brand-emblem {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, #102033 0%, #08121d 100%);
+    border: 1px solid rgba(198, 255, 0, 0.28);
+    box-shadow:
+        0 6px 16px rgba(0, 0, 0, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    padding: 5px;
+}
+
+.fm-brand-emblem__img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.fm-header__titles {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.fm-header__titles h1 {
     margin: 0;
-    font-size: clamp(1.25rem, 2.3vw, 1.75rem);
+    font-size: clamp(1.22rem, 2.05vw, 1.72rem);
     font-weight: 800;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
     color: var(--fm-text);
+    text-wrap: balance;
+    overflow-wrap: break-word;
 }
 
 .fm-header__subtitle {
-    margin: 0.2rem 0 0;
-    color: var(--fm-text-muted);
-    font-size: 0.9rem;
+    margin: 0.22rem 0 0;
+    color: var(--fm-text-soft);
+    font-size: 0.88rem;
+    font-weight: 500;
+    overflow-wrap: break-word;
 }
 
+/* Compact Monte Carlo Formula Card (top-right on desktop) */
+.fm-formula-card {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.fm-formula-card__compact {
+    box-sizing: border-box;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem 0.9rem;
+    padding: 0.58rem 0.85rem;
+    border-radius: 13px;
+    background:
+        linear-gradient(180deg, rgba(16, 29, 43, 0.95) 0%, rgba(9, 19, 31, 0.98) 100%);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow:
+        0 8px 20px rgba(2, 6, 14, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.fm-formula-card__method {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    border: 1px solid rgba(198, 255, 0, 0.36);
+    background: rgba(198, 255, 0, 0.09);
+    color: var(--fm-side-a);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.fm-formula-card__eq {
+    display: inline-flex;
+    align-items: center;
+    color: var(--fm-text);
+    padding-inline: 0.2rem;
+}
+
+/* Publication-grade CSS Mathematical Typesetting (immune to Blazor MathML namespace patching) */
+.fm-eq {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.24em;
+    font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+    font-size: 1.02rem;
+    line-height: 1.15;
+    color: var(--fm-text);
+    white-space: nowrap;
+}
+
+.fm-eq i {
+    font-style: italic;
+}
+
+.fm-eq sub,
+.fm-eq sup {
+    font-size: 0.68em;
+    line-height: 0;
+}
+
+.fm-eq__var {
+    display: inline-flex;
+    align-items: baseline;
+}
+
+.fm-eq__hat {
+    position: relative;
+    display: inline-block;
+    font-style: italic;
+    padding-top: 0.16em;
+}
+
+.fm-eq__hat::before {
+    content: "^";
+    position: absolute;
+    top: -0.22em;
+    left: 52%;
+    transform: translateX(-50%) scaleX(1.15);
+    font-style: normal;
+    font-size: 0.72em;
+    line-height: 1;
+    color: var(--fm-text);
+}
+
+.fm-eq__op {
+    padding-inline: 0.05em;
+    color: #cbd5e1;
+}
+
+.fm-eq__sep {
+    padding-right: 0.45em;
+}
+
+.fm-eq__frac {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    line-height: 1.05;
+    font-size: 0.84em;
+    margin-inline: 0.08em;
+}
+
+.fm-eq__num {
+    display: block;
+    padding: 0 0.22em 0.08em;
+    border-bottom: 1px solid rgba(241, 245, 249, 0.85);
+}
+
+.fm-eq__den {
+    display: block;
+    padding: 0.08em 0.22em 0;
+    font-style: italic;
+}
+
+.fm-eq__sum {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 0.85;
+    margin-inline: 0.1em;
+}
+
+.fm-eq__sum-top {
+    font-size: 0.6em;
+    font-style: italic;
+    color: #cbd5e1;
+    margin-bottom: 0.08em;
+}
+
+.fm-eq__sum-sym {
+    font-size: 1.38em;
+    line-height: 0.88;
+    font-weight: 400;
+}
+
+.fm-eq__sum-bot {
+    font-size: 0.58em;
+    font-style: italic;
+    color: #cbd5e1;
+    margin-top: 0.12em;
+}
+
+.fm-eq__ind {
+    font-weight: 800;
+    font-family: Georgia, "Times New Roman", serif;
+    margin-right: -0.14em;
+}
+
+.fm-formula-card__defs {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 0.75rem;
+    border-left: 1px solid rgba(148, 163, 184, 0.2);
+    display: grid;
+    gap: 0.08rem;
+    font-size: 0.7rem;
+    line-height: 1.32;
+    color: var(--fm-text-soft);
+}
+
+.fm-formula-card__defs strong {
+    color: var(--fm-text-muted);
+    font-weight: 700;
+}
+
+.fm-formula-card__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.34rem 0.62rem;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: rgba(20, 37, 56, 0.85);
+    color: var(--fm-text-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease;
+}
+
+.fm-formula-card__toggle:hover {
+    border-color: rgba(0, 229, 229, 0.52);
+    color: var(--fm-text);
+    background: rgba(24, 48, 72, 0.95);
+}
+
+.fm-formula-card__chevron {
+    transition: transform 200ms ease;
+}
+
+.fm-formula-card__chevron.is-open {
+    transform: rotate(180deg);
+}
+
+/* Expandable Full Equations Panel */
+.fm-formula-drawer {
+    padding: 0.9rem 1rem;
+    border-radius: 13px;
+    background: rgba(7, 15, 25, 0.92);
+    border: 1px solid rgba(0, 229, 229, 0.22);
+    display: grid;
+    gap: 0.75rem;
+}
+
+.fm-formula-drawer__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+}
+
+.fm-formula-drawer__head h2 {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--fm-text);
+}
+
+.fm-formula-drawer__meta {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--fm-side-b-ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.fm-formula-drawer__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+}
+
+.fm-eq-item {
+    padding: 0.62rem 0.78rem;
+    border-radius: 10px;
+    background: rgba(16, 29, 43, 0.86);
+    border: 1px solid var(--fm-border);
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.fm-eq-item--a {
+    border-color: rgba(198, 255, 0, 0.28);
+}
+
+.fm-eq-item--b {
+    border-color: rgba(0, 229, 229, 0.28);
+}
+
+.fm-eq-item--draw {
+    border-color: rgba(148, 163, 184, 0.34);
+}
+
+.fm-eq-item__label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--fm-text-soft);
+}
+
+.fm-eq-item--a .fm-eq-item__label { color: var(--fm-side-a); }
+.fm-eq-item--b .fm-eq-item__label { color: var(--fm-side-b-ink); }
+
+.fm-eq-item__math {
+    font-size: 0.96rem;
+    color: var(--fm-text);
+    white-space: nowrap;
+}
+
+.fm-formula-drawer__legend {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--fm-text-soft);
+    line-height: 1.48;
+}
+
+/* Centered Matchup Banner */
 .fm-header__pair {
-    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: clamp(0.75rem, 2.2vw, 1.5rem);
-    padding: 0.65rem 0.9rem;
-    background: var(--fm-bg);
+    gap: clamp(0.95rem, 2.6vw, 2rem);
+    padding: 0.62rem 1.25rem;
+    background:
+        linear-gradient(90deg,
+            rgba(198, 255, 0, 0.07) 0%,
+            rgba(13, 25, 39, 0.94) 30%,
+            rgba(13, 25, 39, 0.94) 70%,
+            rgba(0, 229, 229, 0.07) 100%);
     border: 1px solid var(--fm-border);
-    border-radius: 12px;
+    border-radius: 13px;
 }
 
 .fm-coin {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.62rem;
     min-width: 0;
 }
 
 .fm-coin__logo,
 .fm-coin__fallback {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border-radius: 50%;
     flex: none;
 }
 
 .fm-coin__logo {
     object-fit: contain;
-    background: var(--fm-surface-elevated);
+    background: #0c1826;
     padding: 3px;
 }
 
@@ -104,18 +457,20 @@
 
 .fm-coin--a .fm-coin__logo,
 .fm-coin--a .fm-coin__fallback {
-    border: 1.5px solid var(--fm-side-a);
+    border: 1.5px solid rgba(198, 255, 0, 0.78);
+    box-shadow: 0 0 12px rgba(198, 255, 0, 0.22);
 }
 
 .fm-coin--b .fm-coin__logo,
 .fm-coin--b .fm-coin__fallback {
-    border: 1.5px solid var(--fm-side-b-ink);
+    border: 1.5px solid rgba(0, 229, 229, 0.78);
+    box-shadow: 0 0 12px rgba(0, 229, 229, 0.22);
 }
 
 .fm-coin strong {
-    font-size: clamp(1rem, 1.8vw, 1.3rem);
+    font-size: clamp(1.05rem, 1.75vw, 1.38rem);
     font-weight: 800;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.03em;
 }
 
 .fm-coin--a strong {
@@ -129,17 +484,20 @@
 .fm-header__vs {
     font-size: 0.78rem;
     font-weight: 800;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.16em;
     color: var(--fm-text-soft);
+    padding: 0.2rem 0.52rem;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.1);
 }
 
+/* Badges & Navigation Row */
 .fm-header__meta {
-    grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.65rem 0.9rem;
 }
 
 .fm-badges,
@@ -147,58 +505,218 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
 }
 
 .fm-badge {
     display: inline-flex;
     align-items: center;
-    padding: 0.28rem 0.68rem;
-    border-radius: 999px;
-    font-size: 0.74rem;
+    gap: 0.38rem;
+    padding: 0.32rem 0.72rem;
+    border-radius: 8px;
+    font-size: 0.76rem;
     font-weight: 700;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
     border: 1px solid var(--fm-border);
-    background: var(--fm-surface-elevated);
-    color: var(--fm-text);
+    background: rgba(16, 29, 43, 0.92);
+    color: var(--fm-text-muted);
 }
 
 .fm-badge--live {
     background: var(--fm-side-a);
-    color: #171c26;
+    color: #08121d;
     border-color: var(--fm-side-a);
+    font-weight: 800;
+    box-shadow: 0 4px 14px rgba(198, 255, 0, 0.22);
+}
+
+.fm-badge__pulse {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #08121d;
+    animation: fm-live-pulse 1.8s ease-in-out infinite;
 }
 
 .fm-badge--finished {
-    background: var(--fm-side-b);
+    background: rgba(24, 89, 87, 0.55);
     color: var(--fm-text);
-    border-color: var(--fm-side-b-ink);
+    border-color: rgba(0, 229, 229, 0.45);
 }
 
 .fm-badge--backtest {
-    background: #2f3848;
-    color: #f3f5f7;
-    border-color: #97a4b5;
+    background: rgba(51, 65, 85, 0.7);
+    color: #f1f5f9;
+    border-color: rgba(148, 163, 184, 0.45);
 }
 
 .fm-nav a {
-    padding: 0.36rem 0.78rem;
+    padding: 0.34rem 0.76rem;
     border-radius: 8px;
     border: 1px solid var(--fm-border);
-    background: var(--fm-surface-elevated);
-    color: var(--fm-text);
+    background: rgba(16, 29, 43, 0.88);
+    color: var(--fm-text-muted);
     text-decoration: none;
-    font-size: 0.82rem;
+    font-size: 0.79rem;
     font-weight: 600;
-    transition: border-color 180ms ease, background-color 180ms ease;
+    transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease;
 }
 
 .fm-nav a:hover {
-    border-color: var(--fm-side-a);
-    background: #283142;
+    border-color: rgba(198, 255, 0, 0.65);
+    background: rgba(20, 37, 56, 0.98);
+    color: var(--fm-text);
 }
 
-/* Loading / Error / Unavailable states */
+/* Monte Carlo Processing State (100-sphere wave, zero fake probabilities/progress) */
+.fm-processing {
+    display: grid;
+    gap: clamp(0.85rem, 1.4vw, 1.15rem);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.fm-processing__kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(0.65rem, 1.3vw, 1rem);
+}
+
+.fm-proc-kpi {
+    box-sizing: border-box;
+    padding: clamp(0.9rem, 1.5vw, 1.15rem) clamp(1rem, 1.6vw, 1.3rem);
+    border-radius: 16px;
+    background: linear-gradient(165deg, #112031 0%, #0a1522 100%);
+    border: 1px solid var(--fm-border);
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+}
+
+.fm-proc-kpi--a { border-color: rgba(198, 255, 0, 0.26); }
+.fm-proc-kpi--draw { border-color: rgba(148, 163, 184, 0.22); }
+.fm-proc-kpi--b { border-color: rgba(0, 229, 229, 0.26); }
+
+.fm-proc-kpi__label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--fm-text-soft);
+}
+
+.fm-proc-kpi__value {
+    font-size: clamp(1.6rem, 2.8vw, 2.35rem);
+    font-weight: 900;
+    line-height: 1.05;
+    color: var(--fm-text-muted);
+    letter-spacing: -0.02em;
+}
+
+.fm-proc-kpi__bar {
+    height: 6px;
+    width: 52%;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+}
+
+.fm-processing__panel {
+    box-sizing: border-box;
+    padding: clamp(0.95rem, 1.6vw, 1.35rem);
+    border-radius: 18px;
+    background: linear-gradient(180deg, #0f1d2c 0%, #091421 100%);
+    border: 1px solid var(--fm-border);
+    box-shadow: 0 18px 42px rgba(2, 6, 14, 0.42);
+    display: grid;
+    gap: 0.95rem;
+    min-width: 0;
+}
+
+.fm-processing__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.fm-processing__status {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.fm-processing__copy {
+    min-width: 0;
+}
+
+.fm-processing__copy h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--fm-text);
+}
+
+.fm-processing__copy p {
+    margin: 0.2rem 0 0;
+    font-size: 0.84rem;
+    color: var(--fm-text-soft);
+    line-height: 1.45;
+}
+
+.fm-processing__cosmos {
+    border-radius: 15px;
+    padding: clamp(0.85rem, 1.5vw, 1.35rem);
+    background:
+        radial-gradient(ellipse 46% 58% at 20% 30%, rgba(198, 255, 0, 0.07), transparent 70%),
+        radial-gradient(ellipse 48% 58% at 82% 70%, rgba(0, 229, 229, 0.08), transparent 70%),
+        linear-gradient(180deg, #06101c 0%, #081524 52%, #050d17 100%);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.fm-processing__grid {
+    display: grid;
+    grid-template-columns: repeat(20, minmax(0, 1fr));
+    gap: clamp(6px, 0.85vw, 13px);
+    width: 100%;
+    align-items: center;
+    justify-items: center;
+}
+
+.fm-proc-dot {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    max-width: 56px;
+    border-radius: 50%;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: radial-gradient(circle at 34% 26%, rgba(226, 232, 240, 0.42) 0%, #243952 46%, #0c1724 100%);
+    box-shadow: 0 4px 10px rgba(2, 6, 14, 0.45);
+    animation: fm-orb-scan 1.4s ease-in-out infinite;
+}
+
+.fm-proc-dot--w0 { animation-delay: 0ms; border-color: rgba(198, 255, 0, 0.42); }
+.fm-proc-dot--w1 { animation-delay: 140ms; }
+.fm-proc-dot--w2 { animation-delay: 280ms; border-color: rgba(0, 229, 229, 0.42); }
+.fm-proc-dot--w3 { animation-delay: 420ms; }
+.fm-proc-dot--w4 { animation-delay: 560ms; border-color: rgba(198, 255, 0, 0.36); }
+.fm-proc-dot--w5 { animation-delay: 700ms; }
+.fm-proc-dot--w6 { animation-delay: 840ms; border-color: rgba(0, 229, 229, 0.36); }
+.fm-proc-dot--w7 { animation-delay: 980ms; }
+.fm-proc-dot--w8 { animation-delay: 1120ms; border-color: rgba(198, 255, 0, 0.32); }
+.fm-proc-dot--w9 { animation-delay: 1260ms; }
+
+@keyframes fm-orb-scan {
+    0%, 100% {
+        opacity: 0.42;
+        transform: scale(0.88);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.06);
+    }
+}
+
+/* Error / NotFound states */
 .fm-state {
     padding: clamp(1.5rem, 4vw, 2.75rem);
     border-radius: 16px;
@@ -226,7 +744,7 @@
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    border: 3px solid rgba(243, 245, 247, 0.2);
+    border: 3px solid rgba(241, 245, 249, 0.18);
     border-top-color: var(--fm-side-a);
     animation: fm-spin 0.9s linear infinite;
 }
@@ -254,7 +772,37 @@
 .fm-btn--primary {
     background: var(--fm-side-a);
     border-color: var(--fm-side-a);
-    color: #171c26;
+    color: #08121d;
+}
+
+/* SEO / Semantic Context Panel */
+.fm-semantic-summary {
+    display: grid;
+    gap: 0.55rem;
+    padding: clamp(0.95rem, 1.6vw, 1.3rem);
+    background: linear-gradient(180deg, rgba(16, 29, 43, 0.88) 0%, rgba(10, 20, 32, 0.94) 100%);
+    border: 1px solid var(--fm-border);
+    border-radius: 16px;
+    color: var(--fm-text-muted);
+    font-size: 0.88rem;
+    line-height: 1.58;
+}
+
+.fm-semantic-summary h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--fm-text);
+}
+
+.fm-semantic-summary p {
+    margin: 0;
+    max-width: 96ch;
+}
+
+.fm-semantic-summary__disclaimer {
+    color: var(--fm-text-soft);
+    font-size: 0.8rem;
 }
 
 @keyframes fm-spin {
@@ -263,46 +811,94 @@
     }
 }
 
-@media (max-width: 680px) {
-    .fm-page {
-        padding: 0.55rem;
+@keyframes fm-live-pulse {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.45;
+        transform: scale(0.8);
     }
 }
 
-.fm-semantic-summary {
-    display: grid;
-    gap: 0.55rem;
-    padding: clamp(0.9rem, 1.8vw, 1.35rem);
-    background: var(--fm-surface);
-    border: 1px solid var(--fm-border);
-    border-radius: 14px;
-    color: var(--fm-text-muted);
-    font-size: 0.9rem;
-    line-height: 1.55;
+@media (max-width: 1120px) {
+    .fm-header__top {
+        grid-template-columns: 1fr;
+    }
+
+    .fm-formula-card__compact {
+        justify-content: space-between;
+    }
+
+    .fm-formula-drawer__grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
-.fm-semantic-summary h2 {
-    margin: 0;
-    font-size: 1.05rem;
-    font-weight: 800;
-    color: var(--fm-text);
+@media (max-width: 960px) {
+    .fm-processing__kpis {
+        grid-template-columns: 1fr;
+    }
+
+    .fm-processing__grid {
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        gap: clamp(6px, 1.4vw, 10px);
+    }
 }
 
-.fm-semantic-summary p {
-    margin: 0;
-}
+@media (max-width: 680px) {
+    .fm-page {
+        max-width: 100%;
+        padding: 0.2rem 0.1rem 0.75rem;
+    }
 
-.fm-semantic-summary__disclaimer {
-    color: var(--fm-text-soft);
-    font-size: 0.82rem;
+    .fm-header {
+        padding: 0.85rem;
+        border-radius: 14px;
+    }
+
+    .fm-brand-emblem {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+    }
+
+    .fm-formula-card__compact {
+        padding: 0.65rem 0.75rem;
+    }
+
+    .fm-formula-card__defs {
+        border-left: 0;
+        padding-left: 0;
+        width: 100%;
+    }
+
+    .fm-formula-drawer__grid {
+        grid-template-columns: 1fr;
+    }
+
+    .fm-header__pair {
+        padding: 0.55rem 0.8rem;
+        gap: 0.75rem;
+    }
+
+    .fm-nav a {
+        font-size: 0.75rem;
+        padding: 0.32rem 0.6rem;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .fm-nav a {
+    .fm-nav a,
+    .fm-formula-card__toggle,
+    .fm-formula-card__chevron {
         transition: none !important;
     }
 
-    .fm-state__spinner {
-        animation: none;
+    .fm-state__spinner,
+    .fm-badge__pulse,
+    .fm-proc-dot {
+        animation: none !important;
     }
 }

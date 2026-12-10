@@ -8,6 +8,7 @@
 @page "/it/tv/futures-multiverso/{MatchId:int}/{Slug}"
 @page "/ja/tv/futures-multiverso/{MatchId:int}/{Slug}"
 @page "/hi/tv/futures-multiverso/{MatchId:int}/{Slug}"
+@using System.Globalization
 @using CriptoVersus.Components.Shared
 @using CriptoVersus.Web.Services
 @using DTOs
@@ -22,6 +23,7 @@
 @inject MatchSeoService MatchSeo
 @inject MatchSlugHelper MatchSlugHelper
 @inject IConfiguration Configuration
+@inject PersistentComponentState PersistentState
 @inject ILogger<FuturesMultiversePage> Logger
 @rendermode InteractiveServer
 @implements IAsyncDisposable
@@ -52,10 +54,169 @@
 
 <main class="fm-page" data-fm-state="@_loadState.ToString().ToLowerInvariant()">
     <header class="fm-header">
-        <div class="fm-header__brand">
-            <h1>@(_match is not null ? T("matchHeading", DisplaySymbolA, DisplaySymbolB) : T("brandTitle"))</h1>
-            <p class="fm-header__subtitle">@T("modeSubtitle")</p>
+        <div class="fm-header__top">
+            <div class="fm-header__brand">
+                <div class="fm-brand-emblem" aria-hidden="true">
+                    <img src="/favicon-round-preview.png" alt="" class="fm-brand-emblem__img" />
+                </div>
+                <div class="fm-header__titles">
+                    <h1>@(_match is not null ? T("matchHeading", DisplaySymbolA, DisplaySymbolB) : T("brandTitle"))</h1>
+                    <p class="fm-header__subtitle">@T("modeSubtitle")</p>
+                </div>
+            </div>
+
+            <aside class="fm-formula-card" aria-label="@T("formulaRegionAria")">
+                <div class="fm-formula-card__compact">
+                    <span class="fm-formula-card__method">@T("methodBadge")</span>
+
+                    <div class="fm-formula-card__eq"
+                         aria-label="@(HasPositiveMargin ? "p̂_A = (1/N) ∑_{i=1}^N 1(D_i ≥ ε)" : "p̂_A = (1/N) ∑_{i=1}^N 1(D_i > 0)")">
+                        <span class="fm-eq" aria-hidden="true">
+                            <span class="fm-eq__var"><span class="fm-eq__hat">p</span><sub>A</sub></span>
+                            <span class="fm-eq__op">=</span>
+                            <span class="fm-eq__frac">
+                                <span class="fm-eq__num">1</span>
+                                <span class="fm-eq__den">N</span>
+                            </span>
+                            <span class="fm-eq__sum">
+                                <span class="fm-eq__sum-top">N</span>
+                                <span class="fm-eq__sum-sym">&#x2211;</span>
+                                <span class="fm-eq__sum-bot">i=1</span>
+                            </span>
+                            <span class="fm-eq__ind">1</span><span>(<i>D</i><sub>i</sub> @(HasPositiveMargin ? "≥ ε" : "> 0"))</span>
+                        </span>
+                    </div>
+
+                    <ul class="fm-formula-card__defs">
+                        <li><strong>N</strong>: @T("formulaVarN", FormatInt(CurrentTotalUniverses))</li>
+                        <li><strong>D<sub>i</sub></strong>: @T("formulaVarD")</li>
+                        <li>
+                            @if (HasPositiveMargin)
+                            {
+                                <strong>&#x03B5;</strong>@(": ")@T("formulaVarEps", FormatMargin(CurrentMarginPp))
+                            }
+                            else
+                            {
+                                <strong>&#x03B5;</strong>@(": ")@T("formulaVarEpsZero")
+                            }
+                        </li>
+                    </ul>
+
+                    <button type="button"
+                            class="fm-formula-card__toggle"
+                            aria-expanded="@(_formulaExpanded ? "true" : "false")"
+                            aria-controls="fm-formula-drawer"
+                            @onclick="ToggleFormulaDrawer">
+                        <span>@(_formulaExpanded ? T("formulaCollapse") : T("formulaExpand"))</span>
+                        <svg class="fm-formula-card__chevron @(_formulaExpanded ? "is-open" : null)" viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+                            <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </button>
+                </div>
+            </aside>
         </div>
+
+        @if (_formulaExpanded)
+        {
+            <section id="fm-formula-drawer" class="fm-formula-drawer" aria-label="@T("formulaDrawerTitle")">
+                <div class="fm-formula-drawer__head">
+                    <h2>@T("formulaDrawerTitle")</h2>
+                    <span class="fm-formula-drawer__meta">N = @FormatInt(CurrentTotalUniverses) · T = @CurrentHorizonMinutes min · &#x03B5; = @FormatMargin(CurrentMarginPp) pp</span>
+                </div>
+
+                <div class="fm-formula-drawer__grid">
+                    <div class="fm-eq-item">
+                        <span class="fm-eq-item__label">@T("formulaTerminalLabel", CurrentHorizonMinutes)</span>
+                        <div class="fm-eq-item__math">
+                            <span class="fm-eq">
+                                <span class="fm-eq__var"><i>R</i><sub>A,i</sub></span>
+                                <span class="fm-eq__op">=</span>
+                                <span class="fm-eq__frac">
+                                    <span class="fm-eq__num"><i>S</i><sub>A</sub>(<i>T</i>)</span>
+                                    <span class="fm-eq__den"><i>S</i><sub>A</sub>(0)</span>
+                                </span>
+                                <span class="fm-eq__op">&#x2212;</span><span>1</span>
+                                <span class="fm-eq__sep">,</span>
+                                <span class="fm-eq__var"><i>R</i><sub>B,i</sub></span>
+                                <span class="fm-eq__op">=</span>
+                                <span class="fm-eq__frac">
+                                    <span class="fm-eq__num"><i>S</i><sub>B</sub>(<i>T</i>)</span>
+                                    <span class="fm-eq__den"><i>S</i><sub>B</sub>(0)</span>
+                                </span>
+                                <span class="fm-eq__op">&#x2212;</span><span>1</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="fm-eq-item">
+                        <span class="fm-eq-item__label">@T("formulaSpreadLabel")</span>
+                        <div class="fm-eq-item__math">
+                            <span class="fm-eq">
+                                <span class="fm-eq__var"><i>D</i><sub>i</sub></span>
+                                <span class="fm-eq__op">=</span>
+                                <span class="fm-eq__var"><i>R</i><sub>A,i</sub></span>
+                                <span class="fm-eq__op">&#x2212;</span>
+                                <span class="fm-eq__var"><i>R</i><sub>B,i</sub></span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="fm-eq-item fm-eq-item--a">
+                        <span class="fm-eq-item__label">@T("formulaProbALabel", DisplaySymbolA)</span>
+                        <div class="fm-eq-item__math">
+                            <span class="fm-eq">
+                                <span class="fm-eq__var"><span class="fm-eq__hat">p</span><sub>A</sub></span>
+                                <span class="fm-eq__op">=</span>
+                                <span class="fm-eq__frac"><span class="fm-eq__num">1</span><span class="fm-eq__den">N</span></span>
+                                <span class="fm-eq__sum"><span class="fm-eq__sum-top">N</span><span class="fm-eq__sum-sym">&#x2211;</span><span class="fm-eq__sum-bot">i=1</span></span>
+                                <span class="fm-eq__ind">1</span><span>(<i>D</i><sub>i</sub> @(HasPositiveMargin ? "≥ ε" : "> 0"))</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="fm-eq-item fm-eq-item--b">
+                        <span class="fm-eq-item__label">@T("formulaProbBLabel", DisplaySymbolB)</span>
+                        <div class="fm-eq-item__math">
+                            <span class="fm-eq">
+                                <span class="fm-eq__var"><span class="fm-eq__hat">p</span><sub>B</sub></span>
+                                <span class="fm-eq__op">=</span>
+                                <span class="fm-eq__frac"><span class="fm-eq__num">1</span><span class="fm-eq__den">N</span></span>
+                                <span class="fm-eq__sum"><span class="fm-eq__sum-top">N</span><span class="fm-eq__sum-sym">&#x2211;</span><span class="fm-eq__sum-bot">i=1</span></span>
+                                <span class="fm-eq__ind">1</span><span>(<i>D</i><sub>i</sub> @(HasPositiveMargin ? "≤ −ε" : "< 0"))</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="fm-eq-item fm-eq-item--draw">
+                        <span class="fm-eq-item__label">@T("formulaProbDrawLabel")</span>
+                        <div class="fm-eq-item__math">
+                            <span class="fm-eq">
+                                <span class="fm-eq__var"><span class="fm-eq__hat">p</span><sub>E</sub></span>
+                                <span class="fm-eq__op">=</span>
+                                <span class="fm-eq__frac"><span class="fm-eq__num">1</span><span class="fm-eq__den">N</span></span>
+                                <span class="fm-eq__sum"><span class="fm-eq__sum-top">N</span><span class="fm-eq__sum-sym">&#x2211;</span><span class="fm-eq__sum-bot">i=1</span></span>
+                                <span class="fm-eq__ind">1</span><span>(@(HasPositiveMargin ? "|Dᵢ| < ε" : "Dᵢ = 0"))</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="fm-eq-item">
+                        <span class="fm-eq-item__label">@T("formulaGbmLabel", FormatCorrelation(CurrentCorrelation))</span>
+                        <div class="fm-eq-item__math">
+                            <span class="fm-eq">
+                                <span><i>S</i>(<i>T</i>)</span>
+                                <span class="fm-eq__op">=</span>
+                                <span><i>S</i>(0)&#x2009;exp&#x2009;((<i>&#x03BC;</i> &#x2212; <i>&#x03C3;</i><sup>2</sup>/2)<i>T</i> + <i>&#x03C3;</i>&#x221A;<i>T</i>&#x2009;<i>Z</i>)</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <p class="fm-formula-drawer__legend">
+                    @T("formulaLegendDetail", FormatInt(CurrentTotalUniverses), DisplaySymbolA, DisplaySymbolB, FormatMargin(CurrentMarginPp))
+                </p>
+            </section>
+        }
 
         @if (_match is not null)
         {
@@ -95,6 +256,10 @@
                 else if (_match is not null)
                 {
                     <span class="fm-badge @(_match.IsFinished ? "fm-badge--finished" : "fm-badge--live")">
+                        @if (!_match.IsFinished)
+                        {
+                            <span class="fm-badge__pulse" aria-hidden="true"></span>
+                        }
                         @(_match.IsFinished ? T("finishedBadge") : T("liveBadge"))
                     </span>
                 }
@@ -116,10 +281,51 @@
 
     @if (_loadState == PageLoadState.Loading)
     {
-        <section class="fm-state" role="status" aria-live="polite" aria-busy="true">
-            <div class="fm-state__spinner" aria-hidden="true"></div>
-            <h2>@T("loadingTitle")</h2>
-            <p>@T("loadingBody")</p>
+        <section class="fm-processing"
+                 data-fm-processing="true"
+                 role="status"
+                 aria-live="polite"
+                 aria-busy="true"
+                 aria-label="@T("loadingTitle")">
+            <div class="fm-processing__kpis" aria-hidden="true">
+                <article class="fm-proc-kpi fm-proc-kpi--a">
+                    <span class="fm-proc-kpi__label">@(_match is not null ? DisplaySymbolA : T("sideALabel"))</span>
+                    <strong class="fm-proc-kpi__value">--</strong>
+                    <span class="fm-proc-kpi__bar"></span>
+                </article>
+                <article class="fm-proc-kpi fm-proc-kpi--draw">
+                    <span class="fm-proc-kpi__label">@T("drawsLabel")</span>
+                    <strong class="fm-proc-kpi__value">--</strong>
+                    <span class="fm-proc-kpi__bar"></span>
+                </article>
+                <article class="fm-proc-kpi fm-proc-kpi--b">
+                    <span class="fm-proc-kpi__label">@(_match is not null ? DisplaySymbolB : T("sideBLabel"))</span>
+                    <strong class="fm-proc-kpi__value">--</strong>
+                    <span class="fm-proc-kpi__bar"></span>
+                </article>
+            </div>
+
+            <div class="fm-processing__panel">
+                <div class="fm-processing__head">
+                    <div class="fm-processing__status">
+                        <span class="fm-state__spinner" aria-hidden="true"></span>
+                        <div class="fm-processing__copy">
+                            <h2>@T("loadingTitle")</h2>
+                            <p>@T("loadingBody")</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fm-processing__cosmos" aria-hidden="true">
+                    <div class="fm-processing__grid">
+                        @for (var i = 0; i < 100; i++)
+                        {
+                            var wave = ((i % 20) + (i / 20) * 2) % 10;
+                            <span class="fm-proc-dot fm-proc-dot--w@(wave)"></span>
+                        }
+                    </div>
+                </div>
+            </div>
         </section>
     }
     else if (_loadState == PageLoadState.NotFound)
@@ -147,7 +353,9 @@
     {
         <FuturesMultiverseStage Forecast="@_forecast"
                                 Culture="@_culture"
-                                IsMatchFinished="@(_match?.IsFinished == true)">
+                                IsMatchFinished="@(_match?.IsFinished == true)"
+                                LogoUrlA="@LogoUrlA"
+                                LogoUrlB="@LogoUrlB">
             <PostResultContent>
                 <FuturesMultiverseCharts Forecast="@_forecast" Culture="@_culture" />
             </PostResultContent>
@@ -178,20 +386,55 @@
     [Parameter] public int MatchId { get; set; }
     [Parameter] public string? Slug { get; set; }
 
+    private const string PersistedStateKeyPrefix = "futures-multiverse-page-state:";
+
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
 
+    private PersistingComponentStateSubscription _persistingSubscription;
     private MatchDto? _match;
     private FuturesMultiverseDto? _forecast;
     private string _culture = AppCultureService.DefaultRouteCulture;
     private string _activeRouteKey = string.Empty;
     private PageLoadState _loadState = PageLoadState.Loading;
+    private bool _formulaExpanded;
     private bool _disposed;
     private bool _dashboardSubscribed;
     private Task? _pollTask;
 
+    protected override void OnInitialized()
+    {
+        _persistingSubscription = PersistentState.RegisterOnPersisting(
+            PersistPageStateAsync,
+            RenderMode.InteractiveServer);
+    }
+
+    private Task PersistPageStateAsync()
+    {
+        if (_loadState == PageLoadState.Loaded && _match is not null)
+        {
+            PersistentState.PersistAsJson(
+                BuildPersistedStateKey(_culture, MatchId),
+                new PersistedMultiversePageState(MatchId, _culture, _match, _forecast));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static string BuildPersistedStateKey(string culture, int matchId)
+        => $"{PersistedStateKeyPrefix}{culture}:{matchId}";
+
     private string T(string key, params object?[] args)
         => Localization.T($"futuresMultiverse.{key}", _culture, args);
+
+    private CultureInfo ActiveCultureInfo
+    {
+        get
+        {
+            try { return CultureInfo.GetCultureInfo(AppCulture.ToCultureCode(_culture)); }
+            catch (CultureNotFoundException) { return CultureInfo.InvariantCulture; }
+        }
+    }
 
     private string DisplaySymbolA => NormalizeDisplayTicker(_forecast?.AssetA ?? _match?.TeamA);
     private string DisplaySymbolB => NormalizeDisplayTicker(_forecast?.AssetB ?? _match?.TeamB);
@@ -199,6 +442,20 @@
     private string LogoUrlB => Api.BuildBinanceIconUrl(_forecast?.AssetB ?? _match?.TeamB);
 
     private int CurrentHorizonMinutes => _forecast?.HorizonMinutes > 0 ? _forecast.HorizonMinutes : 90;
+    private int CurrentTotalUniverses => _forecast?.TotalUniverses > 0 ? _forecast.TotalUniverses : 10_000;
+    private decimal CurrentMarginPp => _forecast is { Available: true } ? Math.Max(0m, _forecast.MinimumAdvantagePercentagePoints) : 0.2m;
+    private bool HasPositiveMargin => CurrentMarginPp > 0m;
+    private double CurrentCorrelation => _forecast?.Correlation ?? 0.0;
+
+    private void ToggleFormulaDrawer() => _formulaExpanded = !_formulaExpanded;
+
+    private string FormatInt(int value) => value.ToString("N0", ActiveCultureInfo);
+    private string FormatMargin(decimal value) => value.ToString("0.##", ActiveCultureInfo);
+    private string FormatCorrelation(double value)
+    {
+        var fmt = value.ToString("0.00", ActiveCultureInfo);
+        return value > 0 ? $"+{fmt}" : fmt;
+    }
 
     private string ResolvedSlug => _match is not null
         ? MatchSlugHelper.BuildSlug(_match.TeamA, _match.TeamB)
@@ -240,6 +497,19 @@
             return;
 
         _activeRouteKey = nextKey;
+
+        if (PersistentState.TryTakeFromJson<PersistedMultiversePageState>(
+                BuildPersistedStateKey(_culture, MatchId),
+                out var restored)
+            && restored is { Match: not null }
+            && restored.MatchId == MatchId)
+        {
+            _match = restored.Match;
+            _forecast = restored.Forecast;
+            _loadState = PageLoadState.Loaded;
+            return;
+        }
+
         _match = null;
         _forecast = null;
         _loadState = PageLoadState.Loading;
@@ -502,9 +772,16 @@
             try { await _pollTask; } catch { }
         }
 
+        _persistingSubscription.Dispose();
         _refreshGate.Dispose();
         _lifetime.Dispose();
     }
+
+    private sealed record PersistedMultiversePageState(
+        int MatchId,
+        string Culture,
+        MatchDto Match,
+        FuturesMultiverseDto? Forecast);
 
     private enum PageLoadState
     {

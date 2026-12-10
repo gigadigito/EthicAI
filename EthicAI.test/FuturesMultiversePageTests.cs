@@ -248,6 +248,58 @@ public sealed class FuturesMultiversePageTests
     }
 
     [Fact]
+    public void Translations_EveryRazorMultiverseKeyResolvesInAllNineCulturesViaLocalizationService()
+    {
+        var webRoot = Path.Combine(RazorRouteScanner.FindCriptoVersusRoot(), "CriptoVersus");
+        var razorFiles = new[]
+        {
+            Path.Combine(webRoot, "Components", "Pages", "Internet", "FuturesMultiversePage.razor"),
+            Path.Combine(webRoot, "Components", "Shared", "FuturesMultiverseStage.razor"),
+            Path.Combine(webRoot, "Components", "Shared", "FuturesMultiverseCharts.razor")
+        };
+
+        var keyRegex = new Regex(@"(?<![A-Za-z0-9_])T\(""([A-Za-z0-9_]+)""", RegexOptions.Compiled);
+        var referencedKeys = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var file in razorFiles)
+        {
+            var source = File.ReadAllText(file);
+            foreach (Match match in keyRegex.Matches(source))
+            {
+                referencedKeys.Add(match.Groups[1].Value);
+            }
+        }
+
+        Assert.True(referencedKeys.Count >= 80, $"Expected >= 80 referenced Razor keys, found {referencedKeys.Count}");
+
+        var appCultureService = new AppCultureService();
+        var env = new FakeWebHostEnvironment
+        {
+            ContentRootPath = webRoot,
+            WebRootPath = Path.Combine(webRoot, "wwwroot"),
+            EnvironmentName = "Production"
+        };
+        var localization = new LocalizationService(env, appCultureService, NullLogger<LocalizationService>.Instance);
+
+        var unresolved = new List<string>();
+        foreach (var culture in RouteCultures)
+        {
+            foreach (var key in referencedKeys)
+            {
+                var fullKey = $"futuresMultiverse.{key}";
+                var resolved = localization.T(fullKey, culture);
+                if (string.IsNullOrWhiteSpace(resolved) || resolved.StartsWith("futuresMultiverse.", StringComparison.Ordinal))
+                {
+                    unresolved.Add($"{culture}:{fullKey}=>{resolved}");
+                }
+            }
+        }
+
+        Assert.True(
+            unresolved.Count == 0,
+            $"Unresolved futuresMultiverse translation keys detected ({unresolved.Count}): {string.Join(", ", unresolved.Take(12))}");
+    }
+
+    [Fact]
     public void ComponentAndCss_FollowDisposalAssetPaletteAndResponsiveStandards()
     {
         var pageType = Assembly.Load("CriptoVersus.Web").GetTypes()
@@ -267,12 +319,18 @@ public sealed class FuturesMultiversePageTests
 
         Assert.Contains("<FuturesMultiverseStage", pageRazor);
         Assert.Contains("<FuturesMultiverseCharts", pageRazor);
+        Assert.Contains("PersistentComponentState", pageRazor);
+        Assert.Contains("data-fm-processing=\"true\"", pageRazor);
+        Assert.Contains("ShouldRender()", stageRazor);
+        Assert.Contains("data-fm-revealing", stageRazor);
         Assert.Contains("catch (JSDisconnectedException)", stageRazor);
         Assert.Contains("/js/dist/futures-multiverse/multiverse-view.js", stageRazor);
         Assert.DoesNotContain("./js/", pageRazor);
         Assert.DoesNotContain("./js/", stageRazor);
         Assert.DoesNotContain("#f7931a", pageRazor + stageRazor + chartsRazor, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("#627eea", pageRazor + stageRazor + chartsRazor, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("fm-orb-breathe", stageCss, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("container-type: inline-size", chartsCss, StringComparison.OrdinalIgnoreCase);
 
         var postResultIdx = stageRazor.IndexOf("@PostResultContent", StringComparison.Ordinal);
         var favoriteIdx = stageRazor.IndexOf("data-fm=\"favorite-banner\"", StringComparison.Ordinal);
@@ -354,6 +412,35 @@ public sealed class FuturesMultiversePageTests
         Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildReturnHistogram([], enCulture, "Empty"));
         Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildSpreadHistogram([], 0.2, enCulture, "Empty"));
         Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildIllustrativePaths([], 18, enCulture, "Empty", "0", "90"));
+
+        var waveA = FuturesMultiverseChartSvg.BuildMiniDensityCurve(charts.ReturnHistogram, true, "#c6ff00", "grad-a");
+        var waveB = FuturesMultiverseChartSvg.BuildMiniDensityCurve(charts.ReturnHistogram, false, "#00e5e5", "grad-b");
+        var waveDraw = FuturesMultiverseChartSvg.BuildMiniSpreadCurve(charts.SpreadHistogram, "#94a3b8", "grad-draw");
+        Assert.Contains("grad-a", waveA);
+        Assert.Contains("grad-b", waveB);
+        Assert.Contains("grad-draw", waveDraw);
+        Assert.DoesNotContain("NaN", waveA + waveB + waveDraw, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildMiniDensityCurve(null, true, "#c6ff00", "grad-empty"));
+        Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildMiniSpreadCurve([], "#94a3b8", "grad-empty"));
+
+        var dispersionSvg = FuturesMultiverseChartSvg.BuildDispersionPlot(
+            run.ForecastDto,
+            ptCulture,
+            "SKY",
+            "QTUM",
+            "Plano SKY x QTUM",
+            "SKY (RA %)",
+            "QTUM (RB %)",
+            "SKY (D >= e)",
+            "QTUM (D <= -e)",
+            "Empate",
+            "%");
+        Assert.Contains("role=\"img\"", dispersionSvg);
+        Assert.Contains("SKY (RA %)", dispersionSvg);
+        Assert.Contains("QTUM (RB %)", dispersionSvg);
+        Assert.DoesNotContain("NaN", dispersionSvg, StringComparison.Ordinal);
+        Assert.DoesNotContain("Infinity", dispersionSvg, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, FuturesMultiverseChartSvg.BuildDispersionPlot(null, enCulture, "A", "B", "Empty", "X", "Y", "A", "B", "D"));
     }
 
     private static string[] ExtractPlaceholders(string value)
