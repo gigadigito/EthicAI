@@ -4,12 +4,14 @@ const COIN_BADGE_Y_OFFSET = -18;
 const COIN_FALLBACK_FONT_SIZE = '24.75px';
 /** Keeps one cached coin emblem per team and follows the middle candle. */
 export class TeamLogoRenderer {
-    constructor(scene, leftSymbol, rightSymbol) {
+    constructor(scene, leftSymbol, rightSymbol, initialResolution = 2) {
         this.loading = new Set();
         this.ownedTextures = new Set();
         this.visible = true;
+        this.textResolution = 2;
         this.disposed = false;
         this.scene = scene;
+        this.textResolution = Math.max(1, Math.min(3, Number.isFinite(initialResolution) ? initialResolution : 2));
         this.badges = {
             left: this.createBadge('left'),
             right: this.createBadge('right')
@@ -116,6 +118,28 @@ export class TeamLogoRenderer {
         image.setScale(Math.min(COIN_IMAGE_SIZE / width, COIN_IMAGE_SIZE / height));
         badge.image = image;
     }
+    setTextResolution(resolution) {
+        const next = Math.max(1, Math.min(3, Number.isFinite(resolution) ? resolution : 2));
+        if (Math.abs(next - this.textResolution) < 0.01) {
+            return;
+        }
+        this.textResolution = next;
+        for (const badge of Object.values(this.badges)) {
+            if (badge.fallback) {
+                this.applyFallbackResolution(badge.fallback, next);
+            }
+        }
+    }
+    applyFallbackResolution(textObj, resolution) {
+        const setRes = textObj.setResolution;
+        if (typeof setRes === 'function') {
+            setRes.call(textObj, resolution);
+        }
+        const frameSource = textObj.frame?.source;
+        if (frameSource && typeof frameSource === 'object') {
+            frameSource.resolution = resolution;
+        }
+    }
     showFallback(badge) {
         const color = badge.side === 'left' ? ARENA_COLORS.leftHex : ARENA_COLORS.rightHex;
         badge.fallback = this.scene.add.text(0, 0, badge.displaySymbol, {
@@ -125,6 +149,7 @@ export class TeamLogoRenderer {
             color,
             align: 'center'
         }).setOrigin(0.5).setDepth(17).setVisible(this.visible);
+        this.applyFallbackResolution(badge.fallback, this.textResolution);
     }
     updateBadge(badge, anchor) {
         const x = anchor.x;

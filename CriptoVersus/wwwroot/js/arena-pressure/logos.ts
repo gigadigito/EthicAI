@@ -24,10 +24,12 @@ export class TeamLogoRenderer {
     private readonly loading = new Set<string>();
     private readonly ownedTextures = new Set<string>();
     private visible = true;
+    private textResolution = 2;
     private disposed = false;
 
-    constructor(scene: Phaser.Scene, leftSymbol: string, rightSymbol: string) {
+    constructor(scene: Phaser.Scene, leftSymbol: string, rightSymbol: string, initialResolution: number = 2) {
         this.scene = scene;
+        this.textResolution = Math.max(1, Math.min(3, Number.isFinite(initialResolution) ? initialResolution : 2));
         this.badges = {
             left: this.createBadge('left'),
             right: this.createBadge('right')
@@ -148,6 +150,30 @@ export class TeamLogoRenderer {
         badge.image = image;
     }
 
+    public setTextResolution(resolution: number): void {
+        const next = Math.max(1, Math.min(3, Number.isFinite(resolution) ? resolution : 2));
+        if (Math.abs(next - this.textResolution) < 0.01) {
+            return;
+        }
+        this.textResolution = next;
+        for (const badge of Object.values(this.badges)) {
+            if (badge.fallback) {
+                this.applyFallbackResolution(badge.fallback, next);
+            }
+        }
+    }
+
+    private applyFallbackResolution(textObj: Phaser.GameObjects.Text, resolution: number): void {
+        const setRes = (textObj as unknown as { setResolution?: (v: number) => void }).setResolution;
+        if (typeof setRes === 'function') {
+            setRes.call(textObj, resolution);
+        }
+        const frameSource = (textObj as unknown as { frame?: { source?: { resolution?: number } } }).frame?.source;
+        if (frameSource && typeof frameSource === 'object') {
+            frameSource.resolution = resolution;
+        }
+    }
+
     private showFallback(badge: TeamBadge): void {
         const color = badge.side === 'left' ? ARENA_COLORS.leftHex : ARENA_COLORS.rightHex;
         badge.fallback = this.scene.add.text(0, 0, badge.displaySymbol, {
@@ -157,6 +183,7 @@ export class TeamLogoRenderer {
             color,
             align: 'center'
         }).setOrigin(0.5).setDepth(17).setVisible(this.visible);
+        this.applyFallbackResolution(badge.fallback, this.textResolution);
     }
 
     private updateBadge(badge: TeamBadge, anchor: RopePoint): void {

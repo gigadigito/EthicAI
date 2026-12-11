@@ -3237,7 +3237,12 @@
     "validObservations": "Valid observations",
     "tieLabel": "Tie",
     "replayBadge": "REPLAY",
-    "replayInProgress": "Replaying"
+    "replayInProgress": "Replaying",
+    "viewControlsAria": "Arena view controls",
+    "expandArenaTooltip": "Expand arena to fill page",
+    "enterFullscreenTooltip": "Full screen",
+    "exitFullscreenTooltip": "Exit full screen (ESC)",
+    "restoreNormalTooltip": "Restore default view"
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",

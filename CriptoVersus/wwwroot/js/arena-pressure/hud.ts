@@ -35,6 +35,18 @@ function fitTextToWidth(
     }
 }
 
+function applyTextResolution(textObj: Phaser.GameObjects.Text, resolution: number): void {
+    const safeRes = Math.max(1, Math.min(3, Number.isFinite(resolution) ? resolution : 2));
+    const setRes = (textObj as unknown as { setResolution?: (v: number) => void }).setResolution;
+    if (typeof setRes === 'function') {
+        setRes.call(textObj, safeRes);
+    }
+    const frameSource = (textObj as unknown as { frame?: { source?: { resolution?: number } } }).frame?.source;
+    if (frameSource && typeof frameSource === 'object') {
+        frameSource.resolution = safeRes;
+    }
+}
+
 export class ArenaPressureHud {
     private readonly scene: Phaser.Scene;
     private readonly topG: Phaser.GameObjects.Graphics;
@@ -68,21 +80,24 @@ export class ArenaPressureHud {
     private lastTopTertiaryText = '';
     private lastTopTertiaryColor = '';
     private wasTopFinished = false;
+    private textResolution = 2;
 
     constructor(
         scene: Phaser.Scene,
         labels: Record<string, string> = DEFAULT_LABELS,
         leftSymbol: string = 'LSK',
-        rightSymbol: string = 'BMT'
+        rightSymbol: string = 'BMT',
+        initialResolution: number = 2
     ) {
         this.scene = scene;
         this.labels = { ...DEFAULT_LABELS, ...labels };
+        this.textResolution = Math.max(1, Math.min(3, Number.isFinite(initialResolution) ? initialResolution : 2));
 
         this.topG = scene.add.graphics().setDepth(20);
         this.bottomG = scene.add.graphics().setDepth(20);
 
         // 1. TOP BAR ELEMENTS
-        this.titleText = scene.add.text(480, 33, this.labels.title, {
+        this.titleText = scene.add.text(480, 33, '', {
             fontFamily: 'Inter, Montserrat, "Segoe UI", Arial, sans-serif',
             fontSize: '26px',
             fontStyle: '900',
@@ -169,12 +184,46 @@ export class ArenaPressureHud {
             letterSpacing: 1.2
         }).setOrigin(0.5).setDepth(22);
 
+        this.applyResolutionToAllTexts(this.textResolution);
         fitTextToWidth(this.titleText, 326, 2);
         fitTextToWidth(this.leftLabelText, 188, 1);
         fitTextToWidth(this.rightLabelText, 188, 1);
         fitTextToWidth(this.statusText, 376, 1.5);
 
         this.drawStaticTopFrames(false, 'neutral');
+    }
+
+    private applyResolutionToAllTexts(resolution: number): void {
+        const texts = [
+            this.titleText,
+            this.leftSymbolText,
+            this.rightSymbolText,
+            this.leftLabelText,
+            this.leftPercentText,
+            this.rightLabelText,
+            this.rightPercentText,
+            this.statusText,
+            this.topSecondaryText,
+            this.topTertiaryText
+        ];
+        for (const textObj of texts) {
+            applyTextResolution(textObj, resolution);
+        }
+    }
+
+    public setTextResolution(resolution: number): void {
+        const next = Math.max(1, Math.min(3, Number.isFinite(resolution) ? resolution : 2));
+        if (Math.abs(next - this.textResolution) < 0.01) {
+            return;
+        }
+        this.textResolution = next;
+        this.applyResolutionToAllTexts(next);
+        fitTextToWidth(this.titleText, 326, this.wasTopFinished ? 1.5 : 1);
+        fitTextToWidth(this.leftLabelText, 188, 1);
+        fitTextToWidth(this.rightLabelText, 188, 1);
+        fitTextToWidth(this.statusText, 376, 1.5);
+        fitTextToWidth(this.topSecondaryText, 326, 0.5);
+        fitTextToWidth(this.topTertiaryText, 326, 1.1);
     }
 
     private drawStaticTopFrames(isFinished: boolean, accentSide: 'left' | 'right' | 'neutral'): void {
@@ -398,10 +447,6 @@ export class ArenaPressureHud {
 
     public setLabels(labels: Record<string, string>): void {
         this.labels = { ...this.labels, ...labels };
-        if (!this.lastTopFrameKey && !this.lastTopPrimaryText) {
-            this.titleText.setText(this.labels.title || 'ARENA PRESSURE');
-            fitTextToWidth(this.titleText, 326, 2);
-        }
         this.leftLabelText.setText(this.labels.leftPressure || 'LEFT PRESSURE');
         this.rightLabelText.setText(this.labels.rightPressure || 'RIGHT PRESSURE');
         fitTextToWidth(this.leftLabelText, 188, 1);

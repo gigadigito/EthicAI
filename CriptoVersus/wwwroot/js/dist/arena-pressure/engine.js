@@ -1,4 +1,4 @@
-import { ARENA_COLORS, clampCaptureSpeed, clampPercent, DEFAULT_LABELS, determineDominance, hasValidReplayHistory, normalizePressure, resolveEngineMode, resolveHistoryDuration, resolveCapturePlayhead, resolveTopHudState, sampleHistory, shouldRevealResult } from './model.js';
+import { ARENA_COLORS, clampCaptureSpeed, clampPercent, computeStageResolution, DEFAULT_LABELS, determineDominance, hasValidReplayHistory, LOGICAL_STAGE_HEIGHT, LOGICAL_STAGE_WIDTH, normalizePressure, resolveEngineMode, resolveHistoryDuration, resolveCapturePlayhead, resolveTopHudState, sampleHistory, shouldRevealResult } from './model.js';
 import { preloadWheelPack, WheelMechanism } from './wheel.js';
 import { CandleTeamManager } from './candles.js';
 import { PressureArt } from './pressure-art.js';
@@ -110,6 +110,15 @@ export class ArenaPressureEngine {
         this.liveVisualTimeMs = 0;
         this.autoPaused = false;
         this.perfCollector = createPerfCollectorState();
+        this.resizeRafId = null;
+        this.currentResolution = {
+            width: LOGICAL_STAGE_WIDTH,
+            height: LOGICAL_STAGE_HEIGHT,
+            zoom: 1,
+            textResolution: 1,
+            wheelCanvasScale: 0.65
+        };
+        this.fullscreenRequestPending = false;
         this.host = host;
         this.options = options;
         this.Phaser = Phaser;
@@ -206,11 +215,13 @@ export class ArenaPressureEngine {
             : requestedRenderer === 'webgl'
                 ? this.Phaser.WEBGL
                 : this.Phaser.AUTO;
+        const initialTarget = this.measureTargetResolution();
+        this.currentResolution = initialTarget;
         this.game = new this.Phaser.Game({
             type: phaserType,
             parent: this.host,
-            width: 960,
-            height: 540,
+            width: initialTarget.width,
+            height: initialTarget.height,
             transparent: false,
             backgroundColor: ARENA_COLORS.backgroundHex,
             scale: {
@@ -303,6 +314,7 @@ export class ArenaPressureEngine {
                     }
                     try {
                         self.scene = this;
+                        self.syncCameraViewport(self.currentResolution);
                         // Background (classic depth 0; Dynamic Meme Arena layers sit strictly in 0.2..4.8)
                         self.classicBg = this.add.image(480, 270, 'arena-bg')
                             .setDisplaySize(960, 540)
@@ -315,20 +327,21 @@ export class ArenaPressureEngine {
                         };
                         this.load.on('filecomplete', self.memeFileCompleteHandler);
                         // Fixed mechanism + teams + ropes + effects + HUD.
-                        // Display size on the 960x540 canvas is 410x410; 0.65 scale (815x815)
-                        // provides ~2x supersampling while cutting per-frame GPU texture upload by 58%.
-                        const wheelCanvasScale = self.options.videoCapture ? 0.5 : 0.65;
+                        // Display size on the 960x540 logical space is 410x410; wheelCanvasScale
+                        // adapts between 0.65 (normal dashboard) and 1.0 (expanded/fullscreen 1254px).
+                        const wheelCanvasScale = self.currentResolution.wheelCanvasScale;
                         self.wheel = new WheelMechanism(this, 480, 277, 410, self.options.spriteBaseUrl || '/games/arena-pressure/sprites/', self.reducedMotion, wheelCanvasScale, self.options.spriteManifestUrl, self.preloadedWheelPack);
                         self.candles = new CandleTeamManager(this, self.reducedMotion);
                         self.pressureArt = new PressureArt(this, self.candles, self.reducedMotion, self.currentPressure, self.microMotionSeed, self.microMotionConfig);
                         self.rope = new RopeRenderer(this, 9);
-                        self.logos = new TeamLogoRenderer(this, self.leftSymbol, self.rightSymbol);
+                        self.logos = new TeamLogoRenderer(this, self.leftSymbol, self.rightSymbol, self.currentResolution.textResolution);
                         self.syncTeamLogoVisibility();
                         self.particles = new ArenaParticleSystem(this, self.reducedMotion);
-                        self.hud = new ArenaPressureHud(this, self.labels, self.leftSymbol, self.rightSymbol);
+                        self.hud = new ArenaPressureHud(this, self.labels, self.leftSymbol, self.rightSymbol, self.currentResolution.textResolution);
                         const initialVisualFinished = self.isVisualFinished();
                         self.hud.update(self.currentPressure, determineDominance(self.currentPressure, 100 - self.currentPressure), self.leftSymbol, self.rightSymbol, initialVisualFinished, self.officialResult, self.resolveCurrentTopHudState(initialVisualFinished), self.reducedMotion);
                         self.installVisibilityGuard();
+                        self.installResizeGuard();
                         void self.wheel.ready.then(() => {
                             recordInitStage('wheel_ready');
                             self.readyResolve();
@@ -412,7 +425,7 @@ export class ArenaPressureEngine {
                     const rightGrips = self.pressureArt?.getRopeGripPoints('sell') ?? self.candles.getRopeGripPoints('right');
                     self.rope.render(visualTime, leftAnchor, rightAnchor, leftGrips, rightGrips, self.currentPressure, 100 - self.currentPressure, self.pressureArt?.getRopeMicroMotion());
                     // 5. HUD (values, dominance, proportion gauge, top timeline HUD)
-                    self.hud.update(self.currentPressure, dominance, self.leftSymbol, self.rightSymbol, visualFinished, self.officialResult, self.resolveCurrentTopHudState(visualFinished), self.reducedMotion);
+                    self.hud.update(visualFinished ? self.targetPressure : self.currentPressure, dominance, self.leftSymbol, self.rightSymbol, visualFinished, self.officialResult, self.resolveCurrentTopHudState(visualFinished), self.reducedMotion);
                     // 6. Pooled strain effects
                     self.particles.update(safeDelta);
                     if (self.currentPressure >= 68) {
@@ -743,7 +756,258 @@ export class ArenaPressureEngine {
                 this.playing = true;
                 this.scene?.scene.resume();
                 break;
+            case 'refreshScale':
+                this.refreshResolution();
+                break;
         }
+    }
+    measureTargetResolution() {
+        if (this.options.videoCapture) {
+            return computeStageResolution(LOGICAL_STAGE_WIDTH, LOGICAL_STAGE_HEIGHT, 1, true);
+        }
+        const rect = typeof this.host?.getBoundingClientRect === 'function'
+            ? this.host.getBoundingClientRect()
+            : null;
+        const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+            ? window.devicePixelRatio
+            : 1;
+        return computeStageResolution(rect?.width ?? LOGICAL_STAGE_WIDTH, rect?.height ?? LOGICAL_STAGE_HEIGHT, dpr, false);
+    }
+    syncCameraViewport(target) {
+        const cam = this.scene?.cameras?.main;
+        if (!cam)
+            return;
+        if (typeof cam.setViewport === 'function') {
+            cam.setViewport(0, 0, target.width, target.height);
+        }
+        if (typeof cam.setZoom === 'function') {
+            cam.setZoom(target.zoom);
+        }
+        if (typeof cam.centerOn === 'function') {
+            cam.centerOn(LOGICAL_STAGE_WIDTH / 2, LOGICAL_STAGE_HEIGHT / 2);
+        }
+        if (this.host?.dataset) {
+            this.host.dataset.arenaRenderWidth = String(target.width);
+            this.host.dataset.arenaRenderHeight = String(target.height);
+            this.host.dataset.arenaRenderZoom = target.zoom.toFixed(3);
+        }
+    }
+    refreshResolution() {
+        if (this.isDisposed || this.options.videoCapture) {
+            return this.currentResolution;
+        }
+        const next = this.measureTargetResolution();
+        const sizeChanged = next.width !== this.currentResolution.width
+            || next.height !== this.currentResolution.height;
+        const textChanged = next.textResolution !== this.currentResolution.textResolution;
+        const wheelChanged = Math.abs(next.wheelCanvasScale - this.currentResolution.wheelCanvasScale) > 1e-3;
+        this.currentResolution = next;
+        const scaleMgr = this.game?.scale;
+        if (sizeChanged && typeof scaleMgr?.setGameSize === 'function') {
+            scaleMgr.setGameSize(next.width, next.height);
+        }
+        else {
+            // Different CSS layouts can share one quantized backbuffer.
+            scaleMgr?.refresh?.();
+        }
+        this.syncCameraViewport(next);
+        if (textChanged) {
+            this.hud?.setTextResolution(next.textResolution);
+            this.logos?.setTextResolution(next.textResolution);
+            this.refreshHudNow();
+        }
+        if (wheelChanged) {
+            this.wheel?.setCanvasScale(next.wheelCanvasScale);
+        }
+        return next;
+    }
+    scheduleResolutionRefresh() {
+        if (this.isDisposed || this.options.videoCapture) {
+            return;
+        }
+        if (typeof requestAnimationFrame === 'function') {
+            if (this.resizeRafId !== null) {
+                return;
+            }
+            this.resizeRafId = requestAnimationFrame(() => {
+                this.resizeRafId = null;
+                this.refreshResolution();
+            });
+        }
+        else {
+            this.refreshResolution();
+        }
+    }
+    installResizeGuard() {
+        if (this.options.videoCapture) {
+            return;
+        }
+        this.refreshResolution();
+        if (typeof ResizeObserver !== 'undefined' && this.host && typeof this.host.getBoundingClientRect === 'function') {
+            try {
+                this.resizeObserver = new ResizeObserver(() => {
+                    this.scheduleResolutionRefresh();
+                });
+                this.resizeObserver.observe(this.host);
+            }
+            catch {
+                this.resizeObserver = undefined;
+            }
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            this.windowResizeHandler = () => {
+                this.scheduleResolutionRefresh();
+            };
+            window.addEventListener('resize', this.windowResizeHandler, { passive: true });
+            window.addEventListener('orientationchange', this.windowResizeHandler, { passive: true });
+        }
+    }
+    attachFullscreenTarget(target, dotNetObserver) {
+        if (this.isDisposed || typeof document === 'undefined' || !target) {
+            return false;
+        }
+        this.detachFullscreenListener();
+        this.fullscreenTarget = target;
+        this.fullscreenNotifyCallback = dotNetObserver ?? undefined;
+        this.fullscreenActivityHandler = () => {
+            clearTimeout(this.fullscreenIdleTimer);
+            target.removeAttribute?.('data-arena-controls-idle');
+            if (this.getActiveFullscreenElement() === target) {
+                this.fullscreenIdleTimer = setTimeout(() => {
+                    target.setAttribute('data-arena-controls-idle', '');
+                }, 3000);
+            }
+        };
+        this.fullscreenChangeHandler = () => {
+            if (this.isDisposed)
+                return;
+            const activeEl = this.getActiveFullscreenElement();
+            const isFs = Boolean(activeEl && this.fullscreenTarget && activeEl === this.fullscreenTarget);
+            this.fullscreenActivityHandler?.();
+            this.scheduleResolutionRefresh();
+            if (this.fullscreenNotifyCallback) {
+                void this.fullscreenNotifyCallback
+                    .invokeMethodAsync('NotifyFullscreenChanged', isFs)
+                    .catch(() => { });
+            }
+        };
+        // Request fullscreen within the browser click so it retains user activation.
+        this.fullscreenClickHandler = (event) => {
+            if (this.fullscreenRequestPending || !(event.target instanceof Element)
+                || !event.target.closest('[data-arena-view-action="fullscreen"]'))
+                return;
+            this.fullscreenRequestPending = true;
+            const change = this.getActiveFullscreenElement() === target
+                ? this.exitFullscreen()
+                : this.enterFullscreen(target).then((entered) => {
+                    if (!entered)
+                        return dotNetObserver?.invokeMethodAsync('NotifyFullscreenUnavailable', false);
+                });
+            void change.catch(() => { }).finally(() => {
+                this.fullscreenRequestPending = false;
+            });
+        };
+        target.addEventListener?.('click', this.fullscreenClickHandler);
+        target.addEventListener?.('pointermove', this.fullscreenActivityHandler);
+        target.addEventListener?.('pointerdown', this.fullscreenActivityHandler);
+        target.addEventListener?.('focusin', this.fullscreenActivityHandler);
+        document.addEventListener('fullscreenchange', this.fullscreenChangeHandler);
+        document.addEventListener('webkitfullscreenchange', this.fullscreenChangeHandler);
+        return this.isFullscreenSupported();
+    }
+    detachFullscreenListener() {
+        clearTimeout(this.fullscreenIdleTimer);
+        this.fullscreenTarget?.removeAttribute?.('data-arena-controls-idle');
+        if (this.fullscreenActivityHandler) {
+            this.fullscreenTarget?.removeEventListener?.('pointermove', this.fullscreenActivityHandler);
+            this.fullscreenTarget?.removeEventListener?.('pointerdown', this.fullscreenActivityHandler);
+            this.fullscreenTarget?.removeEventListener?.('focusin', this.fullscreenActivityHandler);
+            this.fullscreenActivityHandler = undefined;
+        }
+        if (this.fullscreenClickHandler && this.fullscreenTarget) {
+            this.fullscreenTarget.removeEventListener?.('click', this.fullscreenClickHandler);
+            this.fullscreenClickHandler = undefined;
+        }
+        if (this.fullscreenChangeHandler && typeof document !== 'undefined') {
+            document.removeEventListener('fullscreenchange', this.fullscreenChangeHandler);
+            document.removeEventListener('webkitfullscreenchange', this.fullscreenChangeHandler);
+        }
+        this.fullscreenChangeHandler = undefined;
+    }
+    getActiveFullscreenElement() {
+        if (typeof document === 'undefined')
+            return null;
+        const doc = document;
+        return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+    }
+    isFullscreenSupported() {
+        if (typeof document === 'undefined')
+            return false;
+        const doc = document;
+        const target = (this.fullscreenTarget ?? this.host);
+        const apiPresent = Boolean(target && (typeof target.requestFullscreen === 'function' || typeof target.webkitRequestFullscreen === 'function'));
+        const enabled = doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled ?? apiPresent;
+        return Boolean(apiPresent && enabled);
+    }
+    async enterFullscreen(target) {
+        if (this.isDisposed || typeof document === 'undefined') {
+            return false;
+        }
+        const el = (target ?? this.fullscreenTarget ?? this.host);
+        if (!el)
+            return false;
+        this.fullscreenTarget = el;
+        if (this.getActiveFullscreenElement() === el) {
+            this.scheduleResolutionRefresh();
+            return true;
+        }
+        try {
+            if (typeof el.requestFullscreen === 'function') {
+                await el.requestFullscreen();
+            }
+            else if (typeof el.webkitRequestFullscreen === 'function') {
+                await el.webkitRequestFullscreen();
+            }
+            else {
+                return false;
+            }
+            this.scheduleResolutionRefresh();
+            return this.getActiveFullscreenElement() === el;
+        }
+        catch {
+            return false;
+        }
+    }
+    async exitFullscreen() {
+        if (typeof document === 'undefined') {
+            return false;
+        }
+        const doc = document;
+        if (!this.getActiveFullscreenElement()) {
+            this.scheduleResolutionRefresh();
+            return true;
+        }
+        try {
+            if (typeof doc.exitFullscreen === 'function') {
+                await doc.exitFullscreen();
+            }
+            else if (typeof doc.webkitExitFullscreen === 'function') {
+                await doc.webkitExitFullscreen();
+            }
+            this.scheduleResolutionRefresh();
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+    setBodyExpandedLock(locked) {
+        if (typeof document === 'undefined' || !document.documentElement || !document.body) {
+            return;
+        }
+        document.documentElement.classList.toggle('ap-viewport-locked', Boolean(locked));
+        document.body.classList.toggle('ap-viewport-locked', Boolean(locked));
+        this.scheduleResolutionRefresh();
     }
     /**
      * Engine state for the host controls (replay transport).
@@ -1093,6 +1357,23 @@ export class ArenaPressureEngine {
             document.removeEventListener('visibilitychange', this.visibilityHandler);
         }
         this.visibilityHandler = undefined;
+        this.detachFullscreenListener();
+        this.fullscreenTarget = undefined;
+        this.fullscreenNotifyCallback = undefined;
+        this.setBodyExpandedLock(false);
+        if (this.resizeRafId !== null && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(this.resizeRafId);
+        }
+        this.resizeRafId = null;
+        if (this.resizeObserver) {
+            this.resizeObserver.disconnect();
+            this.resizeObserver = undefined;
+        }
+        if (this.windowResizeHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', this.windowResizeHandler);
+            window.removeEventListener('orientationchange', this.windowResizeHandler);
+        }
+        this.windowResizeHandler = undefined;
         if (this.scene && this.progressiveFileHandler) {
             this.scene.load.off('filecomplete', this.progressiveFileHandler);
         }

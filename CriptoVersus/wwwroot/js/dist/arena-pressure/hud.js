@@ -17,8 +17,19 @@ function fitTextToWidth(textObj, maxWidth, defaultLetterSpacing = 0) {
         textObj.setScale(scale);
     }
 }
+function applyTextResolution(textObj, resolution) {
+    const safeRes = Math.max(1, Math.min(3, Number.isFinite(resolution) ? resolution : 2));
+    const setRes = textObj.setResolution;
+    if (typeof setRes === 'function') {
+        setRes.call(textObj, safeRes);
+    }
+    const frameSource = textObj.frame?.source;
+    if (frameSource && typeof frameSource === 'object') {
+        frameSource.resolution = safeRes;
+    }
+}
 export class ArenaPressureHud {
-    constructor(scene, labels = DEFAULT_LABELS, leftSymbol = 'LSK', rightSymbol = 'BMT') {
+    constructor(scene, labels = DEFAULT_LABELS, leftSymbol = 'LSK', rightSymbol = 'BMT', initialResolution = 2) {
         this.lastLeftVal = null;
         this.lastSymbolsKey = '';
         this.lastStatusText = '';
@@ -32,12 +43,14 @@ export class ArenaPressureHud {
         this.lastTopTertiaryText = '';
         this.lastTopTertiaryColor = '';
         this.wasTopFinished = false;
+        this.textResolution = 2;
         this.scene = scene;
         this.labels = { ...DEFAULT_LABELS, ...labels };
+        this.textResolution = Math.max(1, Math.min(3, Number.isFinite(initialResolution) ? initialResolution : 2));
         this.topG = scene.add.graphics().setDepth(20);
         this.bottomG = scene.add.graphics().setDepth(20);
         // 1. TOP BAR ELEMENTS
-        this.titleText = scene.add.text(480, 33, this.labels.title, {
+        this.titleText = scene.add.text(480, 33, '', {
             fontFamily: 'Inter, Montserrat, "Segoe UI", Arial, sans-serif',
             fontSize: '26px',
             fontStyle: '900',
@@ -114,11 +127,43 @@ export class ArenaPressureHud {
             color: '#7cf7c5',
             letterSpacing: 1.2
         }).setOrigin(0.5).setDepth(22);
+        this.applyResolutionToAllTexts(this.textResolution);
         fitTextToWidth(this.titleText, 326, 2);
         fitTextToWidth(this.leftLabelText, 188, 1);
         fitTextToWidth(this.rightLabelText, 188, 1);
         fitTextToWidth(this.statusText, 376, 1.5);
         this.drawStaticTopFrames(false, 'neutral');
+    }
+    applyResolutionToAllTexts(resolution) {
+        const texts = [
+            this.titleText,
+            this.leftSymbolText,
+            this.rightSymbolText,
+            this.leftLabelText,
+            this.leftPercentText,
+            this.rightLabelText,
+            this.rightPercentText,
+            this.statusText,
+            this.topSecondaryText,
+            this.topTertiaryText
+        ];
+        for (const textObj of texts) {
+            applyTextResolution(textObj, resolution);
+        }
+    }
+    setTextResolution(resolution) {
+        const next = Math.max(1, Math.min(3, Number.isFinite(resolution) ? resolution : 2));
+        if (Math.abs(next - this.textResolution) < 0.01) {
+            return;
+        }
+        this.textResolution = next;
+        this.applyResolutionToAllTexts(next);
+        fitTextToWidth(this.titleText, 326, this.wasTopFinished ? 1.5 : 1);
+        fitTextToWidth(this.leftLabelText, 188, 1);
+        fitTextToWidth(this.rightLabelText, 188, 1);
+        fitTextToWidth(this.statusText, 376, 1.5);
+        fitTextToWidth(this.topSecondaryText, 326, 0.5);
+        fitTextToWidth(this.topTertiaryText, 326, 1.1);
     }
     drawStaticTopFrames(isFinished, accentSide) {
         const g = this.topG;
@@ -298,10 +343,6 @@ export class ArenaPressureHud {
     }
     setLabels(labels) {
         this.labels = { ...this.labels, ...labels };
-        if (!this.lastTopFrameKey && !this.lastTopPrimaryText) {
-            this.titleText.setText(this.labels.title || 'ARENA PRESSURE');
-            fitTextToWidth(this.titleText, 326, 2);
-        }
         this.leftLabelText.setText(this.labels.leftPressure || 'LEFT PRESSURE');
         this.rightLabelText.setText(this.labels.rightPressure || 'RIGHT PRESSURE');
         fitTextToWidth(this.leftLabelText, 188, 1);

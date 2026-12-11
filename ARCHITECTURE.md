@@ -1086,12 +1086,22 @@ Replay of finished matches:
   duplicate or drop pressure events.
 - The host compresses long matches into a watchable playback window while the transport keeps
   reporting the real match clock.
+- The canvas HUD resolves replay UTC from the match start and historical playhead, including
+  segmented capture. The host derives the Arena Pressure winner from the final pressure pair
+  once the lifecycle is terminal. Equal shares produce a draw, and cancellation takes precedence.
 
 Frontend:
 
 - TypeScript source `wwwroot/js/arena-pressure`; generated output
   `wwwroot/js/dist/arena-pressure` through `tools/arena-pressure/build-runtime.mjs`
-  (versioned bundles referenced by the host).
+  (versioned bundles referenced by the host). Changes to the runtime require a new revision
+  for the entry point and its imports because versioned assets are served with immutable caching.
+- Normal, expanded and browser fullscreen views share the mounted engine. The fullscreen
+  request runs in the browser click handler and the host observes the native state change.
+  Expanded keeps the dashboard data visible while moving the game into a wider grid column.
+  The controls float over the edge of the interactive stage and never enter the capture layout.
+  The Phaser camera uses a fixed 960×540 scene. When the wheel texture changes pixel size,
+  its image updates its pixel origin before restoring the logical display size and rope anchors.
 - Phaser 3.90 is reused from `wwwroot/games/candle-battles/vendor/phaser-3.90.0.esm.min.js`:
   the Arena Pressure wheel uses one internal 2D canvas converted to a Phaser `CanvasTexture`,
   so the page still has one Phaser game/canvas and no DOM sprite collection.

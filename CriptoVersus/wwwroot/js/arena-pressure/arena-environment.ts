@@ -251,6 +251,7 @@ const MAX_MOTES = 16;
 
 const FLAG_TEX_WIDTH = 152;
 const FLAG_TEX_HEIGHT = 96;
+const FLAG_TEX_SUPERSAMPLE = 2;
 const FLAG_DISPLAY_WIDTH = 122;
 const FLAG_DISPLAY_HEIGHT = 76;
 const LEFT_FLAG_POS = { x: 165, y: 78, rotation: 0.13 };
@@ -1130,7 +1131,11 @@ export class ArenaEnvironmentRenderer {
         if (this.scene.textures.exists(flag.textureKey)) {
             this.scene.textures.remove(flag.textureKey);
         }
-        const canvasTex = this.scene.textures.createCanvas(flag.textureKey, FLAG_TEX_WIDTH, FLAG_TEX_HEIGHT);
+        const canvasTex = this.scene.textures.createCanvas(
+            flag.textureKey,
+            FLAG_TEX_WIDTH * FLAG_TEX_SUPERSAMPLE,
+            FLAG_TEX_HEIGHT * FLAG_TEX_SUPERSAMPLE
+        );
         if (!canvasTex) return;
         flag.canvasTex = canvasTex;
         flag.image = this.scene.add.image(x, y, flag.textureKey)
@@ -1480,14 +1485,20 @@ export class ArenaEnvironmentRenderer {
         const ctx = flag.canvasTex.getContext();
         if (!ctx) return;
 
-        ctx.clearRect(0, 0, FLAG_TEX_WIDTH, FLAG_TEX_HEIGHT);
+        ctx.save();
+        if (typeof (ctx as { setTransform?: (a: number, b: number, c: number, d: number, e: number, f: number) => void }).setTransform === 'function') {
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        ctx.clearRect(0, 0, FLAG_TEX_WIDTH * FLAG_TEX_SUPERSAMPLE, FLAG_TEX_HEIGHT * FLAG_TEX_SUPERSAMPLE);
+        if (typeof (ctx as { scale?: (x: number, y: number) => void }).scale === 'function') {
+            ctx.scale(FLAG_TEX_SUPERSAMPLE, FLAG_TEX_SUPERSAMPLE);
+        }
 
         const bannerLeft = 16;
         const bannerWidth = 120;
         const bannerTop = 10;
         const bannerHeight = 72;
 
-        ctx.save();
         if ('filter' in ctx && this.config.blurLevel > 0.20) {
             const pxBlur = (0.20 + this.config.blurLevel * 0.28).toFixed(2);
             (ctx as CanvasRenderingContext2D).filter = `blur(${pxBlur}px)`;

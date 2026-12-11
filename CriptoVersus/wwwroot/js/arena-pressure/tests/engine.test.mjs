@@ -54,6 +54,8 @@ function createChainableObject(extra = {}) {
             pause() {}
         },
         setDisplaySize() { return this; },
+        setSizeToFrame() { return this; },
+        updateDisplayOrigin() { return this; },
         setOrigin() { return this; },
         setDepth() { return this; },
         setVisible(v) { this.visible = v; return this; },
@@ -143,6 +145,18 @@ function createFakePhaserRuntime() {
     let phaserTime = 0;
 
     const sceneObj = {
+        cameras: {
+            main: {
+                viewportW: 960,
+                viewportH: 540,
+                zoom: 1,
+                centerX: 480,
+                centerY: 270,
+                setViewport(_x, _y, w, h) { this.viewportW = w; this.viewportH = h; return this; },
+                setZoom(z) { this.zoom = z; return this; },
+                centerOn(x, y) { this.centerX = x; this.centerY = y; return this; }
+            }
+        },
         time: { now: 0 },
         scene: {
             pause() {},
@@ -197,6 +211,13 @@ function createFakePhaserRuntime() {
                 this.canvas = null;
                 this.renderer = { type: 1 };
                 this.events = { on() {}, off() {} };
+                this.scale = {
+                    width: config.width,
+                    height: config.height,
+                    refreshed: 0,
+                    setGameSize(w, h) { this.width = w; this.height = h; return this; },
+                    refresh() { this.refreshed += 1; return this; }
+                };
                 activeScene = config.scene;
                 queueMicrotask(() => {
                     activeScene.preload.call(sceneObj);
@@ -210,6 +231,7 @@ function createFakePhaserRuntime() {
 
     return {
         FakePhaser,
+        sceneObj,
         tick(deltaMs = 16) {
             phaserTime += deltaMs;
             sceneObj.time.now = phaserTime;
@@ -405,10 +427,18 @@ test('VideoCapture contract remains intact for finished matches and rejects ongo
                 isLive: false,
                 isFinished: true,
                 officialResult: 'left',
+                leftSymbol: 'LSK',
                 initialLeft: 62,
                 initialRight: 38,
                 history: [{ t: 0, l: 50 }, { t: 40, l: 62 }],
                 historyDurationSeconds: 40,
+                timeline: {
+                    lifecycleState: 'finished',
+                    matchStartUtcMs: Date.UTC(2026, 11, 9, 23, 59, 40),
+                    matchEndUtcMs: Date.UTC(2026, 11, 10, 0, 0, 20),
+                    serverNowUtcMs: Date.UTC(2026, 11, 11),
+                    matchSpanSeconds: 40
+                },
                 videoCapture: true
             },
             runtime.FakePhaser,
@@ -431,6 +461,17 @@ test('VideoCapture contract remains intact for finished matches and rejects ongo
         assert.equal(prepared.ok, true);
         assert.equal(prepared.playheadSeconds, 20);
         assert.equal(prepared.speed, 2);
+        const nextSegmentHud = captureEngine.resolveCurrentTopHudState(captureEngine.isVisualFinished());
+        assert.equal(nextSegmentHud.primaryText, '00:00:20');
+        assert.equal(nextSegmentHud.secondaryText, '2026-12-10 · 00:00 UTC');
+        assert.equal(nextSegmentHud.isFinished, false);
+
+        await ctrl.prepareSegment({ startSeconds: 40, speed: 2, videoStartSeconds: 15 });
+        const finalHud = captureEngine.resolveCurrentTopHudState(captureEngine.isVisualFinished());
+        assert.equal(finalHud.primaryText, 'LSK WINS!');
+        assert.equal(finalHud.tertiaryText, 'FINISHED · 2026-12-10 00:00:20 UTC');
+        await ctrl.prepareSegment({ startSeconds: 20, speed: 2, videoStartSeconds: 5 });
+        assert.deepEqual(captureEngine.resolveCurrentTopHudState(captureEngine.isVisualFinished()), nextSegmentHud);
         assert.equal(ctrl.start({ startSeconds: 20, speed: 2, videoStartSeconds: 5 }), true);
         captureEngine.dispose();
 
@@ -456,5 +497,111 @@ test('VideoCapture contract remains intact for finished matches and rejects ongo
         assert.equal(ongoingCtrl.getState().historyPoints, 0);
         assert.equal(ongoingCtrl.start(), false);
         ongoingCapture.dispose();
+    });
+});
+
+test('Dynamic resolution scaling and Fullscreen API transitions preserve live/replay state without restarting the match', async () => {
+    await withFakeGlobals(async () => {
+        let currentWidth = 640;
+        let currentHeight = 360;
+        let fullscreenEl = null;
+        const fsListeners = new Set();
+
+        globalThis.window.devicePixelRatio = 1;
+        globalThis.document.fullscreenEnabled = true;
+        Object.defineProperty(globalThis.document, 'fullscreenElement', {
+            get: () => fullscreenEl,
+            configurable: true
+        });
+        globalThis.document.addEventListener = (ev, fn) => {
+            if (ev === 'fullscreenchange') fsListeners.add(fn);
+        };
+        globalThis.document.removeEventListener = (ev, fn) => {
+            if (ev === 'fullscreenchange') fsListeners.delete(fn);
+        };
+        globalThis.document.exitFullscreen = async () => {
+            fullscreenEl = null;
+            for (const fn of fsListeners) fn();
+        };
+
+        const runtime = createFakePhaserRuntime();
+        const host = {
+            dataset: {},
+            getBoundingClientRect: () => ({ width: currentWidth, height: currentHeight })
+        };
+        const stageColumn = {
+            async requestFullscreen() {
+                fullscreenEl = stageColumn;
+                currentWidth = 1920;
+                currentHeight = 1080;
+                for (const fn of fsListeners) fn();
+            }
+        };
+
+        const engine = new ArenaPressureEngine(
+            host,
+            {
+                mode: 'live',
+                isLive: true,
+                isFinished: false,
+                initialLeft: 63,
+                initialRight: 37,
+                leftSymbol: 'BTC/USDT',
+                rightSymbol: 'ETH/USDT'
+            },
+            runtime.FakePhaser,
+            createFakeWheelPack()
+        );
+        await engine.ready;
+
+        // Initial Normal mode (640x360 -> 960x540 internal resolution)
+        assert.equal(host.dataset.arenaRenderWidth, '960');
+        assert.equal(host.dataset.arenaRenderHeight, '540');
+        assert.equal(runtime.sceneObj.cameras.main.zoom, 1);
+
+        // Advance match and push SignalR pressure update
+        engine.updatePressure(71, false, null);
+        for (let i = 0; i < 30; i++) runtime.tick(16);
+        const pressureBeforeExpand = engine.getState().leftPercent;
+        assert.ok(pressureBeforeExpand >= 69);
+
+        // Transition to Expanded mode (1440x810)
+        currentWidth = 1440;
+        currentHeight = 810;
+        engine.command('refreshScale');
+        assert.equal(host.dataset.arenaRenderWidth, '1440');
+        assert.equal(host.dataset.arenaRenderHeight, '810');
+        assert.equal(runtime.sceneObj.cameras.main.zoom, 1.5);
+        assert.equal(runtime.sceneObj.cameras.main.centerX, 480);
+        assert.equal(runtime.sceneObj.cameras.main.centerY, 270);
+        assert.equal(engine.getState().leftPercent, pressureBeforeExpand, 'pressure state must not reset on expand');
+
+        // Transition to Fullscreen mode (1920x1080) and verify .NET observer notification
+        const notifications = [];
+        const dotNetObserver = {
+            async invokeMethodAsync(method, isFs) {
+                notifications.push({ method, isFs });
+            }
+        };
+        assert.equal(engine.attachFullscreenTarget(stageColumn, dotNetObserver), true);
+        const entered = await engine.enterFullscreen(stageColumn);
+        assert.equal(entered, true);
+        assert.equal(host.dataset.arenaRenderWidth, '1920');
+        assert.equal(host.dataset.arenaRenderHeight, '1080');
+        assert.equal(runtime.sceneObj.cameras.main.zoom, 2);
+        assert.deepEqual(notifications.at(-1), { method: 'NotifyFullscreenChanged', isFs: true });
+
+        // Simulate ESC key exiting browser fullscreen
+        await globalThis.document.exitFullscreen();
+        currentWidth = 640;
+        currentHeight = 360;
+        engine.command('refreshScale');
+        assert.equal(host.dataset.arenaRenderWidth, '960');
+        assert.equal(host.dataset.arenaRenderHeight, '540');
+        assert.equal(runtime.sceneObj.cameras.main.zoom, 1);
+        assert.deepEqual(notifications.at(-1), { method: 'NotifyFullscreenChanged', isFs: false });
+        assert.equal(engine.getState().leftPercent, pressureBeforeExpand, 'pressure state must remain continuous after ESC');
+
+        engine.dispose();
     });
 });

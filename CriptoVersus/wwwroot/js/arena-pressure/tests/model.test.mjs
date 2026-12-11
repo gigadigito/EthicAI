@@ -19,7 +19,10 @@ import {
     resolveEngineMode,
     formatMatchDuration,
     formatUtcDateTime,
-    resolveTopHudState
+    resolveTopHudState,
+    computeStageResolution,
+    LOGICAL_STAGE_WIDTH,
+    LOGICAL_STAGE_HEIGHT
 } from '../../dist/arena-pressure/model.js';
 
 test('normalizePressure handles balanced defaults when empty or null', () => {
@@ -338,7 +341,7 @@ test('resolveTopHudState reflects live progress, replay seek without anticipatin
     });
     assert.equal(liveState.primaryText, '01:24:38 / 01:30:00');
     assert.equal(liveState.secondaryText, '09/12/2026 · 23:36 UTC');
-    assert.equal(liveState.tertiaryText, 'EM ANDAMENTO');
+    assert.equal(liveState.tertiaryText, 'LIVE');
     assert.equal(liveState.isFinished, false);
 
     // Replay at 50% must not anticipate CRCLB winner
@@ -374,7 +377,7 @@ test('resolveTopHudState reflects live progress, replay seek without anticipatin
     });
     assert.equal(finishedState.primaryText, 'CRCLB VENCEU!');
     assert.equal(finishedState.secondaryText, '01:30:26');
-    assert.equal(finishedState.tertiaryText, '09/12/2026 23:42:03 UTC');
+    assert.equal(finishedState.tertiaryText, `FINISHED · 09/12/2026 23:42:03 UTC`);
     assert.equal(finishedState.isFinished, true);
     assert.equal(finishedState.accentSide, 'right');
 
@@ -393,4 +396,67 @@ test('resolveTopHudState reflects live progress, replay seek without anticipatin
     });
     assert.equal(drawState.primaryText, 'EMPATE');
     assert.equal(drawState.accentSide, 'neutral');
+});
+
+test('computeStageResolution keeps 960x540 in videoCapture and scales cleanly to native 1080p/2.5K with 16:9 aspect', () => {
+    // Video capture must remain strictly untouched at 960x540 (zoom 1, wheelScale 0.5) regardless of viewport or DPR
+    const capture = computeStageResolution(1920, 1080, 2, true);
+    assert.deepEqual(capture, {
+        width: LOGICAL_STAGE_WIDTH,
+        height: LOGICAL_STAGE_HEIGHT,
+        zoom: 1,
+        textResolution: 1,
+        wheelCanvasScale: 0.5
+    });
+
+    // Small card (e.g. 640x360 @ 1x DPR) never drops below 960x540 internal resolution
+    const normal1x = computeStageResolution(640, 360, 1, false);
+    assert.equal(normal1x.width, 960);
+    assert.equal(normal1x.height, 540);
+    assert.equal(normal1x.zoom, 1);
+    assert.equal(normal1x.wheelCanvasScale, 0.65);
+
+    // Expanded / Fullscreen on 1920x1080 @ 1x DPR -> exact 1920x1080 backbuffer (2.0x zoom, full 1.0 wheel scale)
+    const fullHd = computeStageResolution(1920, 1080, 1, false);
+    assert.equal(fullHd.width, 1920);
+    assert.equal(fullHd.height, 1080);
+    assert.equal(fullHd.zoom, 2);
+    assert.equal(fullHd.textResolution, 2);
+    assert.equal(fullHd.wheelCanvasScale, 1.0);
+
+    // 4K or Retina fullscreen clamps cleanly at MAX_RENDER_SCALE (2400x1350, exact 16:9)
+    const retina = computeStageResolution(1920, 1080, 2, false);
+    assert.equal(retina.width, 2400);
+    assert.equal(retina.height, 1350);
+    assert.equal(retina.width / retina.height, 16 / 9);
+    assert.equal(retina.zoom, 2.5);
+    assert.equal(retina.textResolution, 3);
+    assert.equal(retina.wheelCanvasScale, 1.0);
+
+    // Non-16:9 container (e.g. portrait mobile 390x844 @ 2x DPR) constrains by fitted 16:9 width
+    const mobilePortrait = computeStageResolution(390, 844, 2, false);
+    assert.equal(mobilePortrait.width, 960);
+    assert.equal(mobilePortrait.height, 540);
+    assert.equal(mobilePortrait.width / mobilePortrait.height, 16 / 9);
+});
+
+test('waiting HUD counts down from the timeline and never reads the wall clock', () => {
+    const matchStartUtcMs = Date.UTC(2026, 11, 9, 10);
+    const state = resolveTopHudState({
+        mode: 'live',
+        visualFinished: false,
+        officialResult: null,
+        leftSymbol: 'NIL',
+        rightSymbol: 'CRCLB',
+        playheadSeconds: 0,
+        historyDurationSeconds: 0,
+        timeline: {
+            lifecycleState: 'pending',
+            matchStartUtcMs,
+            serverNowUtcMs: matchStartUtcMs - 59100
+        }
+    });
+    assert.equal(state.primaryText, '−00:01:00');
+    assert.equal(state.secondaryText, '2026-12-09 · 09:59 UTC');
+    assert.equal(state.tertiaryText, 'WAITING');
 });

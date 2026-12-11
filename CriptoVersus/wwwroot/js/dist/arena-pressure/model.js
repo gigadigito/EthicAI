@@ -24,6 +24,54 @@ export function resolveCapturePlayhead(startPlayheadSeconds, startedAtMs, nowMs,
     const position = startPlayheadSeconds + elapsedSeconds * speed;
     return Math.max(0, Math.min(durationSeconds, position));
 }
+export const LOGICAL_STAGE_WIDTH = 960;
+export const LOGICAL_STAGE_HEIGHT = 540;
+export const MIN_RENDER_SCALE = 1;
+export const MAX_RENDER_SCALE = 2.5;
+/**
+ * Computes the internal Phaser backbuffer size and camera zoom for a 16:9 stage
+ * container while keeping all world coordinates in the 960x540 logical space.
+ * In `videoCapture` mode, returns exact 1x (960x540) to preserve Browserless capture.
+ */
+export function computeStageResolution(stageCssWidth, stageCssHeight, devicePixelRatio = 1, videoCapture = false) {
+    if (videoCapture) {
+        return {
+            width: LOGICAL_STAGE_WIDTH,
+            height: LOGICAL_STAGE_HEIGHT,
+            zoom: 1,
+            textResolution: 1,
+            wheelCanvasScale: 0.5
+        };
+    }
+    const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0
+        ? Math.min(3, devicePixelRatio)
+        : 1;
+    const cssW = Number.isFinite(stageCssWidth) && stageCssWidth > 0
+        ? stageCssWidth
+        : LOGICAL_STAGE_WIDTH;
+    const cssH = Number.isFinite(stageCssHeight) && stageCssHeight > 0
+        ? stageCssHeight
+        : LOGICAL_STAGE_HEIGHT;
+    const effectiveCssW = Math.min(cssW, cssH * (LOGICAL_STAGE_WIDTH / LOGICAL_STAGE_HEIGHT));
+    const physicalWidth = effectiveCssW * safeDpr;
+    const rawZoom = physicalWidth / LOGICAL_STAGE_WIDTH;
+    // Quantize zoom in 0.05 steps so subtle subpixel ResizeObserver jitter does not reallocate GPU buffers
+    const quantizedZoom = Math.round(Math.max(MIN_RENDER_SCALE, Math.min(MAX_RENDER_SCALE, rawZoom)) * 20) / 20;
+    // Even integer dimensions with exact 16:9 ratio (16k x 9k)
+    const factor = Math.max(60, Math.round((LOGICAL_STAGE_WIDTH * quantizedZoom) / 16));
+    const width = factor * 16;
+    const height = factor * 9;
+    const zoom = width / LOGICAL_STAGE_WIDTH;
+    const textResolution = Math.max(2, Math.min(3, Math.ceil(zoom)));
+    const wheelCanvasScale = zoom >= 1.35 ? 1.0 : 0.65;
+    return {
+        width,
+        height,
+        zoom,
+        textResolution,
+        wheelCanvasScale
+    };
+}
 export const ARENA_COLORS = {
     left: 0xff9100,
     leftHex: '#ff9100',
@@ -38,7 +86,6 @@ export const ARENA_COLORS = {
     textMuted: 0x8a99ad
 };
 export const DEFAULT_LABELS = {
-    title: 'ARENA PRESSURE',
     leftPressure: 'LEFT PRESSURE',
     rightPressure: 'RIGHT PRESSURE',
     leftDominance: 'LEFT DOMINANCE',
@@ -375,7 +422,7 @@ export function resolveTopHudState(params) {
             ? formatMatchDuration(effectiveDurationSeconds)
             : '';
         const tertiaryText = matchEndMs !== null
-            ? formatUtcDateTime(matchEndMs, params.culture, true, utcLabel)
+            ? `${labels[params.officialResult === 'cancelled' ? 'cancelled' : 'finished']} · ${formatUtcDateTime(matchEndMs, params.culture, true, utcLabel)}`
             : finishedFallback;
         return {
             primaryText,
@@ -387,13 +434,19 @@ export function resolveTopHudState(params) {
             accentSide
         };
     }
-    const primaryText = scheduledDurationSeconds !== null && scheduledDurationSeconds > 0
-        ? `${formatMatchDuration(elapsedSeconds)} / ${formatMatchDuration(scheduledDurationSeconds)}`
-        : formatMatchDuration(elapsedSeconds);
+    const countdownSeconds = params.mode === 'live' && timeline?.lifecycleState === 'pending'
+        && matchStartMs !== null && referenceUtcMs !== null && matchStartMs > referenceUtcMs
+        ? Math.ceil((matchStartMs - referenceUtcMs) / 1000)
+        : null;
+    const primaryText = countdownSeconds !== null
+        ? `−${formatMatchDuration(countdownSeconds)}`
+        : scheduledDurationSeconds !== null && scheduledDurationSeconds > 0
+            ? `${formatMatchDuration(elapsedSeconds)} / ${formatMatchDuration(scheduledDurationSeconds)}`
+            : formatMatchDuration(elapsedSeconds);
     const secondaryText = referenceUtcMs !== null
         ? formatUtcDateTime(referenceUtcMs, params.culture, false, utcLabel)
         : '';
-    let tertiaryText = labels.inProgress || DEFAULT_LABELS.inProgress;
+    let tertiaryText = params.mode === 'replay' ? labels.inProgress : labels.live;
     let tertiaryColor = '#7cf7c5';
     if (params.mode !== 'replay') {
         if (timeline?.lifecycleState === 'pending') {

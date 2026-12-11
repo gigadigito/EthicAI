@@ -174,7 +174,7 @@ test('compiled 20261208a, 20261208b and 20261208c runtime bundles exist and cont
         assert.equal(content.includes('OIL WINS'), false);
         assert.equal(content.includes('LEMON WINS'), false);
     }
-    for (const revision of ['20261208b', '20261208c', '20261208d', '20261208e', '20261208f', '20261208g', '20261208h']) {
+    for (const revision of ['20261208b', '20261208c', '20261208d', '20261208e', '20261208f', '20261208g', '20261208h', '20261208i', '20261211a', '20261211b', '20261211c']) {
         for (const moduleName of ['engine', 'hud', 'model', 'micro-motion', 'pressure-art', 'rope', 'wheel']) {
             const url = new URL(`../../dist/arena-pressure/${moduleName}.${revision}.js`, import.meta.url);
             assert.ok(existsSync(url), `Missing ${moduleName}.${revision}.js`);
@@ -191,11 +191,21 @@ test('ArenaPressureHud disables letterSpacing for non-Latin scripts and clamps l
     const hud = new ArenaPressureHud(mock.scene, hiLabels, 'BTCUSDT', 'ETHUSDT');
 
     hud.setLabels({
-        title: 'एरीना प्रेशर परीक्षण',
         leftPressure: 'अतिरिक्त लंबा बायाँ प्रेशर लेबल जांच',
         rightPressure: 'अतिरिक्त लंबा दायाँ प्रेशर लेबल जांच'
     });
-    hud.update(62, 'left', 'BTCUSDT', 'ETHUSDT', false, null);
+    assert.equal(mock.texts[0].text, '');
+    const topHud = resolveTopHudState({
+        mode: 'live',
+        visualFinished: true,
+        officialResult: 'left',
+        leftSymbol: 'BTCUSDT',
+        rightSymbol: 'ETHUSDT',
+        playheadSeconds: 0,
+        historyDurationSeconds: 0,
+        labels: hiLabels
+    });
+    hud.update(62, 'left', 'BTCUSDT', 'ETHUSDT', true, 'left', topHud);
 
     assert.equal(mock.texts[0].style.letterSpacing, 0);
     assert.ok(mock.texts[3].scaleX < 1);
@@ -236,7 +246,7 @@ test('ArenaPressureHud renders top-center timer, UTC timestamp, status, and loca
     hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', false, null, liveTop, true);
     assert.equal(mock.texts[0].text, '01:24:38 / 01:30:00');
     assert.equal(mock.texts[8].text, '09/12/2026 · 23:36 UTC');
-    assert.equal(mock.texts[9].text, 'EM ANDAMENTO');
+    assert.equal(mock.texts[9].text, ptLabels.live);
 
     const finishedPt = resolveTopHudState({
         mode: 'replay',
@@ -254,7 +264,7 @@ test('ArenaPressureHud renders top-center timer, UTC timestamp, status, and loca
     assert.equal(mock.texts[0].text, 'CRCLB VENCEU!');
     assert.equal(mock.texts[0].color, '#18d8d2');
     assert.equal(mock.texts[8].text, '01:30:26');
-    assert.equal(mock.texts[9].text, '09/12/2026 23:42:03 UTC');
+    assert.equal(mock.texts[9].text, `${ptLabels.finished} · 09/12/2026 23:42:03 UTC`);
 
     hud.setLabels(enLabels);
     const finishedEn = resolveTopHudState({
@@ -271,7 +281,7 @@ test('ArenaPressureHud renders top-center timer, UTC timestamp, status, and loca
     });
     hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', true, 'right', finishedEn, true);
     assert.equal(mock.texts[0].text, 'CRCLB WINS!');
-    assert.equal(mock.texts[9].text, '2026-12-09 23:42:03 UTC');
+    assert.equal(mock.texts[9].text, `${enLabels.finished} · 2026-12-09 23:42:03 UTC`);
 
     hud.setLabels(zhLabels);
     const finishedZh = resolveTopHudState({
@@ -288,7 +298,7 @@ test('ArenaPressureHud renders top-center timer, UTC timestamp, status, and loca
     });
     hud.update(47, determineDominance(47, 53), 'NIL/USDT', 'CRCLB/USDT', true, 'right', finishedZh, true);
     assert.equal(mock.texts[0].text, 'CRCLB 获胜！');
-    assert.equal(mock.texts[9].text, '2026/12/09 23:42:03 UTC');
+    assert.equal(mock.texts[9].text, `${zhLabels.finished} · 2026/12/09 23:42:03 UTC`);
 
     hud.destroy();
 });

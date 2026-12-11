@@ -3237,7 +3237,12 @@
     "validObservations": "Observações válidas",
     "tieLabel": "Empate",
     "replayBadge": "REPLAY",
-    "replayInProgress": "Em replay"
+    "replayInProgress": "Em replay",
+    "viewControlsAria": "Controles de visualização da arena",
+    "expandArenaTooltip": "Expandir arena na página",
+    "enterFullscreenTooltip": "Tela cheia",
+    "exitFullscreenTooltip": "Sair da tela cheia (ESC)",
+    "restoreNormalTooltip": "Restaurar visualização padrão"
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",

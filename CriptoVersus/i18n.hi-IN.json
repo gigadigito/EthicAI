@@ -3237,7 +3237,12 @@
     "validObservations": "मान्य अवलोकन",
     "tieLabel": "बराबरी",
     "replayBadge": "रीप्ले",
-    "replayInProgress": "रीप्ले जारी"
+    "replayInProgress": "रीप्ले जारी",
+    "viewControlsAria": "एरीना दृश्य नियंत्रण",
+    "expandArenaTooltip": "पृष्ठ में एरीना का विस्तार करें",
+    "enterFullscreenTooltip": "फ़ुल स्क्रीन",
+    "exitFullscreenTooltip": "फ़ुल स्क्रीन से बाहर निकलें (ESC)",
+    "restoreNormalTooltip": "डिफ़ॉल्ट दृश्य बहाल करें"
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",

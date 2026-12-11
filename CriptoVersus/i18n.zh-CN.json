@@ -3237,7 +3237,12 @@
     "validObservations": "有效观测次数",
     "tieLabel": "平局",
     "replayBadge": "回放",
-    "replayInProgress": "回放中"
+    "replayInProgress": "回放中",
+    "viewControlsAria": "竞技场视图控制",
+    "expandArenaTooltip": "在页面内展开竞技场",
+    "enterFullscreenTooltip": "全屏显示",
+    "exitFullscreenTooltip": "退出全屏 (ESC)",
+    "restoreNormalTooltip": "恢复默认视图"
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",

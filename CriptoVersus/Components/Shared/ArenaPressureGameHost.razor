@@ -54,14 +54,16 @@
         : null;
     var pressureOutcome = ArenaPressureDashboardAnalytics.ResolvePressureWinner(leftPct, rightPct, LifecycleState);
     var pressureOutcomeText = FormatPressureOutcomeText(pressureOutcome);
-    var finalLeftPct = PreviewMode ? leftPct : Math.Clamp(_liveLeftPercent, 0, 100);
+    var finalLeftPct = FinalLeftPercent;
     var finalRightPct = 100 - finalLeftPct;
     var finalPressureOutcome = ArenaPressureDashboardAnalytics.ResolvePressureWinner(finalLeftPct, finalRightPct, LifecycleState);
     var finalPressureOutcomeText = FormatPressureOutcomeText(finalPressureOutcome);
 }
 
-<section class="arena-pressure @(VideoCapture ? "arena-pressure--video-capture" : "arena-pressure--dashboard")"
+<section class="arena-pressure @(VideoCapture ? "arena-pressure--video-capture" : $"arena-pressure--dashboard arena-pressure--mode-{ViewModeClass}")"
          data-capture-state="@(VideoCapture ? (_failed ? "error" : "loading") : null)"
+         data-arena-view-mode="@(VideoCapture ? null : ViewModeClass)"
+         @onkeydown="OnHostKeyDownAsync"
          aria-label="@T("title")">
     @if (!VideoCapture)
     {
@@ -223,8 +225,76 @@
                 }
             </aside>
 
-            <div class="ap-stage-column">
-                <div class="arena-pressure__stage" @ref="_stage" role="img" aria-label="@T("stageAria")">
+            <div class="ap-stage-column" @ref="_stageColumn">
+                <div class="arena-pressure__stage" @ref="_stage" role="region" aria-label="@T("stageAria")">
+                    <div class="ap-view-controls" role="group" aria-label="@T("viewControlsAria")">
+                        <button type="button"
+                                class="ap-view-btn @(_viewMode == ArenaViewMode.Expanded ? "ap-view-btn--active" : null)"
+                                data-arena-view-action="expand"
+                                @ref="_expandControl"
+                                @onclick="ToggleExpandedAsync"
+                                title="@(IsExpandedOrFullscreen && _viewMode == ArenaViewMode.Expanded ? T("restoreNormalTooltip") : T("expandArenaTooltip"))"
+                                aria-label="@(IsExpandedOrFullscreen && _viewMode == ArenaViewMode.Expanded ? T("restoreNormalTooltip") : T("expandArenaTooltip"))"
+                                aria-pressed="@(_viewMode == ArenaViewMode.Expanded ? "true" : "false")">
+                            @if (_viewMode == ArenaViewMode.Expanded)
+                            {
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                                    <path d="M9 4v16M15 4v16" />
+                                </svg>
+                            }
+                            else
+                            {
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                                    <path d="M8 10l-2 2 2 2M16 10l2 2-2 2" />
+                                </svg>
+                            }
+                        </button>
+
+                        @if (_fullscreenSupported)
+                        {
+                            <button type="button"
+                                    class="ap-view-btn @(_viewMode == ArenaViewMode.Fullscreen ? "ap-view-btn--active" : null)"
+                                    data-arena-view-action="fullscreen"
+                                        title="@(_viewMode == ArenaViewMode.Fullscreen ? T("exitFullscreenTooltip") : T("enterFullscreenTooltip"))"
+                                    aria-label="@(_viewMode == ArenaViewMode.Fullscreen ? T("exitFullscreenTooltip") : T("enterFullscreenTooltip"))"
+                                    aria-pressed="@(_viewMode == ArenaViewMode.Fullscreen ? "true" : "false")">
+                                @if (_viewMode == ArenaViewMode.Fullscreen)
+                                {
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                                        <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                                        <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                                        <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+                                    </svg>
+                                }
+                                else
+                                {
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                                        <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+                                        <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                                        <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+                                    </svg>
+                                }
+                            </button>
+                        }
+
+                        @if (IsExpandedOrFullscreen)
+                        {
+                            <button type="button"
+                                    class="ap-view-btn ap-view-btn--restore"
+                                    data-arena-view-action="restore"
+                                    @onclick="RestoreNormalViewAsync"
+                                    title="@T("restoreNormalTooltip")"
+                                    aria-label="@T("restoreNormalTooltip")">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M18 6L6 18M6 6l12 12" />
+                                </svg>
+                            </button>
+                        }
+                    </div>
                     @if (_failed)
                     {
                         <div class="arena-pressure__error">
@@ -735,7 +805,8 @@
 
     .ap-hero {
         display: grid;
-        grid-template-columns: minmax(220px, 1fr) auto minmax(240px, 1fr);
+        --ap-stage-h: clamp(290px, 35.5dvh, 420px);
+        grid-template-columns: minmax(220px, 1fr) minmax(0, calc(var(--ap-stage-h) * 16 / 9)) minmax(240px, 1fr);
         gap: 0.75rem;
         align-items: stretch;
     }
@@ -933,7 +1004,6 @@
     }
 
     .arena-pressure--dashboard .arena-pressure__stage {
-        --ap-stage-h: clamp(290px, 35.5dvh, 420px);
         width: min(100%, calc(var(--ap-stage-h) * 16 / 9));
         height: auto;
         margin-inline: auto;
@@ -952,6 +1022,176 @@
 
     .arena-pressure__stage canvas {
         display: block;
+    }
+
+    .arena-pressure--dashboard .arena-pressure__stage canvas {
+        position: absolute;
+        inset: 0;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        object-fit: contain;
+    }
+
+    .ap-view-controls {
+        position: absolute;
+        inset-block-start: 17%;
+        inset-inline-end: max(4px, 1.2%);
+        z-index: 25;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.22rem;
+        border-radius: 10px;
+        background: rgba(6, 12, 24, 0.76);
+        border: 1px solid rgba(71, 95, 130, 0.52);
+        box-shadow: 0 4px 14px rgba(2, 6, 16, 0.45);
+        opacity: 0.5;
+        transition: opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .arena-pressure__stage:hover .ap-view-controls,
+    .ap-view-controls:focus-within {
+        opacity: 1;
+        background: rgba(8, 16, 30, 0.92);
+        border-color: rgba(125, 152, 189, 0.72);
+    }
+
+    .ap-view-btn {
+        width: clamp(1.55rem, 4.5cqi, 2rem);
+        height: clamp(1.55rem, 4.5cqi, 2rem);
+        padding: 0.34rem;
+        display: inline-grid;
+        place-items: center;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #cbd5e1;
+        cursor: pointer;
+        transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .ap-view-btn svg {
+        width: 100%;
+        height: 100%;
+    }
+
+    .ap-view-btn:hover {
+        color: #f8fafc;
+        background: rgba(30, 48, 74, 0.75);
+        border-color: rgba(148, 163, 184, 0.38);
+    }
+
+    .ap-view-btn:focus-visible {
+        outline: 2px solid #18d8d2;
+        outline-offset: 2px;
+        color: #f8fafc;
+    }
+
+    .ap-view-btn--active {
+        color: #18d8d2;
+        background: rgba(24, 216, 210, 0.14);
+        border-color: rgba(24, 216, 210, 0.44);
+    }
+
+    .ap-view-btn--restore:hover {
+        color: #ff9100;
+        border-color: rgba(255, 145, 0, 0.48);
+        background: rgba(255, 145, 0, 0.14);
+    }
+
+    .arena-pressure--mode-expanded .ap-hero {
+        grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+    }
+
+    .arena-pressure--mode-expanded .ap-stage-column {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+        order: 0;
+        align-content: start;
+    }
+
+    .arena-pressure--mode-expanded .ap-info-card,
+    .arena-pressure--mode-expanded .ap-donut-card {
+        grid-column: 2;
+    }
+
+    .arena-pressure--mode-expanded .arena-pressure__stage {
+        width: 100%;
+        max-width: none;
+    }
+
+    @@container ap-dashboard (max-width: 760px) {
+        .arena-pressure--mode-expanded .ap-hero {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .arena-pressure--mode-expanded .ap-stage-column,
+        .arena-pressure--mode-expanded .ap-info-card,
+        .arena-pressure--mode-expanded .ap-donut-card {
+            grid-column: 1;
+            grid-row: auto;
+        }
+
+        .arena-pressure--mode-expanded .ap-stage-column {
+            order: -1;
+        }
+    }
+
+    /* Native Browser Fullscreen mode on .ap-stage-column (plus fallback when API is restricted) */
+    .ap-stage-column:fullscreen,
+    .ap-stage-column:-webkit-full-screen,
+    .arena-pressure--mode-fullscreen .ap-stage-column {
+        position: fixed;
+        inset: 0;
+        z-index: 1400;
+        width: 100vw;
+        height: 100dvh;
+        max-width: none;
+        margin: 0;
+        padding: clamp(0.25rem, 1vmin, 0.75rem);
+        box-sizing: border-box;
+        background: #050a14;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .ap-stage-column:fullscreen .arena-pressure__stage,
+    .ap-stage-column:-webkit-full-screen .arena-pressure__stage,
+    .arena-pressure--mode-fullscreen .arena-pressure__stage {
+        --ap-fs-avail-h: calc(100dvh - 1.5rem);
+        width: min(calc(100vw - 1rem), calc(var(--ap-fs-avail-h) * 16 / 9));
+        max-width: none;
+        height: auto;
+        margin: 0;
+        border-radius: 10px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    }
+
+    .ap-stage-column:fullscreen .arena-pressure__transport,
+    .ap-stage-column:-webkit-full-screen .arena-pressure__transport,
+    .arena-pressure--mode-fullscreen .arena-pressure__transport {
+        display: none;
+    }
+
+    .ap-stage-column[data-arena-controls-idle] .ap-view-controls:not(:has(:focus-visible)) {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    @@media (hover: none), (max-width: 768px) {
+        .ap-view-controls {
+            opacity: 0.94;
+        }
+
+        .ap-view-btn {
+            width: 1.85rem;
+            height: 1.85rem;
+        }
     }
 
     .arena-pressure__error {
@@ -1410,7 +1650,7 @@
             order: -1;
         }
 
-        .arena-pressure--dashboard .arena-pressure__stage {
+        .arena-pressure--dashboard.arena-pressure--mode-normal .arena-pressure__stage {
             width: 100%;
             max-width: 760px;
             margin-inline: auto;
@@ -1512,6 +1752,12 @@
     ];
 
     private ElementReference _stage;
+    private ElementReference _stageColumn;
+    private ElementReference _expandControl;
+    private DotNetObjectReference<ArenaPressureGameHost>? _fullscreenObserverRef;
+    private ArenaViewMode _viewMode = ArenaViewMode.Normal;
+    private ArenaViewMode _preFullscreenMode = ArenaViewMode.Normal;
+    private bool _fullscreenSupported = true;
     private IJSObjectReference? _module;
     private IJSObjectReference? _engine;
     private readonly CancellationTokenSource _lifetime = new();
@@ -1573,6 +1819,22 @@
         VideoCapture,
         PreviewMode);
 
+    private enum ArenaViewMode
+    {
+        Normal,
+        Expanded,
+        Fullscreen
+    }
+
+    private string ViewModeClass => _viewMode switch
+    {
+        ArenaViewMode.Expanded => "expanded",
+        ArenaViewMode.Fullscreen => "fullscreen",
+        _ => "normal"
+    };
+
+    private bool IsExpandedOrFullscreen => _viewMode is ArenaViewMode.Expanded or ArenaViewMode.Fullscreen;
+
     private int CurrentLeftPercent
     {
         get
@@ -1606,18 +1868,11 @@
         _ => StatusLabelForLifecycle(LifecycleState)
     };
 
-    private string? OfficialResult => LifecycleState switch
-    {
-        "cancelled" => "cancelled",
-        "finished" => ArenaPressureLifecycle.Result(ActiveMatch!) switch
-        {
-            "leftVictory" => "left",
-            "rightVictory" => "right",
-            "draw" => "draw",
-            _ => "pending"
-        },
-        _ => null
-    };
+    private int FinalLeftPercent => PreviewMode ? Math.Clamp(PreviewLeftPressure, 0, 100) : _liveLeftPercent;
+
+    private string? OfficialResult => IsFinished
+        ? ArenaPressureDashboardAnalytics.ResolvePressureWinner(FinalLeftPercent, 100 - FinalLeftPercent, LifecycleState)
+        : null;
 
     private string FormatPressureOutcomeText(string outcome) => outcome switch
     {
@@ -1781,7 +2036,7 @@
 
             var moduleTask = _module is not null
                 ? Task.FromResult(_module)
-                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261208i.js").AsTask();
+                : JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/arena-pressure/engine.20261211c.js").AsTask();
 
             var isReplayEligible = !PreviewMode && ArenaPressureLifecycle.IsReplayEligible(ActiveMatch, _clockUtc);
             var shouldLoadRawHistory = !PreviewMode && ((VideoCapture && isReplayEligible) || !VideoCapture);
@@ -1874,6 +2129,20 @@
                 });
 
             if (_disposed) return;
+            if (!VideoCapture && _engine is not null)
+            {
+                try
+                {
+                    _fullscreenObserverRef ??= DotNetObjectReference.Create(this);
+                    _fullscreenSupported = await _engine.InvokeAsync<bool>(
+                        "attachFullscreenTarget",
+                        _lifetime.Token,
+                        _stageColumn,
+                        _fullscreenObserverRef);
+                }
+                catch (JSDisconnectedException) { }
+                catch (OperationCanceledException) { }
+            }
             _lastAppliedCulture = Culture;
             _lastPreviewMicroMotion = PreviewMode ? PreviewMicroMotion : null;
             _lastPreviewEnvironment = PreviewMode ? PreviewEnvironment : null;
@@ -2303,6 +2572,107 @@
         await (_initialization = InitializeAsync());
     }
 
+    private async Task ToggleExpandedAsync()
+    {
+        if (VideoCapture || _disposed)
+            return;
+
+        if (_viewMode == ArenaViewMode.Fullscreen)
+        {
+            _preFullscreenMode = ArenaViewMode.Expanded;
+            if (_engine is not null)
+            {
+                try { await _engine.InvokeAsync<bool>("exitFullscreen"); }
+                catch (JSDisconnectedException) { }
+            }
+            _viewMode = ArenaViewMode.Expanded;
+            await NotifyEngineScaleRefreshAsync();
+            return;
+        }
+
+        _viewMode = _viewMode == ArenaViewMode.Expanded
+            ? ArenaViewMode.Normal
+            : ArenaViewMode.Expanded;
+        _preFullscreenMode = _viewMode;
+        await NotifyEngineScaleRefreshAsync();
+    }
+
+    [JSInvokable]
+    public async Task NotifyFullscreenUnavailable()
+    {
+        if (_disposed || VideoCapture)
+            return;
+        _viewMode = ArenaViewMode.Expanded;
+        _preFullscreenMode = _viewMode;
+        await NotifyEngineScaleRefreshAsync();
+        await _expandControl.FocusAsync();
+    }
+
+    private async Task RestoreNormalViewAsync()
+    {
+        if (VideoCapture || _disposed)
+            return;
+
+        var wasFullscreen = _viewMode == ArenaViewMode.Fullscreen;
+        _preFullscreenMode = ArenaViewMode.Normal;
+        _viewMode = ArenaViewMode.Normal;
+
+        if (wasFullscreen && _engine is not null)
+        {
+            try { await _engine.InvokeAsync<bool>("exitFullscreen"); }
+            catch (JSDisconnectedException) { }
+        }
+
+        await NotifyEngineScaleRefreshAsync();
+        await _expandControl.FocusAsync();
+    }
+
+    private async Task OnHostKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (VideoCapture || _disposed)
+            return;
+
+        if (string.Equals(e.Key, "Escape", StringComparison.OrdinalIgnoreCase) && IsExpandedOrFullscreen)
+        {
+            if (_viewMode == ArenaViewMode.Expanded)
+                await RestoreNormalViewAsync();
+        }
+    }
+
+    [JSInvokable]
+    public async Task NotifyFullscreenChanged(bool isFullscreen)
+    {
+        if (_disposed || VideoCapture)
+            return;
+
+        if (isFullscreen && _viewMode != ArenaViewMode.Fullscreen)
+            _preFullscreenMode = _viewMode;
+
+        var nextMode = isFullscreen
+            ? ArenaViewMode.Fullscreen
+            : (_preFullscreenMode == ArenaViewMode.Expanded ? ArenaViewMode.Expanded : ArenaViewMode.Normal);
+
+        if (_viewMode != nextMode)
+        {
+            _viewMode = nextMode;
+            await InvokeAsync(StateHasChanged);
+            await NotifyEngineScaleRefreshAsync();
+        }
+    }
+
+    private async Task NotifyEngineScaleRefreshAsync()
+    {
+        if (_disposed || _engine is null)
+            return;
+
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            await _engine.InvokeVoidAsync("command", "refreshScale");
+        }
+        catch (JSDisconnectedException) { }
+    }
+
     private async Task CommandAsync(string action, double? value = null)
     {
         if (_disposed || _engine is null)
@@ -2481,6 +2851,8 @@
         }
         finally
         {
+            _fullscreenObserverRef?.Dispose();
+            _fullscreenObserverRef = null;
             _refresh.Release();
             _refresh.Dispose();
             _lifetime.Dispose();

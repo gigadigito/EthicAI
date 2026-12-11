@@ -3237,7 +3237,12 @@
     "validObservations": "有効観測数",
     "tieLabel": "引き分け",
     "replayBadge": "リプレイ",
-    "replayInProgress": "リプレイ再生中"
+    "replayInProgress": "リプレイ再生中",
+    "viewControlsAria": "アリーナ表示コントロール",
+    "expandArenaTooltip": "ページ内にアリーナを拡大表示",
+    "enterFullscreenTooltip": "フルスクリーン",
+    "exitFullscreenTooltip": "フルスクリーンを終了 (ESC)",
+    "restoreNormalTooltip": "標準表示に戻す"
   },
   "whaleOcean": {
     "title": "Whale Ocean 3D",

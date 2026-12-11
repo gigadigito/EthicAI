@@ -609,6 +609,34 @@ export class WheelMechanism {
         this.currentRingOrangeShare += (targetRingOrangeShare - this.currentRingOrangeShare) * lightResponse;
         this.render(left);
     }
+    setCanvasScale(scale) {
+        if (this.destroyed || !this.texture)
+            return;
+        const nextScale = clamp(Number.isFinite(scale) ? scale : 1, 0.25, 1);
+        const nextBufferSize = Math.max(1, Math.round(SOURCE_SIZE * nextScale));
+        if (nextBufferSize === this.canvas.width && Math.abs(nextScale - this.canvasScale) < 1e-4) {
+            return;
+        }
+        this.canvasScale = nextScale;
+        this.ringCacheCanvas.width = nextBufferSize;
+        this.ringCacheCanvas.height = nextBufferSize;
+        this.ringCacheContext.imageSmoothingEnabled = true;
+        const setTexSize = this.texture.setSize;
+        if (typeof setTexSize === 'function') {
+            setTexSize.call(this.texture, nextBufferSize, nextBufferSize);
+        }
+        else {
+            this.canvas.width = nextBufferSize;
+            this.canvas.height = nextBufferSize;
+        }
+        this.context.imageSmoothingEnabled = true;
+        // CanvasTexture resizes the frame, but Image still caches its old pixel origin.
+        this.sprite.setSizeToFrame().updateDisplayOrigin();
+        this.sprite.setDisplaySize(this.size, this.size);
+        this.lastRenderKey = '';
+        this.lastRingCacheKey = '';
+        this.render(this.lastPressure);
+    }
     /** Clears the mechanical clock response after a replay seek. */
     resetMotion() {
         this.mechanicalState = {

@@ -666,3 +666,51 @@ test('WheelMechanism falls back directly to legacy manifest without re-fetching 
         globalThis.fetch = prevFetch;
     }
 });
+
+test('resizing the wheel texture updates the image origin without moving its logical anchors', () => {
+    const width = 1254;
+    const size = 410;
+    const canvas = { width, height: width };
+    const sprite = {
+        frameWidth: width,
+        width,
+        displayOriginX: width / 2,
+        setSizeToFrame() {
+            this.width = this.frameWidth;
+            return this;
+        },
+        updateDisplayOrigin() {
+            this.displayOriginX = this.width / 2;
+        },
+        setDisplaySize(displayWidth) {
+            this.scaleX = displayWidth / this.frameWidth;
+        }
+    };
+    const wheel = Object.assign(Object.create(WheelMechanism.prototype), {
+        canvas,
+        canvasScale: 1,
+        context: {},
+        ringCacheCanvas: {},
+        ringCacheContext: {},
+        texture: {
+            setSize(nextWidth, nextHeight) {
+                canvas.width = nextWidth;
+                canvas.height = nextHeight;
+                sprite.frameWidth = nextWidth;
+            }
+        },
+        sprite,
+        x: 480,
+        y: 277,
+        size,
+        render() {}
+    });
+    const anchors = [wheel.getLeftAnchor(), wheel.getRightAnchor()];
+
+    for (const scale of [0.5, 0.75, 1, 0.5, 1]) {
+        wheel.setCanvasScale(scale);
+        assert.equal(sprite.displayOriginX / sprite.frameWidth, 0.5);
+        assert.equal(sprite.scaleX * sprite.frameWidth, size);
+        assert.deepEqual([wheel.getLeftAnchor(), wheel.getRightAnchor()], anchors);
+    }
+});

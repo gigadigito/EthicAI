@@ -309,7 +309,7 @@ export class WheelMechanism {
     private readonly manifestUrl?: string;
     private readonly preloadedPack?: Promise<PreloadedWheelPack | null>;
     private readonly reducedMotion: boolean;
-    private readonly canvasScale: number;
+    private canvasScale: number;
     private readonly canvas: HTMLCanvasElement;
     private readonly context: CanvasRenderingContext2D;
     private readonly ringCacheCanvas: HTMLCanvasElement;
@@ -794,6 +794,34 @@ export class WheelMechanism {
         this.currentRingOrangeShare += (targetRingOrangeShare - this.currentRingOrangeShare) * lightResponse;
 
         this.render(left);
+    }
+
+    public setCanvasScale(scale: number): void {
+        if (this.destroyed || !this.texture) return;
+        const nextScale = clamp(Number.isFinite(scale) ? scale : 1, 0.25, 1);
+        const nextBufferSize = Math.max(1, Math.round(SOURCE_SIZE * nextScale));
+        if (nextBufferSize === this.canvas.width && Math.abs(nextScale - this.canvasScale) < 1e-4) {
+            return;
+        }
+        this.canvasScale = nextScale;
+        this.ringCacheCanvas.width = nextBufferSize;
+        this.ringCacheCanvas.height = nextBufferSize;
+        this.ringCacheContext.imageSmoothingEnabled = true;
+
+        const setTexSize = (this.texture as unknown as { setSize?: (w: number, h?: number) => void }).setSize;
+        if (typeof setTexSize === 'function') {
+            setTexSize.call(this.texture, nextBufferSize, nextBufferSize);
+        } else {
+            this.canvas.width = nextBufferSize;
+            this.canvas.height = nextBufferSize;
+        }
+        this.context.imageSmoothingEnabled = true;
+        // CanvasTexture resizes the frame, but Image still caches its old pixel origin.
+        this.sprite.setSizeToFrame().updateDisplayOrigin();
+        this.sprite.setDisplaySize(this.size, this.size);
+        this.lastRenderKey = '';
+        this.lastRingCacheKey = '';
+        this.render(this.lastPressure);
     }
 
     /** Clears the mechanical clock response after a replay seek. */
