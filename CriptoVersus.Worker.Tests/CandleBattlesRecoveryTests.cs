@@ -41,4 +41,15 @@ public sealed class CandleBattlesRecoveryTests
         Assert.True(recovery.Clear(1));
         Assert.Equal(1, recovery.Defer(1, retry.DueUtc, true).Failures);
     }
+
+    [Fact]
+    public void WorkerRestartMakesDeferredMatchesEligibleAgain()
+    {
+        var previousWorker = new CandleBattlesRecovery();
+        previousWorker.Defer(1, Now, true);
+        previousWorker.Defer(2, Now, false);
+
+        Assert.Equal(2, previousWorker.CoolingDown(Now).Length);
+        Assert.Empty(new CandleBattlesRecovery().CoolingDown(Now));
+    }
 }

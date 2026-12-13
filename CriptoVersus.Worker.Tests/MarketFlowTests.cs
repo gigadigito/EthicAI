@@ -205,6 +205,35 @@ public sealed class MarketFlowTests
     }
 
     [Fact]
+    public async Task StreamService_ConfirmsRemovalWithoutOpeningOverlappingConnections()
+    {
+        var transport = new ControlledTransport();
+        var symbols = new MutableSymbolSource(["BTCUSDT", "ETHUSDT"]);
+        using var service = CreateService(new MarketFlowOptions
+        {
+            Enabled = true,
+            SubscriptionRefreshSeconds = 1
+        }, transport, symbols);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await transport.WaitForCallsAsync(1, TimeSpan.FromSeconds(3));
+            symbols.Set(["BTCUSDT"]);
+            await symbols.WaitForReadsAsync(2, TimeSpan.FromSeconds(3));
+            Assert.Equal(1, transport.Calls);
+
+            await transport.WaitForCallsAsync(2, TimeSpan.FromSeconds(4));
+            Assert.Equal(new[] { "BTCUSDT" }, transport.Subscriptions.Last());
+            Assert.False(transport.Overlapped);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task StreamService_NoSymbols_DoesNotOpenTransport()
     {
         var transport = new ControlledTransport();
@@ -329,16 +358,20 @@ public sealed class MarketFlowTests
     private sealed class ControlledTransport : IMarketFlowTransport
     {
         private int _calls;
+        private int _active;
         public int Calls => Volatile.Read(ref _calls);
+        public bool Overlapped { get; private set; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ConcurrentQueue<string[]> Subscriptions { get; } = new();
 
         public async Task RunAsync(IReadOnlyCollection<string> symbols, Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> onMessage, int maxMessageBytes, CancellationToken cancellationToken)
         {
+            if (Interlocked.Increment(ref _active) > 1) Overlapped = true;
             Subscriptions.Enqueue(symbols.Order(StringComparer.Ordinal).ToArray());
             Interlocked.Increment(ref _calls);
             Started.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }
+            finally { Interlocked.Decrement(ref _active); }
         }
 
         public async Task WaitForCallsAsync(int expected, TimeSpan timeout)
@@ -353,13 +386,23 @@ public sealed class MarketFlowTests
     {
         private string[] _symbols = symbols.ToArray();
         private int _failuresRemaining;
+        private int _reads;
 
         public Task<IReadOnlyCollection<string>> GetSymbolsAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (Volatile.Read(ref _failuresRemaining) > 0 && Interlocked.Decrement(ref _failuresRemaining) >= 0)
                 throw new InvalidOperationException("Simulated symbol source failure.");
-            return Task.FromResult<IReadOnlyCollection<string>>(Volatile.Read(ref _symbols));
+            var snapshot = Volatile.Read(ref _symbols);
+            Interlocked.Increment(ref _reads);
+            return Task.FromResult<IReadOnlyCollection<string>>(snapshot);
+        }
+
+        public async Task WaitForReadsAsync(int expected, TimeSpan timeout)
+        {
+            using var cancellation = new CancellationTokenSource(timeout);
+            while (Volatile.Read(ref _reads) < expected)
+                await Task.Delay(25, cancellation.Token);
         }
 
         public void Set(IEnumerable<string> symbols) => Volatile.Write(ref _symbols, symbols.ToArray());

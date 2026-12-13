@@ -4,13 +4,30 @@ using Npgsql;
 
 namespace CriptoVersus.Worker;
 
-internal sealed class WorkerDatabaseHost(IConfiguration configuration, ILogger<WorkerDatabaseHost> logger)
+internal sealed class WorkerDatabaseHost
 {
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
+    private readonly IConfiguration configuration;
+    private readonly ILogger<WorkerDatabaseHost> logger;
+    private readonly TimeProvider time;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> lookup;
     private readonly object _gate = new();
     private string? _raw;
     private string? _resolved;
     private string? _resolvedAddress;
-    private long _refreshAfter;
+    private long _resolvedAt;
+
+    public WorkerDatabaseHost(IConfiguration configuration, ILogger<WorkerDatabaseHost> logger, TimeProvider time)
+        : this(configuration, logger, time, (host, ct) => Dns.GetHostAddressesAsync(host, ct)) { }
+
+    internal WorkerDatabaseHost(IConfiguration configuration, ILogger<WorkerDatabaseHost> logger, TimeProvider time,
+        Func<string, CancellationToken, Task<IPAddress[]>> lookup)
+    {
+        this.configuration = configuration;
+        this.logger = logger;
+        this.time = time;
+        this.lookup = lookup;
+    }
 
     public string GetConnectionString()
     {
@@ -20,7 +37,7 @@ internal sealed class WorkerDatabaseHost(IConfiguration configuration, ILogger<W
 
         lock (_gate)
         {
-            if (raw == _raw && _resolved is not null && Environment.TickCount64 < _refreshAfter)
+            if (raw == _raw && _resolved is not null && time.GetElapsedTime(_resolvedAt) < RefreshInterval)
                 return _resolved;
 
             var settings = new NpgsqlConnectionStringBuilder(raw);
@@ -44,7 +61,7 @@ internal sealed class WorkerDatabaseHost(IConfiguration configuration, ILogger<W
             _raw = raw;
             _resolvedAddress = settings.Host;
             _resolved = settings.ConnectionString;
-            _refreshAfter = Environment.TickCount64 + 60_000;
+            _resolvedAt = time.GetTimestamp();
             return _resolved;
         }
     }
@@ -55,7 +72,7 @@ internal sealed class WorkerDatabaseHost(IConfiguration configuration, ILogger<W
         {
             try
             {
-                var addresses = await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+                var addresses = await lookup(host, ct).ConfigureAwait(false);
                 var address = addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork)
                     ?? addresses.FirstOrDefault();
                 if (address is not null) return address;

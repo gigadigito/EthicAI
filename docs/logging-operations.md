@@ -43,51 +43,37 @@ Execute somente após autorização e depois de confirmar os nomes efetivos de s
 | Web | `/home/admin/stacks/criptoversus-web` | `src` | `web.compose.yml` |
 | MCP | `/home/admin/stacks/criptoversus-mcp` | confirmar raiz com `git rev-parse --show-toplevel` no diretório do serviço | `mcp.compose.yml` |
 
-No checkout confirmado, execute `timeout -k 5s 120s git pull --ff-only origin main`. Confirme que o checkout contém a revisão aprovada. O Compose versionado do MCP já contém a rotação. Se a VPS usa um Compose externo para o MCP, inclua o overlay da mesma forma que nas outras stacks. Repita a sequência abaixo para cada uma, com os três valores da tabela e o nome real do container.
+Use `deploy/publish-stack.sh` nas publicações convencionais dos quatro serviços. O script lê as labels do container em execução, preserva o nome e diretório do projeto e os arquivos Compose na ordem ativa, e anexa sempre o overlay versionado. O modo padrão valida sem recriar containers. Confirme antes se a stack depende de um arquivo de interpolação fornecido por `--env-file`; nesse caso, aponte `CRIPTO_COMPOSE_ENV_FILE` para o mesmo arquivo existente. Se a stack depender de outros parâmetros externos, valide-os na VPS antes do primeiro uso. O script exige que `REVISAO_APROVADA` seja o SHA completo em checkout.
 
 ```bash
-set -euo pipefail
-cd "$stack"
-project=$(timeout -k 5s 15s docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$container")
-project_dir=$(timeout -k 5s 15s docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$container")
-service=$(timeout -k 5s 15s docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$container")
-config_files=$(timeout -k 5s 15s docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$container")
-test -n "$project"
-test -d "$project_dir"
-test -n "$config_files"
-IFS=, read -r -a base_files <<< "$config_files"
-base=(docker compose --project-directory "$project_dir" -p "$project")
-for file in "${base_files[@]}"; do
-  [[ "$file" == "$overlay" ]] || base+=(-f "$file")
-done
-deployed=("${base[@]}" -f "$overlay")
-
-# Confirme projeto, serviço e caminhos antes de executar os comandos seguintes.
-timeout -k 5s 30s "${base[@]}" config --services | grep -Fx "$service"
-test "$service" = "criptoversus-$(basename "$overlay" .compose.yml)"
-timeout -k 5s 30s "${deployed[@]}" config --quiet
-image_id=$(timeout -k 5s 15s docker inspect -f '{{.Image}}' "$container")
-rollback_image="local/$service:rollback-$(date -u +%Y%m%d%H%M%S)"
-timeout -k 5s 15s docker image tag "$image_id" "$rollback_image"
-timeout -k 15s 30m "${deployed[@]}" up -d --no-deps --build "$service"
-timeout -k 5s 15s "${deployed[@]}" ps "$service"
-timeout -k 5s 15s docker inspect --format '{{json .HostConfig.LogConfig}}' "$container"
-timeout -k 5s 15s docker logs --tail 100 "$container"
+(
+  cd /home/admin/stacks/criptoversus-api/src &&
+  timeout -k 5s 120s git pull --ff-only origin main &&
+  bash deploy/publish-stack.sh api criptoversus-api "$REVISAO_APROVADA"
+)
+(
+  cd /home/admin/stacks/criptoversus-worker/EthicAI &&
+  timeout -k 5s 120s git pull --ff-only origin main &&
+  bash deploy/publish-stack.sh worker criptoversus-worker "$REVISAO_APROVADA"
+)
+(
+  cd /home/admin/stacks/criptoversus-web/src &&
+  timeout -k 5s 120s git pull --ff-only origin main &&
+  bash deploy/publish-stack.sh web criptoversus-web "$REVISAO_APROVADA"
+)
+(
+  checkout=$(git -C /home/admin/stacks/criptoversus-mcp/CriptoVersus.Mcp rev-parse --show-toplevel) &&
+  cd "$checkout" &&
+  timeout -k 5s 120s git pull --ff-only origin main &&
+  bash deploy/publish-stack.sh mcp criptoversus-mcp "$REVISAO_APROVADA"
+)
 ```
 
-O caminho de `overlay` é absoluto, no checkout aprovado, sob `deploy/logging`. Pare se o serviço base divergir da chave no overlay. Se houver `--env-file`, profiles ou um diretório de projeto próprios da stack, reaproveite os argumentos existentes. Use a saída de validação silenciosa para evitar expor variáveis resolvidas. Verifique saúde e fluxo ponta a ponta antes de avançar. A recriação é por serviço e aplica a rotação ao container novo.
+Somente depois de aprovação, repita o comando `bash deploy/publish-stack.sh` do serviço selecionado com `--apply` no fim. O script preserva a imagem anterior com uma tag de rollback antes de recriar apenas o serviço. Registre essa tag, teste o serviço antes de avançar para a próxima stack e confira a rotação no resultado de `docker inspect`. O Compose do MCP versionado já aplica a mesma política mesmo quando usado diretamente. Os Composes externos de Web, API e Worker dependem do entrypoint acima ou de sua incorporação na automação externa. Um `docker compose up` executado diretamente nesses diretórios pode ignorar o overlay.
 
 ### Rollback
 
-Guarde a revisão anterior, a tag `rollback_image` e os arquivos Compose originais. Para reverter só a aplicação e conservar a rotação, acrescente a imagem salva como último override. Para reverter também a política de logs, use os arquivos originais com a imagem salva, a partir da revisão anterior quando o Compose original for versionado.
-
-```bash
-rollback_file=$(mktemp --suffix=.compose.yml)
-printf 'services:\n  %s:\n    image: %s\n' "$service" "$rollback_image" > "$rollback_file"
-timeout -k 5s 30s "${deployed[@]}" -f "$rollback_file" config --quiet
-timeout -k 10s 3m "${deployed[@]}" -f "$rollback_file" up -d --no-deps --no-build --pull never "$service"
-timeout -k 5s 15s "${deployed[@]}" ps "$service"
-```
+No mesmo checkout da revisão aprovada e com a tag registrada, execute `bash deploy/publish-stack.sh STACK CONTAINER "$REVISAO_APROVADA" --rollback "$IMAGEM_ROLLBACK"`. O script usa a imagem local por tag e conserva o overlay de logging. O arquivo de override de imagem permanece referenciável na stack após a recriação e é retirado da composição pela publicação seguinte. No caso do MCP, siga também a política existente de backup SQLite. Verifique a saúde do serviço e use somente os diagnósticos com timeout descritos acima.
 
 ### Outros serviços
 
