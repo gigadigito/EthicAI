@@ -81,7 +81,7 @@ public sealed class StatsController : ControllerBase
         overview.MatchActivity = BuildMatchActivity(visibleMatches, activityCutoffUtc);
         overview.LatestMatches = BuildLatestMatches(visibleMatches);
 
-        _logger.LogInformation("[TV_MATCH_LOAD] API Stats.GetOverview search={Search} visibleMatches={VisibleMatches} latestMatches={LatestMatches} elapsedMs={ElapsedMs}", search, visibleMatches.Count, overview.LatestMatches.Count, sw.ElapsedMilliseconds);
+        _logger.LogDebug("[TV_MATCH_LOAD] API Stats.GetOverview search={Search} visibleMatches={VisibleMatches} latestMatches={LatestMatches} elapsedMs={ElapsedMs}", search, visibleMatches.Count, overview.LatestMatches.Count, sw.ElapsedMilliseconds);
         return Ok(overview);
     }
 

@@ -163,6 +163,8 @@ flowchart TD
 
 ## Project Responsibilities
 
+MatchDetail renders the live header timer in the browser from the same UTC start and scheduled end used by the Web server. The browser stops its display timer at the deadline or on DOM removal. The Web circuit retains SignalR and a connected-only recovery poll for authoritative match data, with a slower cadence after the deadline. The Worker still owns match completion.
+
 ### CriptoVersus.Web
 
 Primary files:

@@ -114,7 +114,7 @@ namespace CriptoVersus.API.Controllers
                 }
             };
 
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "[TV_MATCH_LOAD] API Dashboard.GetSnapshot top={Top} pending={Pending} ongoing={Ongoing} topGainers={TopGainersCount} ongoingList={OngoingListCount} pendingList={PendingListCount} completedList={CompletedListCount} elapsedMs={ElapsedMs}",
                 top,
                 pending,

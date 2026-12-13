@@ -13,6 +13,12 @@ using System.Text.RegularExpressions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (builder.Environment.IsProduction())
+{
+    builder.Configuration["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] ??= "Warning";
+    builder.Configuration["Logging:LogLevel:System.Net.Http.HttpClient"] ??= "Warning";
+}
+
 var env = builder.Environment.EnvironmentName;
 var apiBaseUrl = builder.Configuration["Api:InternalBaseUrl"]
     ?? builder.Configuration["Api:BaseUrl"];
@@ -89,6 +95,9 @@ builder.Services.AddSingleton<LocalizedMediaPathResolver>();
 builder.Services.AddSingleton<PublishedVersionService>();
 builder.Services.AddSingleton<StaticAssetVersionService>();
 builder.Services.AddScoped<DashboardHubClient>();
+builder.Services.AddScoped<MatchDetailCircuit>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler>(
+    sp => sp.GetRequiredService<MatchDetailCircuit>());
 builder.Services.AddScoped<WalletSessionState>();
 builder.Services.AddScoped<BrowserTimeZoneService>();
 builder.Services.AddScoped<MatchSlugHelper>();

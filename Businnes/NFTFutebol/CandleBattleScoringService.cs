@@ -34,11 +34,11 @@ public sealed class CandleBattleScoringService : ICandleBattleScoringService
         ArgumentNullException.ThrowIfNull(match);
         ArgumentNullException.ThrowIfNull(scoreState);
 
-        _logger.LogInformation("[CandleBattle] Match {MatchId}: start evaluation", match.MatchId);
+        _logger.LogDebug("[CandleBattle] Match {MatchId}: start evaluation", match.MatchId);
 
         if (match.Status is not MatchStatus.Pending and not MatchStatus.Ongoing)
         {
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "[CandleBattle] Match {MatchId}: candles {LeftWins}x{RightWins}, diff={Diff}, dominanceTeam={DominanceTeamId}, previousDominance={PreviousDominanceTeamId}, dominanceBlockActive={DominanceBlockActive}, shouldScore={ShouldScore}, skipReason={SkipReason}, duplicateFound={DuplicateFound}, existingEventFound={ExistingEventFound}, action={Action}",
                 match.MatchId,
                 scoreState.LastCandleBattleLeftWins,
@@ -79,7 +79,7 @@ public sealed class CandleBattleScoringService : ICandleBattleScoringService
         var pairs = await LoadPairsAsync(match.MatchId, match.TeamAId, match.TeamBId, ct);
         if (pairs.Count == 0)
         {
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "[CandleBattle] Match {MatchId}: candles 0x0, diff=0, dominanceTeam=null, previousDominance=null, dominanceBlockActive={DominanceBlockActive}, shouldScore={ShouldScore}, skipReason={SkipReason}, duplicateFound={DuplicateFound}, existingEventFound={ExistingEventFound}, action={Action}",
                 match.MatchId,
                 false,
@@ -234,7 +234,7 @@ public sealed class CandleBattleScoringService : ICandleBattleScoringService
             match.ScoreB = state.ScoreB;
         }
 
-        _logger.LogInformation(
+        _logger.Log(events.Count > 0 ? LogLevel.Information : LogLevel.Debug,
             "[CandleBattle] Match {MatchId}: candles {LeftWins}x{RightWins}, diff={Diff}, dominanceTeam={DominanceTeamId}, previousDominance={PreviousDominanceTeamId}, dominanceBlockActive={DominanceBlockActive}, shouldScore={ShouldScore}, skipReason={SkipReason}, duplicateFound={DuplicateFound}, existingEventFound={ExistingEventFound}, action={Action}",
             match.MatchId,
             state.LeftWins,

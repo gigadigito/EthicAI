@@ -1,6 +1,4 @@
-﻿using System.Net;
-using System.Net.Sockets;
-using EthicAI.EntityModel;
+﻿using EthicAI.EntityModel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,6 +16,12 @@ using DAL.NftFutebol;
 using CriptoVersus.Worker.MarketFlow;
 
 var builder = Host.CreateApplicationBuilder(args);
+
+if (builder.Environment.IsProduction())
+{
+    builder.Configuration["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] ??= "Warning";
+    builder.Configuration["Logging:LogLevel:System.Net.Http.HttpClient"] ??= "Warning";
+}
 
 
 
@@ -86,6 +90,7 @@ builder.Services.AddHttpClient("MoneyFlowTransport", client =>
 });
 builder.Services.AddHttpClient<BinanceKlineClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddTransient<IBinanceKlineClient>(sp => sp.GetRequiredService<BinanceKlineClient>());
+builder.Services.AddSingleton<CandleBattlesRecovery>();
 builder.Services.AddScoped<CandleBattlesRoundService>();
 builder.Services.AddScoped<FuturesMultiverseCycleService>();
 builder.Services.AddMemoryCache();
@@ -110,62 +115,7 @@ builder.Services.Configure<MarketFlowOptions>(
 builder.Services.Configure<CriptoVersusBlockchainOptions>(
     builder.Configuration.GetSection(CriptoVersusBlockchainOptions.SectionName));
 
-static async Task<string> BuildConnectionStringWithResolvedHostAsync(
-    IConfiguration cfg,
-    ILogger logger,
-    CancellationToken ct)
-{
-    var raw = cfg.GetConnectionString("Default");
-    if (string.IsNullOrWhiteSpace(raw))
-        throw new Exception("ConnectionStrings:Default não encontrado.");
-
-    var csb = new NpgsqlConnectionStringBuilder(raw);
-
-    var host = csb.Host;
-    if (string.IsNullOrWhiteSpace(host))
-        throw new Exception("ConnectionStrings:Default sem Host.");
-
-    // Se já veio IP, não mexe
-    if (IPAddress.TryParse(host, out _))
-        return csb.ConnectionString;
-
-    IPAddress? ip = null;
-
-    // retry DNS no startup (30 tentativas)
-    for (var i = 1; i <= 30 && !ct.IsCancellationRequested; i++)
-    {
-        try
-        {
-            var addrs = await Dns.GetHostAddressesAsync(host, ct);
-
-            ip = addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork)
-                 ?? addrs.FirstOrDefault();
-
-            if (ip != null)
-                break;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "DNS ainda não resolveu {host} (tentativa {i}/30)", host, i);
-        }
-
-        await Task.Delay(TimeSpan.FromSeconds(2), ct);
-    }
-
-    if (ip == null)
-        throw new Exception($"Não foi possível resolver IP para host '{host}'.");
-
-    csb.Host = ip.ToString();
-
-    // Ajustes bons pra VPS
-    csb.Pooling = true;
-    csb.KeepAlive = 30;
-    csb.Timeout = 15;
-    csb.CommandTimeout = 60;
-
-    logger.LogInformation("✅ Resolved {host} -> {ip}. Usando Host=IP para evitar DNS no runtime.", host, csb.Host);
-    return csb.ConnectionString;
-}
+builder.Services.AddSingleton<WorkerDatabaseHost>();
 builder.Services.AddScoped<ILedgerService, LedgerService>();
 builder.Services.AddScoped<IPositionOrchestrationService, PositionOrchestrationService>();
 builder.Services.AddScoped<IFundMigrationService, FundMigrationService>();
@@ -198,12 +148,7 @@ builder.Services.AddScoped<ICriptoVersusFundsService>(sp =>
 
 builder.Services.AddDbContext<EthicAIDbContext>((sp, options) =>
 {
-    var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Db");
-
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-    var cs = BuildConnectionStringWithResolvedHostAsync(builder.Configuration, logger, cts.Token)
-        .GetAwaiter()
-        .GetResult();
+    var cs = sp.GetRequiredService<WorkerDatabaseHost>().GetConnectionString();
 
     options.UseNpgsql(cs, npgsql =>
     {

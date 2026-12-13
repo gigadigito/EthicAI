@@ -45,7 +45,8 @@ public sealed class CandleBattlesWorker(
                 var persistedRounds = await service.ProcessAsync(startedAtUtc, _ => Task.CompletedTask, stoppingToken);
                 if (persistedRounds > 0)
                     await NotifyDashboardChangedAsync(stoppingToken);
-                logger.LogInformation(
+                if (persistedRounds > 0 || logger.IsEnabled(LogLevel.Debug))
+                    logger.Log(persistedRounds > 0 ? LogLevel.Information : LogLevel.Debug,
                     "[CANDLE_BATTLE_TIMING] worker_attempt_started_at_utc={StartedAtUtc} worker_attempt_completed_at_utc={CompletedAtUtc} persisted_rounds={PersistedRounds} elapsed_ms={ElapsedMs} trigger={Trigger}",
                     startedAtUtc, DateTime.UtcNow, persistedRounds, stopwatch.ElapsedMilliseconds,
                     boundaryDue ? "utc-confirmation-boundary" : "recovery");

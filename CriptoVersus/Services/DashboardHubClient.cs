@@ -41,7 +41,7 @@ namespace CriptoVersus.Web.Services
         {
             _logger = logger;
             _hubUrl = ResolveHubUrl(configuration);
-            _logger.LogInformation("DashboardHubClient CREATED id={id}", _id);
+            _logger.LogDebug("DashboardHubClient CREATED id={id}", _id);
         }
 
         public async Task EnsureStartedAsync(CancellationToken ct = default)
@@ -72,11 +72,11 @@ namespace CriptoVersus.Web.Services
                 if (_hub.State == HubConnectionState.Connected)
                     return;
 
-                _logger.LogInformation("Starting hub... id={id} url={url}", _id, _hubUrl);
+                _logger.LogDebug("Starting hub id={id}", _id);
                 await _hub.StartAsync(linked.Token);
                 MoneyFlowConnectionChanged?.Invoke(true);
                 await RejoinMoneyFlowGroupsAsync(linked.Token);
-                _logger.LogInformation("Hub started OK id={id} connId={connId} state={state}", _id, _hub.ConnectionId, _hub.State);
+                _logger.LogDebug("Hub started OK id={id} connId={connId} state={state}", _id, _hub.ConnectionId, _hub.State);
             }
             catch (Exception ex)
             {
@@ -116,7 +116,7 @@ namespace CriptoVersus.Web.Services
             if (Interlocked.Exchange(ref _wired, 1) == 1)
                 return;
 
-            _logger.LogInformation("WIRING handlers id={id}", _id);
+            _logger.LogDebug("WIRING handlers id={id}", _id);
 
             // Keep a single registration for this hub event so one server notification does not
             // fan out into multiple UI refreshes.
@@ -124,8 +124,8 @@ namespace CriptoVersus.Web.Services
             {
                 var payload = ExtractPayload(args);
 
-                _logger.LogInformation("EVENT dashboard_changed id={id} argsLen={argsLen} payloadLen={len} payload={payload}",
-                    _id, args?.Length ?? 0, payload?.Length ?? 0, payload);
+                _logger.LogDebug("EVENT dashboard_changed id={id} argsLen={argsLen} payloadLen={len}",
+                    _id, args?.Length ?? 0, payload?.Length ?? 0);
 
                 DashboardChanged?.Invoke(payload);
             });
@@ -296,7 +296,7 @@ namespace CriptoVersus.Web.Services
                     var delaySeconds = delays[Math.Min(attempt - 1, delays.Length - 1)];
                     try
                     {
-                        _logger.LogInformation("ReconnectLoop attempt={attempt} waiting {sec}s id={id}", attempt, delaySeconds, _id);
+                        _logger.LogDebug("ReconnectLoop attempt={attempt} waiting {sec}s id={id}", attempt, delaySeconds, _id);
                         await Task.Delay(TimeSpan.FromSeconds(delaySeconds), ct);
                     }
                     catch (OperationCanceledException)
@@ -309,18 +309,18 @@ namespace CriptoVersus.Web.Services
                         // garante que o hub existe
                         if (_hub is null)
                         {
-                            _logger.LogInformation("ReconnectLoop: hub null -> rebuild id={id}", _id);
+                            _logger.LogDebug("ReconnectLoop: hub null -> rebuild id={id}", _id);
                             _hub = BuildConnection();
                             WireHandlersOnce(_hub);
                         }
 
                         if (_hub.State == HubConnectionState.Connected)
                         {
-                            _logger.LogInformation("ReconnectLoop: already connected id={id} connId={connId}", _id, _hub.ConnectionId);
+                            _logger.LogDebug("ReconnectLoop: already connected id={id} connId={connId}", _id, _hub.ConnectionId);
                             return;
                         }
 
-                        _logger.LogInformation("ReconnectLoop: StartAsync id={id} state={state}", _id, _hub.State);
+                        _logger.LogDebug("ReconnectLoop: StartAsync id={id} state={state}", _id, _hub.State);
                         await EnsureStartedAsync(ct);
 
                         _logger.LogInformation("ReconnectLoop: success id={id} connId={connId}", _id, _hub.ConnectionId);
@@ -360,7 +360,7 @@ namespace CriptoVersus.Web.Services
 
         public async ValueTask DisposeAsync()
         {
-            _logger.LogInformation("DashboardHubClient DisposeAsync id={id}", _id);
+            _logger.LogDebug("DashboardHubClient DisposeAsync id={id}", _id);
 
             if (Interlocked.Exchange(ref _disposing, 1) == 1)
                 return;

@@ -14,7 +14,7 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "10m"
+        max-size: "20m"
         max-file: "3"
     networks:
       - npm_network

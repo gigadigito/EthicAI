@@ -1241,7 +1241,7 @@ protected override async Task OnAfterRenderAsync(bool firstRender)
         var firstRenderSw = Stopwatch.StartNew();
         _futurebolPreloadTask ??= PreloadFuturebolRuntimeAsync();
         _tvModule = await JS.InvokeAsync<IJSObjectReference>("import", "/js/tvMode.js?v=20260621-tvstage-refactor-v3");
-        Logger.LogInformation("[TV_MATCH_LOAD] TvStage JS import tvMode matchId={MatchId} elapsedMs={ElapsedMs}", CurrentStageMatchId, firstRenderSw.ElapsedMilliseconds);
+        Logger.LogDebug("[TV_MATCH_LOAD] TvStage JS import tvMode matchId={MatchId} elapsedMs={ElapsedMs}", CurrentStageMatchId, firstRenderSw.ElapsedMilliseconds);
         await _tvModule.InvokeVoidAsync("setTvMediaCulture", Culture);
         await EnsureAudioDebugInteropAsync(force: true);
         var viewportChangedOnFirstRender = await SyncViewportModeAsync(forceInitialSync: true);
@@ -1250,7 +1250,7 @@ protected override async Task OnAfterRenderAsync(bool firstRender)
             await InvokeAsync(StateHasChanged);
         }
         _tvEventFeedModule = await JS.InvokeAsync<IJSObjectReference>("import", "/js/tvEventFeed.mjs?v=20260603-goal-feed-1");
-        Logger.LogInformation("[TV_MATCH_LOAD] TvStage JS import tvEventFeed matchId={MatchId} elapsedMs={ElapsedMs}", CurrentStageMatchId, firstRenderSw.ElapsedMilliseconds);
+        Logger.LogDebug("[TV_MATCH_LOAD] TvStage JS import tvEventFeed matchId={MatchId} elapsedMs={ElapsedMs}", CurrentStageMatchId, firstRenderSw.ElapsedMilliseconds);
         await LogAsync("TV_MOTION", "motion system ready");
         await EnsureReplayEngineAsync();
         await InitializeTvAudioManagerAsync();
@@ -1273,7 +1273,7 @@ protected override async Task OnAfterRenderAsync(bool firstRender)
         }
 
         await LogClockDebugAsync();
-        Logger.LogInformation("[TV_MATCH_LOAD] TvStage OnAfterRender firstRender matchId={MatchId} elapsedMs={ElapsedMs}", CurrentStageMatchId, firstRenderSw.ElapsedMilliseconds);
+        Logger.LogDebug("[TV_MATCH_LOAD] TvStage OnAfterRender firstRender matchId={MatchId} elapsedMs={ElapsedMs}", CurrentStageMatchId, firstRenderSw.ElapsedMilliseconds);
     }
 
     if (_tvEventFeedModule is not null)
@@ -1455,7 +1455,7 @@ private void EnsureLiveDataLoopsStarted()
         _metricSnapshotCts?.Dispose();
         _metricSnapshotCts = new CancellationTokenSource();
         _metricSnapshotLoopTask = RunMetricSnapshotLoopAsync(_metricSnapshotCts.Token);
-        Logger.LogInformation("[TV_MATCH_LOAD] TvStage live data loop started. MatchId={MatchId}", matchId);
+        Logger.LogDebug("[TV_MATCH_LOAD] TvStage live data loop started. MatchId={MatchId}", matchId);
     }
 
     _ = RefreshPriceBattleAsync(matchId, _metricSnapshotCts.Token);
@@ -1526,7 +1526,7 @@ private async Task RunMetricSnapshotLoopAsync(CancellationToken ct)
             {
                 var snapshotsSw = Stopwatch.StartNew();
                 snapshots = await Api.GetMatchMetricSnapshotsAsync(matchId, 500, ct) ?? [];
-                Logger.LogInformation("[TV_MATCH_LOAD] TvStage.Api.GetMatchMetricSnapshotsAsync matchId={MatchId} take=500 count={Count} elapsedMs={ElapsedMs}", matchId, snapshots.Count, snapshotsSw.ElapsedMilliseconds);
+                Logger.LogDebug("[TV_MATCH_LOAD] TvStage.Api.GetMatchMetricSnapshotsAsync matchId={MatchId} take=500 count={Count} elapsedMs={ElapsedMs}", matchId, snapshots.Count, snapshotsSw.ElapsedMilliseconds);
             }
             catch (OperationCanceledException)
             {
@@ -1569,7 +1569,7 @@ private async Task RunMetricSnapshotLoopAsync(CancellationToken ct)
                     var previousSentimentB = _arenaSentimentB;
                     var sentimentSw = Stopwatch.StartNew();
                     var sentiment = await Api.GetMatchArenaSentimentAsync(matchId, ct);
-                    Logger.LogInformation("[TV_MATCH_LOAD] TvStage.Api.GetMatchArenaSentimentAsync matchId={MatchId} elapsedMs={ElapsedMs}", matchId, sentimentSw.ElapsedMilliseconds);
+                    Logger.LogDebug("[TV_MATCH_LOAD] TvStage.Api.GetMatchArenaSentimentAsync matchId={MatchId} elapsedMs={ElapsedMs}", matchId, sentimentSw.ElapsedMilliseconds);
                     _arenaSentimentA = sentiment?.TeamA;
                     _arenaSentimentB = sentiment?.TeamB;
                     _lastArenaSentimentFetchUtc = DateTime.UtcNow;
@@ -3106,7 +3106,7 @@ private async Task DetectRecentScoreEventsAsync()
     {
         var scoreEventsSw = Stopwatch.StartNew();
         var events = await Api.GetMatchScoreEventsAsync(matchId, Culture) ?? [];
-        Logger.LogInformation("[TV_MATCH_LOAD] TvStage.Api.GetMatchScoreEventsAsync matchId={MatchId} culture={Culture} count={Count} elapsedMs={ElapsedMs}", matchId, Culture, events.Count, scoreEventsSw.ElapsedMilliseconds);
+        Logger.LogDebug("[TV_MATCH_LOAD] TvStage.Api.GetMatchScoreEventsAsync matchId={MatchId} culture={Culture} count={Count} elapsedMs={ElapsedMs}", matchId, Culture, events.Count, scoreEventsSw.ElapsedMilliseconds);
 
         if (matchId != CurrentStageMatchId)
             return;
@@ -4707,7 +4707,7 @@ private async Task<TvArenaNarrativeCandidate> ResolveArenaNarrativeAudioAsync(Tv
             QueueIfMissing = candidate.AudioRequest.QueueIfMissing,
             ForceQueue = forceQueue || candidate.AudioRequest.ForceQueue
         });
-        Logger.LogInformation(
+        Logger.LogDebug(
             "[TV_MATCH_LOAD] TvStage.Api.ResolveAudioAsync matchId={MatchId} eventType={EventType} found={Found} queued={Queued} elapsedMs={ElapsedMs}",
             candidate.MatchId,
             candidate.AudioRequest.EventType,

@@ -33,7 +33,7 @@ public sealed class HotMatchService
     {
         if (_cache.TryGetValue<IReadOnlyList<HotMatchDto>>(CacheKey, out var cached) && cached is not null)
         {
-            _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync cache-hit count={Count} elapsedMs=0", cached.Count);
+            _logger.LogDebug("[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync cache-hit count={Count} elapsedMs=0", cached.Count);
             return cached;
         }
 
@@ -43,7 +43,7 @@ public sealed class HotMatchService
         {
             if (_cache.TryGetValue<IReadOnlyList<HotMatchDto>>(CacheKey, out cached) && cached is not null)
             {
-                _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync cache-hit-after-lock count={Count} elapsedMs={ElapsedMs}", cached.Count, sw.ElapsedMilliseconds);
+                _logger.LogDebug("[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync cache-hit-after-lock count={Count} elapsedMs={ElapsedMs}", cached.Count, sw.ElapsedMilliseconds);
                 return cached;
             }
 
@@ -71,7 +71,7 @@ public sealed class HotMatchService
             _cache.Set(CacheKey, items, TimeSpan.FromSeconds(10));
             if (items.Count > 0)
                 _cache.Set(LastKnownGoodCacheKey, items, TimeSpan.FromMinutes(2));
-            _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync loaded count={Count} elapsedMs={ElapsedMs}", items.Count, sw.ElapsedMilliseconds);
+            _logger.LogDebug("[TV_MATCH_LOAD] HotMatchService.GetHotMatchesAsync loaded count={Count} elapsedMs={ElapsedMs}", items.Count, sw.ElapsedMilliseconds);
             return items;
         }
         finally
@@ -142,7 +142,7 @@ public sealed class HotMatchService
 
         var fallback = await BuildFallbackHotMatchesAsync(matches, ct).ConfigureAwait(false);
         _logger.LogWarning("[HOT_MATCH] Falling back to legacy/local ranking. Count={Count}", fallback.Count);
-        _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.LoadHotMatchesCoreAsync fallback elapsedMs={ElapsedMs}", sw.ElapsedMilliseconds);
+        _logger.LogDebug("[TV_MATCH_LOAD] HotMatchService.LoadHotMatchesCoreAsync fallback elapsedMs={ElapsedMs}", sw.ElapsedMilliseconds);
         return fallback;
     }
 
@@ -152,7 +152,7 @@ public sealed class HotMatchService
         try
         {
             var result = await action().ConfigureAwait(false);
-            _logger.LogInformation("[TV_MATCH_LOAD] {Call} elapsedMs={ElapsedMs}", name, sw.ElapsedMilliseconds);
+            _logger.LogDebug("[TV_MATCH_LOAD] {Call} elapsedMs={ElapsedMs}", name, sw.ElapsedMilliseconds);
             return result;
         }
         catch (Exception ex)
@@ -193,12 +193,12 @@ public sealed class HotMatchService
         try
         {
             var ongoing = await _api.GetMatchesAsync(includeParticipants: false, status: "Ongoing", take: 100, ct).ConfigureAwait(false);
-            _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.TryGetMatchesAsync ongoing count={Count}", ongoing?.Count ?? 0);
+            _logger.LogDebug("[TV_MATCH_LOAD] HotMatchService.TryGetMatchesAsync ongoing count={Count}", ongoing?.Count ?? 0);
             if (ongoing is { Count: > 0 })
                 return ongoing;
 
             var fallback = await _api.GetMatchesAsync(includeParticipants: false, status: null, take: 100, ct).ConfigureAwait(false);
-            _logger.LogInformation("[TV_MATCH_LOAD] HotMatchService.TryGetMatchesAsync fallback-all count={Count}", fallback?.Count ?? 0);
+            _logger.LogDebug("[TV_MATCH_LOAD] HotMatchService.TryGetMatchesAsync fallback-all count={Count}", fallback?.Count ?? 0);
             return fallback;
         }
         catch (OperationCanceledException)

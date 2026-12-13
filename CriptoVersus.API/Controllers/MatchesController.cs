@@ -173,7 +173,7 @@ namespace CriptoVersus.API.Controllers
                 return NotFound();
 
             var dto = await ToMatchDtoAsync(match, now, includeParticipants, ct);
-            _logger.LogInformation("[TV_MATCH_LOAD] API Matches.GetById matchId={MatchId} includeParticipants={IncludeParticipants} elapsedMs={ElapsedMs}", id, includeParticipants, sw.ElapsedMilliseconds);
+            _logger.LogDebug("[TV_MATCH_LOAD] API Matches.GetById matchId={MatchId} includeParticipants={IncludeParticipants} elapsedMs={ElapsedMs}", id, includeParticipants, sw.ElapsedMilliseconds);
             return Ok(dto);
         }
 
@@ -269,7 +269,7 @@ namespace CriptoVersus.API.Controllers
                 results.Add(dto);
             }
 
-            _logger.LogInformation("[TV_MATCH_LOAD] API Matches.GetScoreEvents matchId={MatchId} language={Language} count={Count} elapsedMs={ElapsedMs}", id, language, results.Count, sw.ElapsedMilliseconds);
+            _logger.LogDebug("[TV_MATCH_LOAD] API Matches.GetScoreEvents matchId={MatchId} language={Language} count={Count} elapsedMs={ElapsedMs}", id, language, results.Count, sw.ElapsedMilliseconds);
             return Ok(results);
         }
 
@@ -325,7 +325,7 @@ namespace CriptoVersus.API.Controllers
                     .OrderBy(x => x.CapturedAtUtc)
                     .ThenBy(x => x.MatchMetricSnapshotId)
                     .ToList();
-                _logger.LogInformation("[TV_MATCH_LOAD] API Matches.GetMetricSnapshots matchId={MatchId} source=raw take={Take} count={Count} elapsedMs={ElapsedMs}", id, take, orderedRawItems.Count, sw.ElapsedMilliseconds);
+                _logger.LogDebug("[TV_MATCH_LOAD] API Matches.GetMetricSnapshots matchId={MatchId} source=raw take={Take} count={Count} elapsedMs={ElapsedMs}", id, take, orderedRawItems.Count, sw.ElapsedMilliseconds);
                 return Ok(orderedRawItems);
             }
 
@@ -360,7 +360,7 @@ namespace CriptoVersus.API.Controllers
                     .OrderBy(x => x.CapturedAtUtc)
                     .ThenBy(x => x.MatchMetricSnapshotId)
                     .ToList();
-                _logger.LogInformation("[TV_MATCH_LOAD] API Matches.GetMetricSnapshots matchId={MatchId} source=aggregate take={Take} count={Count} elapsedMs={ElapsedMs}", id, take, orderedAggregateItems.Count, sw.ElapsedMilliseconds);
+                _logger.LogDebug("[TV_MATCH_LOAD] API Matches.GetMetricSnapshots matchId={MatchId} source=aggregate take={Take} count={Count} elapsedMs={ElapsedMs}", id, take, orderedAggregateItems.Count, sw.ElapsedMilliseconds);
                 return Ok(orderedAggregateItems);
             }
 
@@ -370,7 +370,7 @@ namespace CriptoVersus.API.Controllers
                 match.Status,
                 true);
 
-            _logger.LogInformation("[TV_MATCH_LOAD] API Matches.GetMetricSnapshots matchId={MatchId} source=empty take={Take} count=0 elapsedMs={ElapsedMs}", id, take, sw.ElapsedMilliseconds);
+            _logger.LogDebug("[TV_MATCH_LOAD] API Matches.GetMetricSnapshots matchId={MatchId} source=empty take={Take} count=0 elapsedMs={ElapsedMs}", id, take, sw.ElapsedMilliseconds);
             return Ok(new List<MatchMetricSnapshotDto>());
         }
 
@@ -395,7 +395,7 @@ namespace CriptoVersus.API.Controllers
                 match.TeamA.Currency.Symbol,
                 match.TeamB.Currency.Symbol,
                 ct);
-            _logger.LogInformation("[TV_MATCH_LOAD] API Matches.GetArenaSentiment matchId={MatchId} symbols={SymbolA}/{SymbolB} elapsedMs={ElapsedMs}", id, match.TeamA.Currency.Symbol, match.TeamB.Currency.Symbol, sw.ElapsedMilliseconds);
+            _logger.LogDebug("[TV_MATCH_LOAD] API Matches.GetArenaSentiment matchId={MatchId} symbols={SymbolA}/{SymbolB} elapsedMs={ElapsedMs}", id, match.TeamA.Currency.Symbol, match.TeamB.Currency.Symbol, sw.ElapsedMilliseconds);
             return Ok(sentiment);
         }
 

@@ -230,11 +230,11 @@
     {
         try
         {
-            Logger.LogInformation("[TV_MATCH_LOAD] TvPage initial load started. BroadcastMode={BroadcastMode}", _isBroadcastMode);
+            Logger.LogDebug("[TV_MATCH_LOAD] TvPage initial load started. BroadcastMode={BroadcastMode}", _isBroadcastMode);
             using var initialLoadCts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             await RefreshAsync(forceInitialSelection: true, initialLoadCts.Token);
             _initialTvLoadCompleted = true;
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] TvPage initial load completed. BroadcastMode={BroadcastMode} SelectedMatchId={SelectedMatchId}",
                 _isBroadcastMode,
                 _selectedMatch?.MatchId ?? _selectedHotMatch?.MatchId ?? 0);
@@ -274,11 +274,11 @@
                 || _latestBattlesState.ErrorMessage is not null
                 || _marketPulseState.ErrorMessage is not null)
             {
-                Logger.LogInformation("[TV_MATCH_LOAD] TvPage interactive refresh started because initial selected match was empty.");
+                Logger.LogDebug("[TV_MATCH_LOAD] TvPage interactive refresh started because initial selected match was empty.");
                 await RefreshAsync(forceInitialSelection: true, CancellationToken.None);
                 _initialTvLoadCompleted = true;
                 _initialTvLoadFailed = false;
-                Logger.LogInformation(
+                Logger.LogDebug(
                     "[TV_MATCH_LOAD] TvPage interactive refresh completed. SelectedMatchId={SelectedMatchId}",
                     _selectedMatch?.MatchId ?? _selectedHotMatch?.MatchId ?? 0);
                 await InvokeAsync(StateHasChanged);
@@ -366,7 +366,7 @@
         var startedAtUtc = DateTime.UtcNow;
         try
         {
-            Logger.LogInformation("[TV_MATCH_LOAD] TvPage refresh started. BroadcastMode={BroadcastMode} ForceInitialSelection={ForceInitialSelection}", _isBroadcastMode, forceInitialSelection);
+            Logger.LogDebug("[TV_MATCH_LOAD] TvPage refresh started. BroadcastMode={BroadcastMode} ForceInitialSelection={ForceInitialSelection}", _isBroadcastMode, forceInitialSelection);
             var hotMatchesTask = TryLoadWithTimeoutAsync(
                 token => HotMatches.GetHotMatchesAsync(token),
                 ct,
@@ -399,7 +399,7 @@
                 _initialTvLoadFailed = false;
             }
 
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] TvPage refresh completed. BroadcastMode={BroadcastMode} SelectedMatchId={SelectedMatchId} HasSelectedTvMatch={HasSelectedTvMatch} DurationMs={DurationMs}",
                 _isBroadcastMode,
                 _selectedMatch?.MatchId ?? _selectedHotMatch?.MatchId ?? 0,

@@ -43,7 +43,7 @@ public sealed class DashboardHub : Hub
             await Clients.Caller.SendAsync(MoneyFlowEventName, batch, ct);
         var matches = GetConnectionMatches();
         if (matches.Add(matchId)) _metrics.ActiveSubscriptions.Add(1);
-        _log.LogInformation("Money-flow join accepted: match {MatchId} connection {ConnectionId}", matchId, Context.ConnectionId);
+        _log.LogDebug("Money-flow join accepted: match {MatchId} connection {ConnectionId}", matchId, Context.ConnectionId);
         return true;
     }
 

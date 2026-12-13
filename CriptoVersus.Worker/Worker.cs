@@ -285,7 +285,7 @@ namespace CriptoVersus.Worker
                 .Take(GetTopGainersTake())
                 .ToList();
 
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "WORKER_PRICE_PROVIDER_RESULT MatchId=0 Provider=Binance24hr ReceivedAtUtc={ReceivedAtUtc:o} RawCount={RawCount} UsdtCount={UsdtCount} TopGainerCount={TopGainerCount}",
                 receivedAtUtc,
                 all.Count,
@@ -297,7 +297,8 @@ namespace CriptoVersus.Worker
 
         private void LogTopGainers(List<Crypto> topGainers)
         {
-            _logger.LogInformation(
+            if (!_logger.IsEnabled(LogLevel.Debug)) return;
+            _logger.LogDebug(
                 "? TopGainers OK (USDT, trades>={minTrades}, qv>={minQv:n0}) count={count} :: {symbols}",
                 MinTradesCount,
                 MinQuoteVolumeUsdt,
@@ -306,7 +307,7 @@ namespace CriptoVersus.Worker
 
             foreach (var c in topGainers.Take(LogTop))
             {
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "Gainer {sym} pct={pct} quoteVol={qv} trades={cnt}",
                     c.Symbol, c.PriceChangePercent, c.QuoteVolume, c.Count);
             }
@@ -361,7 +362,7 @@ namespace CriptoVersus.Worker
 
         private void LogWorkerMatchSkipped(int matchId, string reason)
         {
-            _logger.LogInformation("WORKER_MATCH_SKIPPED MatchId={MatchId} Reason={Reason}", matchId, reason);
+            _logger.LogDebug("WORKER_MATCH_SKIPPED MatchId={MatchId} Reason={Reason}", matchId, reason);
         }
 
         private void LogWorkerMatchError(int matchId, Exception ex)
@@ -1181,7 +1182,8 @@ namespace CriptoVersus.Worker
             var ongoingNow = await matchService.GetOngoingMatchesAsync();
 
 
-            _logger.LogInformation(
+            if (_logger.IsEnabled(LogLevel.Debug))
+                _logger.LogDebug(
                 "WORKER_PROCESS_ONGOING_START MatchId=0 CycleSnapshotUtc={CycleSnapshotUtc:o} OngoingCount={OngoingCount} OngoingMatchIds={OngoingMatchIds}",
                 snapshotUtc,
                 ongoingNow.Count,
@@ -1208,7 +1210,7 @@ namespace CriptoVersus.Worker
                     continue;
                 }
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "WORKER_MATCH_FOUND MatchId={MatchId} Status={Status} Origin={Origin} StartTime={StartTime:o} EndTime={EndTime:o} TeamAId={TeamAId} TeamBId={TeamBId}",
                     match.MatchId,
                     match.Status,
@@ -1218,7 +1220,7 @@ namespace CriptoVersus.Worker
                     match.TeamAId,
                     match.TeamBId);
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "WORKER_PROCESS_ONGOING_START MatchId={MatchId} CycleSnapshotUtc={CycleSnapshotUtc:o}",
                     match.MatchId,
                     snapshotUtc);
@@ -1249,7 +1251,7 @@ namespace CriptoVersus.Worker
                 var normalizedSymA = PriceSymbolSetBuilder.NormalizeSymbol(symA);
                 var normalizedSymB = PriceSymbolSetBuilder.NormalizeSymbol(symB);
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "WORKER_SYMBOLS_RESOLVED MatchId={MatchId} HomeSymbol={HomeSymbol} AwaySymbol={AwaySymbol} NormalizedHomeSymbol={NormalizedHomeSymbol} NormalizedAwaySymbol={NormalizedAwaySymbol}",
                     match.MatchId,
                     symA,
@@ -1316,7 +1318,7 @@ namespace CriptoVersus.Worker
                 var currentTeamAPrice = ResolveSnapshotLastPrice(snapshot, symA);
                 var currentTeamBPrice = ResolveSnapshotLastPrice(snapshot, symB);
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "WORKER_PRICE_RESULT MatchId={MatchId} HomePrice={HomePrice} AwayPrice={AwayPrice} HomePriceFound={HomePriceFound} AwayPriceFound={AwayPriceFound}",
                     match.MatchId,
                     currentTeamAPrice,
@@ -1334,7 +1336,7 @@ namespace CriptoVersus.Worker
                     QuoteVolume = currentTeamA.QuoteVolume,
                     TradeCount = currentTeamA.TradeCount
                 });
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "[ACTIVE_MATCH_PRICE] matchId={MatchId} teamId={TeamId} symbol={Symbol} source=requiredSnapshot price={LastPrice} capturedAtUtc={CapturedAtUtc:o}",
                     match.MatchId,
                     match.TeamAId,
@@ -1352,7 +1354,7 @@ namespace CriptoVersus.Worker
                     QuoteVolume = currentTeamB.QuoteVolume,
                     TradeCount = currentTeamB.TradeCount
                 });
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "[ACTIVE_MATCH_PRICE] matchId={MatchId} teamId={TeamId} symbol={Symbol} source=requiredSnapshot price={LastPrice} capturedAtUtc={CapturedAtUtc:o}",
                     match.MatchId,
                     match.TeamBId,
@@ -1360,7 +1362,7 @@ namespace CriptoVersus.Worker
                     currentTeamBPrice,
                     snapshotUtc);
 
-                _logger.LogInformation(
+                _logger.LogDebug(
                     "WORKER_SNAPSHOT_PREPARED MatchId={MatchId} CapturedAtUtc={CapturedAtUtc:o} TeamAId={TeamAId} TeamBId={TeamBId} HomeValue={HomeValue} AwayValue={AwayValue}",
                     match.MatchId,
                     snapshotUtc,
@@ -1541,7 +1543,7 @@ namespace CriptoVersus.Worker
                 else
                 {
                     var affectedRows = await db.SaveChangesAsync(ct);
-                    _logger.LogInformation(
+                    _logger.LogDebug(
                         "WORKER_SNAPSHOT_SAVED MatchId={MatchId} AffectedRows={AffectedRows}",
                         match.MatchId,
                         affectedRows);
@@ -3002,7 +3004,7 @@ ON CONFLICT (tx_worker_name) DO UPDATE SET
             try
             {
                 await action(ct);
-                _logger.LogInformation("? Worker stage completed. stage={Stage} durationMs={DurationMs}", stageName, sw.ElapsedMilliseconds);
+                _logger.LogDebug("? Worker stage completed. stage={Stage} durationMs={DurationMs}", stageName, sw.ElapsedMilliseconds);
             }
             catch (Exception ex)
             {
@@ -3023,7 +3025,7 @@ ON CONFLICT (tx_worker_name) DO UPDATE SET
             try
             {
                 var result = await action(ct);
-                _logger.LogInformation("? Worker stage completed. stage={Stage} durationMs={DurationMs}", stageName, sw.ElapsedMilliseconds);
+                _logger.LogDebug("? Worker stage completed. stage={Stage} durationMs={DurationMs}", stageName, sw.ElapsedMilliseconds);
                 return result;
             }
             catch (Exception ex)

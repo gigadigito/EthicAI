@@ -43,6 +43,7 @@ public sealed class MarketFlowStreamService : BackgroundService
         var activeSymbolCount = 0;
         var reportedEmpty = false;
         var attempt = 0;
+        string[]? nextSymbols = null;
         // Owned by the service execution so per-symbol sequences stay monotonic across
         // Binance reconnects (which happen whenever the active symbol set changes).
         var sequenceBySymbol = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -64,7 +65,8 @@ public sealed class MarketFlowStreamService : BackgroundService
                 string[] symbols;
                 try
                 {
-                    symbols = await ResolveSymbolsAsync(options, stoppingToken);
+                    symbols = nextSymbols ?? await ResolveSymbolsAsync(options, stoppingToken);
+                    nextSymbols = null;
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -91,15 +93,24 @@ public sealed class MarketFlowStreamService : BackgroundService
 
                 reportedEmpty = false;
                 SetActiveSymbolCount(symbols.Length);
-                _logger.LogInformation("Market flow ingestion starting. source=AggTrade symbols={SymbolCount} windowMs={WindowMs}", symbols.Length, options.AggregationWindowMs);
+                _logger.LogDebug("Market flow ingestion starting. source=AggTrade symbols={SymbolCount} windowMs={WindowMs}", symbols.Length, options.AggregationWindowMs);
                 using var subscriptionCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 var symbolsChanged = false;
+                string[]? pendingRemoval = null;
+                var connection = RunConnectionAsync(options, symbols, sequenceBySymbol, deduplicator, subscriptionCancellation.Token);
                 try
                 {
-                    var connection = RunConnectionAsync(options, symbols, sequenceBySymbol, deduplicator, subscriptionCancellation.Token);
                     while (!connection.IsCompleted)
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(options.SubscriptionRefreshSeconds), stoppingToken);
+                        using var refreshCancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        var refresh = Task.Delay(TimeSpan.FromSeconds(options.SubscriptionRefreshSeconds), refreshCancellation.Token);
+                        if (await Task.WhenAny(connection, refresh) == connection)
+                        {
+                            refreshCancellation.Cancel();
+                            break;
+                        }
+                        await refresh;
+
                         string[] refreshed;
                         try
                         {
@@ -107,15 +118,33 @@ public sealed class MarketFlowStreamService : BackgroundService
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
+                            pendingRemoval = null;
                             _logger.LogWarning(ex, "Market flow active-symbol refresh failed; retaining the current Binance subscription.");
                             continue;
                         }
 
-                        if (symbols.SequenceEqual(refreshed, StringComparer.Ordinal)) continue;
+                        if (symbols.SequenceEqual(refreshed, StringComparer.Ordinal))
+                        {
+                            pendingRemoval = null;
+                            continue;
+                        }
+
+                        // New symbols need immediate coverage. Confirm removals on the next scan
+                        // so a short-lived contraction does not interrupt existing streams.
+                        if (!refreshed.Except(symbols, StringComparer.Ordinal).Any() &&
+                            (pendingRemoval is null || !pendingRemoval.SequenceEqual(refreshed, StringComparer.Ordinal)))
+                        {
+                            pendingRemoval = refreshed;
+                            continue;
+                        }
+
+                        nextSymbols = refreshed;
                         symbolsChanged = true;
-                        _logger.LogInformation("Market flow active symbols changed. previous={PreviousCount} current={CurrentCount}; reconnecting.",
+                        _metrics.Reconnects.Add(1);
+                        _logger.LogDebug("Market flow active symbols changed. previous={PreviousCount} current={CurrentCount}; reconnecting.",
                             symbols.Length, refreshed.Length);
                         subscriptionCancellation.Cancel();
+                        break;
                     }
 
                     await connection;
@@ -135,6 +164,14 @@ public sealed class MarketFlowStreamService : BackgroundService
                     _metrics.Reconnects.Add(1);
                     _logger.LogWarning(ex, "Market flow connection ended; scheduling reconnect. attempt={Attempt}", attempt);
                     await Task.Delay(Backoff(attempt), stoppingToken);
+                }
+                finally
+                {
+                    subscriptionCancellation.Cancel();
+                    // The transport can still be unwinding if the refresh or shutdown path threw.
+                    try { await connection; }
+                    catch (OperationCanceledException) when (subscriptionCancellation.IsCancellationRequested) { }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Market flow connection cleanup observed a failed transport."); }
                 }
             }
         }
@@ -162,7 +199,7 @@ public sealed class MarketFlowStreamService : BackgroundService
         var allowedSymbols = new HashSet<string>(symbols, StringComparer.Ordinal);
         var received = _transport.RunAsync(symbols, (payload, ct) => OnMessageAsync(payload, allowedSymbols, deduplicator, buffer, aggregator, aggregatorGate, ct), options.MaxMessageBytes, connectionCancellation.Token);
         _metrics.SetConnectionStatus(true);
-        _logger.LogInformation("Market flow Binance connection established. symbols={SymbolCount}", symbols.Count);
+        _logger.LogDebug("Market flow Binance transport started. symbols={SymbolCount}", symbols.Count);
 
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(Math.Min(options.AggregationWindowMs, 100)));
         try

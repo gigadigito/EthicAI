@@ -89,12 +89,12 @@ public sealed class CriptoVersusApiClient
         return await GetFromJsonWithBearerAsync<DashboardSnapshotDto>(
             "api/Dashboard/snapshot", ct);
     }
-    public async Task<MatchDto?> GetMatchBySymbolsAsync(string symbolA, string symbolB)
+    public async Task<MatchDto?> GetMatchBySymbolsAsync(string symbolA, string symbolB, CancellationToken ct = default)
     {
         var url =
             $"api/Matches/by-symbols?symbolA={Uri.EscapeDataString(symbolA)}&symbolB={Uri.EscapeDataString(symbolB)}";
 
-        return await GetFromJsonWithBearerAsync<MatchDto>(url);
+        return await GetFromJsonWithBearerAsync<MatchDto>(url, ct);
     }
 
     public async Task<MatchDto?> GetMatchByIdAsync(int matchId, CancellationToken ct = default)
@@ -756,16 +756,18 @@ public sealed class CriptoVersusApiClient
                 var deserializeSw = Stopwatch.StartNew();
                 var result = await response.Content.ReadFromJsonAsync<T>(cancellationToken: timeoutCts.Token).ConfigureAwait(false);
                 deserializeSw.Stop();
-                _logger.LogInformation(
-                    "[TV_MATCH_LOAD] HTTP {Method} {Url} status={StatusCode} attempt={Attempt} fallback={Fallback} httpMs={HttpMs} deserializeMs={DeserializeMs} elapsedMs={ElapsedMs}",
-                    method.Method,
-                    requestUri,
-                    (int)response.StatusCode,
-                    attempt + 1,
-                    isFallbackAttempt,
-                    httpSw.ElapsedMilliseconds,
-                    deserializeSw.ElapsedMilliseconds,
-                    totalSw.ElapsedMilliseconds);
+                var logLevel = isFallbackAttempt ? LogLevel.Information : LogLevel.Debug;
+                if (_logger.IsEnabled(logLevel))
+                    _logger.Log(logLevel,
+                        "[TV_MATCH_LOAD] HTTP {Method} {Path} status={StatusCode} attempt={Attempt} fallback={Fallback} httpMs={HttpMs} deserializeMs={DeserializeMs} elapsedMs={ElapsedMs}",
+                        method.Method,
+                        requestUri.AbsolutePath,
+                        (int)response.StatusCode,
+                        attempt + 1,
+                        isFallbackAttempt,
+                        httpSw.ElapsedMilliseconds,
+                        deserializeSw.ElapsedMilliseconds,
+                        totalSw.ElapsedMilliseconds);
                 return result;
             }
             catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)

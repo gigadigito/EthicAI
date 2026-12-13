@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BLL.NFTFutebol;
 
-public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineClient market, ILogger<CandleBattlesRoundService> logger)
+public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineClient market, CandleBattlesRecovery recovery, ILogger<CandleBattlesRoundService> logger)
 {
     public async Task<int> ProcessAsync(DateTime nowUtc, Func<CancellationToken, Task> heartbeat, CancellationToken ct)
     {
@@ -26,6 +26,7 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
         // Enrol current matches only. Existing states retain their backlog across restarts and match completion.
         var recent = nowUtc.AddMinutes(-10);
         var discovered = await db.Match.AsNoTracking().Where(m => m.StartTime != null &&
+            !db.Set<CandleBattlesState>().Any(state => state.MatchId == m.MatchId) &&
             (m.Status == MatchStatus.Ongoing || (m.EndTime >= recent && m.Status == MatchStatus.Completed)))
             .Select(m => new { m.MatchId, m.StartTime }).ToListAsync(ct);
         foreach (var m in discovered)
@@ -35,7 +36,8 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
             await db.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO candle_battles_state (""MatchId"", ""NextOpenUtc"", ""UpdatedAtUtc"", ""Complete"", ""Status"")
                 VALUES ({m.MatchId}, {next}, {nowUtc}, false, 'waiting') ON CONFLICT (""MatchId"") DO NOTHING", ct);
         }
-        var ids = await db.Set<CandleBattlesState>().AsNoTracking().Where(s => !s.Complete)
+        var coolingDown = recovery.CoolingDown(nowUtc);
+        var ids = await db.Set<CandleBattlesState>().AsNoTracking().Where(s => !s.Complete && !coolingDown.Contains(s.MatchId))
             .OrderBy(s => s.UpdatedAtUtc).ThenBy(s => s.MatchId).Take(100).Select(s => s.MatchId).ToListAsync(ct);
         if (ids.Count == 0) return 0;
         var serverTime = await market.GetServerTimeAsync(ct);
@@ -54,13 +56,32 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
                     db.ChangeTracker.Clear();
                     return await ProcessMatchAsync(id, serverTime, nowUtc, token);
                 }, ct);
+                if (recovery.Clear(id))
+                    logger.LogInformation("Candle Battles processing resumed for match {MatchId}.", id);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 db.ChangeTracker.Clear();
-                logger.LogWarning("Candle Battles market/history unavailable for match {MatchId}: {ErrorType}", id, ex.GetType().Name);
-                await db.Set<CandleBattlesState>().Where(s => s.MatchId == id).ExecuteUpdateAsync(s => s
+                var reason = ex switch
+                {
+                    InvalidRoundHistoryException => "invalid-round-history",
+                    ArgumentException { ParamName: "symbol" } => "invalid-symbol",
+                    HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest } => "market-request-rejected",
+                    _ => "processing-failed"
+                };
+                var retry = recovery.Defer(id, DateTime.UtcNow, reason != "processing-failed");
+                if (retry.Failures is 1 or 4 || retry.Failures % 8 == 0)
+                {
+                    logger.LogWarning(
+                        "Candle Battles match {MatchId} deferred. Reason={Reason} ErrorType={ErrorType} Attempt={Attempt} RetryAtUtc={RetryAtUtc} RoundOpenMs={RoundOpenMs}",
+                        id, reason, ex.GetType().Name, retry.Failures, retry.DueUtc,
+                        (ex as InvalidRoundHistoryException)?.OpenTime);
+                }
+
+                // Advancing the scan order must not overwrite a concurrent successful round.
+                await db.Set<CandleBattlesState>().Where(s => s.MatchId == id && !s.Complete &&
+                        s.UpdatedAtUtc <= nowUtc).ExecuteUpdateAsync(s => s
                     .SetProperty(x => x.Status, "market-unavailable").SetProperty(x => x.UpdatedAtUtc, nowUtc), ct);
             }
         }
@@ -103,6 +124,10 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
             if (left is null || right is null) { state.Status = "waiting-confirmation"; break; }
             var leftHistory = a.Where(x => x.OpenTime >= cursor - 20 * 300_000L && x.OpenTime < cursor).ToArray();
             var rightHistory = b.Where(x => x.OpenTime >= cursor - 20 * 300_000L && x.OpenTime < cursor).ToArray();
+            if (!CandleBattlesResolver.HasComparableHistory(left, leftHistory, requireConfirmation: true) ||
+                !CandleBattlesResolver.HasComparableHistory(right, rightHistory, requireConfirmation: true))
+                throw new InvalidRoundHistoryException(cursor);
+
             var round = CandleBattlesResolver.Resolve(id, left, right, leftHistory, rightHistory);
             var openUtc = DateTimeOffset.FromUnixTimeMilliseconds(cursor).UtcDateTime;
             if (!await db.Set<CandleBattlesRound>().AnyAsync(r => r.MatchId == id && r.OpenTimeUtc == openUtc, ct))
@@ -134,13 +159,13 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
-        if (inserted.Count > 0)
+        if (inserted.Count > 0 && logger.IsEnabled(LogLevel.Debug))
         {
             var persistedAtUtc = DateTime.UtcNow;
             foreach (var openMs in inserted)
             {
                 var closeMs = openMs + CandleBattlesResolver.PeriodMs;
-                logger.LogInformation(
+                logger.LogDebug(
                     "[CANDLE_BATTLE_TIMING] match_id={MatchId} round_id={RoundId} round_end_utc={RoundEndUtc} exchange_server_time_utc={ServerTimeUtc} confirmation_eligible_utc={EligibleUtc} persisted_at_utc={PersistedAtUtc} exchange_to_persist_ms={ExchangeToPersistMs}",
                     id,
                     $"{id}:5m:{openMs}",
@@ -154,11 +179,17 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
         return inserted.Count;
     }
 
+    private sealed class InvalidRoundHistoryException(long openTime) : Exception
+    {
+        public long OpenTime { get; } = openTime;
+    }
+
     private static CandleBattlesCandleDto? WithPreviewStrength(CandleBattlesCandleDto? candle, IReadOnlyList<CandleBattlesCandleDto> history)
     {
         if (candle is null) return null;
         var prior = history.Where(x => x.OpenTime < candle.OpenTime && x.OpenTime >= candle.OpenTime - 20 * 300_000L).ToArray();
-        try { return candle with { Strength = CandleBattlesResolver.PreviewStrength(candle, prior) }; }
-        catch (ArgumentException) { return candle; }
+        return CandleBattlesResolver.HasComparableHistory(candle, prior, requireConfirmation: false)
+            ? candle with { Strength = CandleBattlesResolver.PreviewStrength(candle, prior) }
+            : candle;
     }
 }

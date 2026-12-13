@@ -266,6 +266,13 @@ Do not delete them unless the user explicitly requests cleanup. Never copy code 
 - Keep examples free of real credentials and production values.
 - Prefer paths and class names that can be verified directly in the repository.
 
+## Remote Docker Diagnostics
+
+- Bound remote Docker reads with `timeout -k 5s 15s docker logs --tail 100 CONTAINER`, `timeout -k 5s 30s docker compose logs --tail 300` and `timeout -k 5s 15s docker stats --no-stream`.
+- For live follow when needed, use `timeout -k 5s 60s docker logs -f --tail 100 CONTAINER`.
+- Bound other potentially blocking remote diagnostics as well. Record the process IDs created by the intervention and check them at the end. Stop only diagnostic processes created by that intervention and leave no log followers running.
+- See [logging operations](docs/logging-operations.md) for measurement, targeted rollout and rollback.
+
 ## Definition of Done
 
 A code change is complete when applicable items are satisfied:

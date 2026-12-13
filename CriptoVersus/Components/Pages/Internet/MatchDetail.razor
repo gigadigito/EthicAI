@@ -10,6 +10,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject CriptoVersus.Web.Services.DashboardHubClient HubClient
+@inject CriptoVersus.Web.Services.MatchDetailCircuit MatchCircuit
 @inject IConfiguration Config
 @inject CriptoVersus.Web.Services.BrowserTimeZoneService BrowserTimeZone
 @inject AppCultureService AppCulture
@@ -220,7 +221,17 @@
                             }
                             else
                             {
-                                <strong class="social-share-card__clock-time">@_clockLive<span class="social-share-card__clock-millis">@_clockLiveMillis</span></strong>
+                                @if (!IsPreview && IsOngoing(_match!.Status) && _startUtc is DateTime startUtc)
+                                {
+                                    <cv-match-clock @key="(_match.MatchId, startUtc, ClockDuration)"
+                                                    class="social-share-card__clock-time"
+                                                    data-start="@(new DateTimeOffset(startUtc).ToUnixTimeMilliseconds())"
+                                                    data-duration="@((long)ClockDuration.TotalMilliseconds)"><span data-clock-fallback="@_clockLive"></span><span class="social-share-card__clock-millis" data-clock-fallback="@_clockLiveMillis"></span></cv-match-clock>
+                                }
+                                else
+                                {
+                                    <strong class="social-share-card__clock-time">@_clockLive<span class="social-share-card__clock-millis">@_clockLiveMillis</span></strong>
+                                }
                             }
                         </span>
                     </div>
@@ -5014,10 +5025,25 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await EnsureCurrentMatchLoadedAsync(CancellationToken.None);
+        await EnsureCurrentMatchLoadedAsync();
 
         if (_match is null)
             return;
+
+        EnsureMatchPolling();
+        if (!IsPreview && IsOngoing(_match.Status) && _startUtc.HasValue && !_matchClockSynchronized)
+        {
+            try
+            {
+                _matchClockModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/matchDetailClock.mjs");
+                await _matchClockModule.InvokeVoidAsync("synchronize", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                _matchClockSynchronized = MatchCircuit.Connected;
+            }
+            catch (Exception ex) when (InteropSafety.IsDeferredInteropException(ex))
+            {
+                return;
+            }
+        }
 
         if (firstRender)
         {
@@ -5259,11 +5285,11 @@
         return Task.CompletedTask;
     }
 
-    private async Task EnsureCurrentMatchLoadedAsync(CancellationToken ct)
+    private async Task EnsureCurrentMatchLoadedAsync()
     {
         var routeKey = BuildCurrentRouteKey();
 
-        if (string.IsNullOrWhiteSpace(routeKey))
+        if (Volatile.Read(ref _isDisposed) != 0 || !MatchCircuit.Connected || string.IsNullOrWhiteSpace(routeKey))
             return;
 
         if (string.Equals(_loadedRouteKey, routeKey, StringComparison.Ordinal)
@@ -5271,14 +5297,18 @@
             || string.Equals(_failedRouteKey, routeKey, StringComparison.Ordinal))
             return;
 
+        using var load = new CancellationTokenSource();
+        _routeLoadCts = load;
+        var ct = load.Token;
         _loadingRouteKey = routeKey;
         _loading = true;
         _error = null;
-        await InvokeAsync(StateHasChanged);
 
         try
         {
+            StateHasChanged();
             var loadedMatch = await LoadRequestedMatchAsync(ct);
+            ct.ThrowIfCancellationRequested();
 
             if (loadedMatch is null)
             {
@@ -5291,40 +5321,43 @@
             _match = loadedMatch;
             _title = $"{GetMatchTitleSymbol(_match.TeamA)} vs {GetMatchTitleSymbol(_match.TeamB)}";
 
+            RefreshMatchClock();
             await LoadMetricChartsAsync(ct);
-
-            await StartOrRestartMatchClockAsync();
+            ct.ThrowIfCancellationRequested();
 
             if (!IsPreview)
             {
                 try
                 {
                     await JS.InvokeVoidAsync("CvAnalytics.trackMatchView",
-                        _match.MatchId,
-                        _match.TeamA ?? "",
-                        _match.TeamB ?? "",
-                        _match.Status ?? "",
+                        loadedMatch.MatchId,
+                        loadedMatch.TeamA ?? "",
+                        loadedMatch.TeamB ?? "",
+                        loadedMatch.Status ?? "",
                         CurrentCulture,
                         "direct");
                 }
                 catch { }
 
+                ct.ThrowIfCancellationRequested();
                 try
                 {
                     await JS.InvokeVoidAsync("CvFollowedMatches.addRecent",
-                        _match.MatchId,
-                        _match.TeamA ?? "",
-                        _match.TeamB ?? "",
-                        _match.ScoreA,
-                        _match.ScoreB,
-                        _match.Status ?? "");
+                        loadedMatch.MatchId,
+                        loadedMatch.TeamA ?? "",
+                        loadedMatch.TeamB ?? "",
+                        loadedMatch.ScoreA,
+                        loadedMatch.ScoreB,
+                        loadedMatch.Status ?? "");
                 }
                 catch { }
             }
 
+            ct.ThrowIfCancellationRequested();
             if (!IsPreview)
                 await CheckFollowStateAsync();
 
+            ct.ThrowIfCancellationRequested();
             _loadedRouteKey = routeKey;
             _failedRouteKey = string.Empty;
             _initialLoadCompleted = true;
@@ -5334,6 +5367,7 @@
         }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested) return;
             Logger.LogWarning(ex, "MATCH_INITIAL_LOAD_ERROR RouteKey={RouteKey} MatchId={MatchId}", routeKey, MatchId);
             _error = "load-failed";
             _failedRouteKey = routeKey;
@@ -5341,11 +5375,14 @@
         }
         finally
         {
-            if (string.Equals(_loadingRouteKey, routeKey, StringComparison.Ordinal))
+            if (ReferenceEquals(_routeLoadCts, load))
+            {
+                _routeLoadCts = null;
                 _loadingRouteKey = string.Empty;
-
-            _loading = false;
-            await InvokeAsync(StateHasChanged);
+                _loading = false;
+                if (Volatile.Read(ref _isDisposed) == 0 && MatchCircuit.Connected)
+                    StateHasChanged();
+            }
         }
     }
 
@@ -5357,7 +5394,7 @@
 
         _failedRouteKey = string.Empty;
         _error = null;
-        await EnsureCurrentMatchLoadedAsync(CancellationToken.None);
+        await EnsureCurrentMatchLoadedAsync();
     }
 
     private string BuildCurrentRouteKey()
@@ -5388,14 +5425,12 @@
         _lastTelemetrySignature = string.Empty;
         _lastEventFeedSignature = string.Empty;
         _lastMetricHistoryLogKey = string.Empty;
-        _lastAutoReloadUtc = DateTime.MinValue;
         _lastAppliedScoreVersion = -1;
-        _clockGeneration = 0;
+        _startUtc = null;
 
+        CancelRouteLoad();
         CancelReload();
-
-        StopClock();
-        StopLocalClock();
+        StopMatchPolling();
     }
 
     private static string NormalizeSlugToSymbol(string? slug)
@@ -5543,7 +5578,7 @@
            && status.Trim().Equals("Pending", StringComparison.OrdinalIgnoreCase);
 
     private bool HasReachedLocalTimeLimit()
-        => _startUtc.HasValue && DateTime.UtcNow - _startUtc.Value >= MatchDuration;
+        => _startUtc.HasValue && DateTime.UtcNow - _startUtc.Value >= ClockDuration;
 
     private bool ShouldShowResultStage(MatchDto? match)
         => match is not null
@@ -5580,11 +5615,7 @@
         if (match.WinnerTeamId.HasValue)
             return match.WinnerTeamId;
 
-        var canResolveFromScore =
-            IsCompleted(match.Status) ||
-            HasReachedLocalTimeLimit();
-
-        if (!canResolveFromScore)
+        if (!IsCompleted(match.Status))
             return null;
 
         if (match.ScoreA > match.ScoreB)
@@ -5902,21 +5933,22 @@
     private bool CanBetOnCurrentMatch()
         => !IsPreview && PublicInvestmentRules.IsBettingWindowOpen(_match);
 
-    private PeriodicTimer? _timer;
-    private CancellationTokenSource? _tickCts;
+    private CancellationTokenSource? _pollCts;
+    private IJSObjectReference? _matchClockModule;
+    private bool _matchClockSynchronized;
 
-    private string _clockText = "00:00";
-    private string _remainingText = "(90:00)";
+    private TimeSpan ClockDuration => _match?.ScheduledEndTimeUtc is DateTime end && _startUtc is DateTime start && EnsureUtc(end) > start
+        ? EnsureUtc(end) - start
+        : MatchDuration;
 
     private static readonly TimeSpan MatchDuration = TimeSpan.FromMinutes(90);
     private static readonly TimeSpan LiveReloadInterval = TimeSpan.FromSeconds(5);
 
     private bool _hubWired;
     private CancellationTokenSource? _reloadCts;
+    private CancellationTokenSource? _routeLoadCts;
     private int _reloadSeq;
     private int _isDisposed;
-    private int _clockGeneration;
-    private DateTime _lastAutoReloadUtc = DateTime.MinValue;
     private string _lastMetricHistoryLogKey = string.Empty;
     private string _currentRouteKey = string.Empty;
     private string _loadedRouteKey = string.Empty;
@@ -5935,12 +5967,35 @@
         {
             _hubWired = true;
             HubClient.DashboardChanged += OnDashboardChanged;
+            MatchCircuit.ConnectionChanged += OnCircuitConnectionChanged;
         }
     }
 
     private void OnDashboardChanged(string? _)
     {
-        DebouncedReload();
+        if (MatchCircuit.Connected)
+            DebouncedReload();
+    }
+
+    private void OnCircuitConnectionChanged(bool connected)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (Volatile.Read(ref _isDisposed) != 0) return;
+            if (connected)
+            {
+                EnsureMatchPolling();
+                DebouncedReload();
+                StateHasChanged();
+            }
+            else
+            {
+                _matchClockSynchronized = false;
+                StopMatchPolling();
+                Cancel(_routeLoadCts);
+                CancelReload();
+            }
+        });
     }
 
     private void OnPreviewChanged()
@@ -5979,15 +6034,18 @@
 
                 if (localSeq != _reloadSeq) return;
 
-                await ReloadMatchAsync(ct);
+                await InvokeAsync(() => ReloadMatchAsync(ct));
             }
             catch (OperationCanceledException) { }
             finally
             {
-                try { reloadCts.Dispose(); } catch (ObjectDisposedException) { }
+                Interlocked.CompareExchange(ref _reloadCts, null, reloadCts);
+                reloadCts.Dispose();
             }
         });
     }
+
+    private void CancelRouteLoad() => Cancel(Interlocked.Exchange(ref _routeLoadCts, null));
 
     private void CancelReload()
     {
@@ -6006,89 +6064,28 @@
 
     private async Task ReloadMatchAsync(CancellationToken ct)
     {
-        if (_match is null)
+        if (_loading || _match is null || ct.IsCancellationRequested || Volatile.Read(ref _isDisposed) != 0)
             return;
 
         var previousMatch = _match;
         var previousStatus = previousMatch.Status;
-        var previousStartTime = previousMatch.StartTime;
-        var previousEndTime = previousMatch.EndTime;
-        var previousBettingCloseTime = previousMatch.BettingCloseTime;
-        var nowUtc = DateTime.UtcNow;
-
-        Logger.LogInformation(
-            "MATCH_RELOAD_START MatchId={MatchId} PreviousStatus={PreviousStatus} StartTime={StartTime:o} EndTime={EndTime:o} BettingCloseTime={BettingCloseTime:o} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-            previousMatch.MatchId,
-            previousStatus,
-            previousStartTime,
-            previousEndTime,
-            previousBettingCloseTime,
-            nowUtc,
-            Environment.CurrentManagedThreadId);
 
         try
         {
             var updated = await LoadRequestedMatchAsync(ct);
+            ct.ThrowIfCancellationRequested();
 
-            if (updated is null)
-            {
-                Logger.LogInformation(
-                    "MATCH_RELOAD_RESPONSE MatchId={MatchId} PreviousStatus={PreviousStatus} ReturnedStatus={ReturnedStatus} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                    previousMatch.MatchId,
-                    previousStatus,
-                    "null",
-                    DateTime.UtcNow,
-                    Environment.CurrentManagedThreadId);
+            if (updated is null || updated.MatchId != previousMatch.MatchId)
                 return;
-            }
-
-            Logger.LogInformation(
-                "MATCH_RELOAD_RESPONSE MatchId={MatchId} PreviousStatus={PreviousStatus} ReturnedStatus={ReturnedStatus} StartTime={StartTime:o} EndTime={EndTime:o} BettingCloseTime={BettingCloseTime:o} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                previousMatch.MatchId,
-                previousStatus,
-                updated.Status,
-                updated.StartTime,
-                updated.EndTime,
-                updated.BettingCloseTime,
-                DateTime.UtcNow,
-                Environment.CurrentManagedThreadId);
-
-            if (updated.MatchId != previousMatch.MatchId)
-            {
-                Logger.LogInformation(
-                    "MATCH_STATE_REPLACED MatchId={MatchId} PreviousStatus={PreviousStatus} CurrentStatus={CurrentStatus} StoredStatus={StoredStatus} UtcNow={UtcNow:o} ThreadId={ThreadId} Note={Note}",
-                    previousMatch.MatchId,
-                    previousStatus,
-                    previousStatus,
-                    updated.Status,
-                    DateTime.UtcNow,
-                    Environment.CurrentManagedThreadId,
-                    "route_mismatch");
-                return;
-            }
 
             var statusChanged = !string.Equals(previousStatus, updated.Status, StringComparison.OrdinalIgnoreCase);
-            var timingChanged = previousStartTime != updated.StartTime
-                || previousEndTime != updated.EndTime
-                || previousBettingCloseTime != updated.BettingCloseTime;
-
             _match = updated;
             if (IsPreview)
                 _error = null;
             _lastAppliedScoreVersion = updated.ScoreVersion;
             _title = $"{GetMatchTitleSymbol(_match.TeamA)} vs {GetMatchTitleSymbol(_match.TeamB)}";
 
-            Logger.LogInformation(
-                "MATCH_STATE_REPLACED MatchId={MatchId} PreviousStatus={PreviousStatus} CurrentStatus={CurrentStatus} StoredStatus={StoredStatus} StartTime={StartTime:o} EndTime={EndTime:o} BettingCloseTime={BettingCloseTime:o} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                updated.MatchId,
-                previousStatus,
-                updated.Status,
-                _match.Status,
-                _match.StartTime,
-                _match.EndTime,
-                _match.BettingCloseTime,
-                DateTime.UtcNow,
-                Environment.CurrentManagedThreadId);
+            RefreshMatchClock();
 
             if (statusChanged)
             {
@@ -6104,25 +6101,9 @@
             }
 
             await LoadMetricChartsAsync(ct);
+            ct.ThrowIfCancellationRequested();
 
-            if (IsPending(updated.Status) || statusChanged || timingChanged)
-            {
-                Logger.LogInformation(
-                    "MATCH_CLOCK_RESTART MatchId={MatchId} PreviousStatus={PreviousStatus} CurrentStatus={CurrentStatus} TimingChanged={TimingChanged} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                    updated.MatchId,
-                    previousStatus,
-                    updated.Status,
-                    timingChanged,
-                    DateTime.UtcNow,
-                    Environment.CurrentManagedThreadId);
-
-                await StartOrRestartMatchClockAsync();
-            }
-            else
-            {
-                UpdateClockFromUtcNow();
-                await InvokeAsync(StateHasChanged);
-            }
+            StateHasChanged();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -6151,143 +6132,76 @@
         if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
             return null;
 
-        return await Api.GetMatchBySymbolsAsync(a, b);
+        return await Api.GetMatchBySymbolsAsync(a, b, ct);
     }
 
-    private void StartClock()
+    private void EnsureMatchPolling()
     {
-        StopClock();
-
-        var clockGeneration = ++_clockGeneration;
-        Logger.LogInformation(
-            "CLOCK_LOOP_CREATED MatchId={MatchId} ClockGeneration={ClockGeneration} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-            _match?.MatchId ?? 0,
-            clockGeneration,
-            DateTime.UtcNow,
-            Environment.CurrentManagedThreadId);
-
-        var tickCts = new CancellationTokenSource();
-        var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
-        _tickCts = tickCts;
-        _timer = timer;
-
-        _ = Task.Run(async () =>
-        {
-            var iteration = 0;
-
-            try
-            {
-                while (await timer.WaitForNextTickAsync(tickCts.Token))
-                {
-                    iteration++;
-                    Logger.LogInformation(
-                        "CLOCK_LOOP_ITERATION MatchId={MatchId} ClockGeneration={ClockGeneration} Iteration={Iteration} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                        _match?.MatchId ?? 0,
-                        clockGeneration,
-                        iteration,
-                        DateTime.UtcNow,
-                        Environment.CurrentManagedThreadId);
-
-                    // Mantem o relogio fluido e tambem verifica o polling periodico
-                    // da partida. O polling chama ReloadMatchAsync(), que recarrega os
-                    // snapshots usados pelos graficos mesmo quando nenhum evento do Hub chega.
-                    UpdateClockTexts();
-                    UpdateLocalClockTexts(DateTime.UtcNow);
-                    await InvokeAsync(StateHasChanged);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                Logger.LogInformation(
-                    "CLOCK_LOOP_CANCELLED MatchId={MatchId} ClockGeneration={ClockGeneration} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                    _match?.MatchId ?? 0,
-                    clockGeneration,
-                    DateTime.UtcNow,
-                    Environment.CurrentManagedThreadId);
-            }
-        });
-    }
-
-    private void StopClock()
-    {
-        if (_tickCts is not null || _timer is not null)
-        {
-            Logger.LogInformation(
-                "CLOCK_LOOP_CANCELLED MatchId={MatchId} ClockGeneration={ClockGeneration} UtcNow={UtcNow:o} ThreadId={ThreadId}",
-                _match?.MatchId ?? 0,
-                _clockGeneration,
-                DateTime.UtcNow,
-                Environment.CurrentManagedThreadId);
-        }
-
-        try { _tickCts?.Cancel(); } catch { }
-        _tickCts?.Dispose();
-        _tickCts = null;
-
-        _timer?.Dispose();
-        _timer = null;
-    }
-
-    private void UpdateClockTexts()
-    {
-        if (_match?.StartTime is null)
-        {
-            _clockText = "00:00";
-            _remainingText = "(90:00)";
+        if (IsPreview || !MatchCircuit.Connected || Volatile.Read(ref _isDisposed) != 0 ||
+            _loading || _pollCts is not null || _match is null || !(IsOngoing(_match.Status) || IsPending(_match.Status)))
             return;
-        }
 
-        var startUtc = EnsureUtc(_match.StartTime.Value);
-        var elapsed = DateTime.UtcNow - startUtc;
+        var polling = new CancellationTokenSource();
+        _pollCts = polling;
+        _ = PollMatchAsync(polling);
+    }
 
-        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-
-        _clockText = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
-
-        var remaining = MatchDuration - elapsed;
-        if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
-
-        _remainingText = $"({(int)remaining.TotalMinutes:00}:{remaining.Seconds:00})";
-
-        if (ShouldAutoReloadLiveMatch(DateTime.UtcNow, elapsed))
+    private async Task PollMatchAsync(CancellationTokenSource polling)
+    {
+        var ct = polling.Token;
+        try
         {
-            _lastAutoReloadUtc = DateTime.UtcNow;
-            DebouncedReload();
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(HasReachedLocalTimeLimit() ? TimeSpan.FromSeconds(15) : LiveReloadInterval, ct);
+                if (!MatchCircuit.Connected || Volatile.Read(ref _isDisposed) != 0) break;
+                if (Volatile.Read(ref _reloadCts) is null)
+                    DebouncedReload(TimeSpan.Zero);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_pollCts, polling)) _pollCts = null;
+            polling.Dispose();
         }
     }
 
-    private bool ShouldAutoReloadLiveMatch(DateTime nowUtc, TimeSpan elapsed)
+    private void StopMatchPolling()
     {
-        if (_match is null || !IsOngoing(_match.Status))
-            return false;
-
-        if (elapsed >= MatchDuration)
-            return true;
-
-        return nowUtc - _lastAutoReloadUtc >= LiveReloadInterval;
+        var polling = _pollCts;
+        _pollCts = null;
+        polling?.Cancel();
     }
 
     public void Dispose()
     {
         Interlocked.Exchange(ref _isDisposed, 1);
-        StopClock();
-        StopLocalClock();
+        StopMatchPolling();
 
         if (_hubWired)
         {
             HubClient.DashboardChanged -= OnDashboardChanged;
+            MatchCircuit.ConnectionChanged -= OnCircuitConnectionChanged;
             _hubWired = false;
         }
 
         if (PreviewDataSource is not null)
             PreviewDataSource.Changed -= OnPreviewChanged;
 
+        CancelRouteLoad();
         CancelReload();
     }
 
     public async ValueTask DisposeAsync()
     {
         Dispose();
+
+        if (_matchClockModule is not null)
+        {
+            try { await _matchClockModule.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
 
         if (_tvModeModule is not null)
         {
@@ -6329,98 +6243,20 @@
         }
     }
 
-    private void UpdateClockFromUtcNow()
-    {
-        UpdateLocalClockTexts(DateTime.UtcNow);
-    }
-
-    private PeriodicTimer? _uiTimer;
-    private CancellationTokenSource? _uiCts;
-
     private DateTime? _startUtc;
 
     private string _clockLive = "00:00:00";
     private string _clockLiveMillis = ".000";
     private string _remainingLive = "(90:00.000)";
 
-    private async Task StartOrRestartMatchClockAsync()
+    private void RefreshMatchClock()
     {
-        StopClock();
-        StopLocalClock();
-
-        if (_match?.StartTime is null)
-        {
-            _startUtc = null;
-            _clockLive = "00:00:00";
-        _clockLiveMillis = ".000";
-            _remainingLive = "(90:00.000)";
-            await InvokeAsync(StateHasChanged);
-            return;
-        }
-
-        var match = _match;
-        _startUtc = EnsureUtc(_match.StartTime.Value);
-
-        if (IsOngoing(match.Status))
-            _lastAutoReloadUtc = DateTime.UtcNow;
-
-        UpdateClockTexts();
+        _startUtc = _match?.StartTime is DateTime start ? EnsureUtc(start) : null;
         UpdateLocalClockTexts(DateTime.UtcNow);
-
-        // The preview source owns its simulated clock and publishes one
-        // coherent snapshot per step. Do not start the production wall-clock
-        // timers for that mode; doing so only creates a second clock and can
-        // race with cancellation while a preview update is being applied.
-        if (IsPreview)
-        {
-            await InvokeAsync(StateHasChanged);
-            return;
-        }
-
-        if (IsOngoing(match.Status))
-        {
-            StartClock();
-            StartLocalClock();
-        }
-        else if (IsPending(match.Status))
-        {
-            DebouncedReload(TimeSpan.FromSeconds(5));
-        }
-
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private void StartLocalClock()
-    {
-        if (_uiTimer is not null) return;
-
-        var uiCts = new CancellationTokenSource();
-        var uiTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
-        _uiCts = uiCts;
-        _uiTimer = uiTimer;
-
-        _ = InvokeAsync(async () =>
-        {
-            try
-            {
-                while (await uiTimer.WaitForNextTickAsync(uiCts.Token))
-                {
-                    UpdateLocalClockTexts(DateTime.UtcNow);
-                    StateHasChanged();
-                }
-            }
-            catch (OperationCanceledException) { }
-        });
-    }
-
-    private void StopLocalClock()
-    {
-        try { _uiCts?.Cancel(); } catch { }
-        _uiCts?.Dispose();
-        _uiCts = null;
-
-        _uiTimer?.Dispose();
-        _uiTimer = null;
+        if (_match is not null && (IsOngoing(_match.Status) || IsPending(_match.Status)))
+            EnsureMatchPolling();
+        else
+            StopMatchPolling();
     }
 
     private void UpdateLocalClockTexts(DateTime nowUtc)
@@ -6436,25 +6272,15 @@
         var elapsed = nowUtc - _startUtc.Value;
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
 
-        if (elapsed > MatchDuration) elapsed = MatchDuration;
+        var duration = ClockDuration;
+        if (elapsed > duration) elapsed = duration;
 
-        var remaining = MatchDuration - elapsed;
+        var remaining = duration - elapsed;
         if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
 
         _clockLive = FormatClockHms(elapsed);
         _clockLiveMillis = $".{elapsed.Milliseconds:000}";
         _remainingLive = $"({FormatClock(remaining)})";
-
-        Logger.LogInformation(
-            "CLOCK_STATE_CALCULATED MatchId={MatchId} ClockGeneration={ClockGeneration} CurrentStatus={CurrentStatus} StartTimeUtc={StartTimeUtc:o} NowUtc={NowUtc:o} Clock={Clock} Remaining={Remaining} UtcThreadId={ThreadId}",
-            _match?.MatchId ?? 0,
-            _clockGeneration,
-            _match?.Status ?? string.Empty,
-            _startUtc,
-            nowUtc,
-            _clockLive,
-            _remainingLive,
-            Environment.CurrentManagedThreadId);
     }
 
     private static string FormatClock(TimeSpan t)
@@ -6587,7 +6413,7 @@
 
             if (waitingReason == "ready")
             {
-                Logger.LogInformation(
+                Logger.LogDebug(
                     "[MATCH_HISTORY_READY] MatchId={MatchId} Status={Status} TeamA={TeamA} TeamB={TeamB} TotalSnapshots={TotalSnapshots} LeftPoints={LeftPoints} RightPoints={RightPoints} ScoreEvents={ScoreEvents}",
                     matchId,
                     _match.Status,
@@ -6600,7 +6426,7 @@
             }
             else
             {
-                Logger.LogInformation(
+                Logger.LogDebug(
                     "[MATCH_HISTORY_WAIT] MatchId={MatchId} Status={Status} TeamA={TeamA} TeamB={TeamB} TotalSnapshots={TotalSnapshots} LeftPoints={LeftPoints} RightPoints={RightPoints} ScoreEvents={ScoreEvents} Reason={Reason}",
                     matchId,
                     _match.Status,
@@ -7661,6 +7487,14 @@
     .social-share-card__header-clock > * {
         position: relative;
         z-index: 1;
+    }
+
+    cv-match-clock span::before {
+        content: attr(data-clock-fallback);
+    }
+
+    cv-match-clock span[data-clock-value]::before {
+        content: attr(data-clock-value);
     }
 
     .social-share-card__clock-icon {

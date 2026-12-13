@@ -23,6 +23,12 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (builder.Environment.IsProduction())
+{
+    builder.Configuration["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] ??= "Warning";
+    builder.Configuration["Logging:LogLevel:System.Net.Http.HttpClient"] ??= "Warning";
+}
+
 var env = builder.Environment.EnvironmentName;
 var rawDb = builder.Configuration.GetConnectionString("Default");
 var workerInterval = builder.Configuration["CriptoVersusWorker:IntervalSeconds"];

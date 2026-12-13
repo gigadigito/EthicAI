@@ -294,7 +294,7 @@
 
         var sw = Stopwatch.StartNew();
 
-        Logger.LogInformation(
+        Logger.LogDebug(
             "[TV_MATCH_LOAD] Route parameters changed. Loading matchId={MatchId} slug={Slug} culture={Culture}",
             MatchId,
             Slug,
@@ -320,7 +320,7 @@
         }
         finally
         {
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] OnParametersSetAsync completed matchId={MatchId} elapsedMs={ElapsedMs}",
                 MatchId,
                 sw.ElapsedMilliseconds);
@@ -347,7 +347,7 @@
         {
             _tvModule = await JS.InvokeAsync<IJSObjectReference>("import", "/js/tvMode.js?v=20260624-tvmatch-route-reload-1");
 
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] JS import tvMode matchId={MatchId} elapsedMs={ElapsedMs}",
                 MatchId,
                 sw.ElapsedMilliseconds);
@@ -537,7 +537,7 @@
 
         try
         {
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] RefreshAsync start matchId={MatchId} slug={Slug} initial={Initial}",
                 MatchId,
                 Slug,
@@ -611,7 +611,7 @@
 
             EnsureRefreshLoopStarted();
 
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] FirstRenderReady matchId={MatchId} initial={Initial} hasHotMatch={HasHotMatch} elapsedMs={ElapsedMs}",
                 MatchId,
                 isInitialLoad,
@@ -666,7 +666,7 @@
         }
         finally
         {
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] Total matchId={MatchId} elapsedMs={ElapsedMs}",
                 MatchId,
                 totalSw.ElapsedMilliseconds);
@@ -684,7 +684,7 @@
 
         try
         {
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] InitialHotMatch start matchId={MatchId}",
                 MatchId);
 
@@ -694,7 +694,7 @@
 
             ApplyHotMatches(hotMatches);
 
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] InitialHotMatch completed matchId={MatchId} hasHotMatch={HasHotMatch} elapsedMs={ElapsedMs}",
                 MatchId,
                 _hotMatch is not null,
@@ -753,7 +753,7 @@
 
         try
         {
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] SecondaryData start matchId={MatchId}",
                 MatchId);
 
@@ -776,7 +776,7 @@
 
             await InvokeAsync(StateHasChanged);
 
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] SecondaryData loaded matchId={MatchId} hasHotMatch={HasHotMatch} elapsedMs={ElapsedMs}",
                 MatchId,
                 _hotMatch is not null,
@@ -922,7 +922,7 @@
             var task = action() ?? throw new InvalidOperationException($"TV match load call returned null task: {name}");
             var result = await task;
 
-            Logger.LogInformation(
+            Logger.LogDebug(
                 "[TV_MATCH_LOAD] {Call} elapsedMs={ElapsedMs}",
                 name,
                 sw.ElapsedMilliseconds);

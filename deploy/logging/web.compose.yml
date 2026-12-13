@@ -1,0 +1,7 @@
+services:
+  criptoversus-web:
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"

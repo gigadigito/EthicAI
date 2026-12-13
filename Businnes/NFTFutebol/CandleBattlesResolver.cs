@@ -41,14 +41,23 @@ public static class CandleBattlesResolver
         catch (OverflowException) { return delta > 0m ? decimal.MaxValue : decimal.MinValue; }
     }
 
-    private static decimal CalculateStrength(CandleBattlesCandleDto candle, IReadOnlyList<CandleBattlesCandleDto> history, bool requireConfirmation)
+    internal static bool HasComparableHistory(
+        CandleBattlesCandleDto candle, IReadOnlyList<CandleBattlesCandleDto> history, bool requireConfirmation)
     {
         if (!IsValid(candle) || (requireConfirmation && !candle.Confirmed) || history.Count != HistoryLength)
-            throw new ArgumentException("A valid candle and twenty comparable prior candles are required.");
+            return false;
         for (var i = 0; i < history.Count; i++)
             if (!IsValid(history[i]) || !history[i].Confirmed || history[i].Symbol != candle.Symbol
                 || history[i].OpenTime != candle.OpenTime - (HistoryLength - i) * PeriodMs)
-                throw new ArgumentException("History must be complete, confirmed and contiguous.");
+                return false;
+        return true;
+    }
+
+    private static decimal CalculateStrength(CandleBattlesCandleDto candle, IReadOnlyList<CandleBattlesCandleDto> history, bool requireConfirmation)
+    {
+        if (!HasComparableHistory(candle, history, requireConfirmation))
+            throw new ArgumentException("A valid candle and twenty complete, confirmed and contiguous prior candles are required.");
+
         decimal averageVolume = 0;
         for (var i = 0; i < history.Count; i++) averageVolume += (history[i].Volume!.Value - averageVolume) / (i + 1);
         var body = NormalizeRatio(Math.Abs(candle.Close - candle.Open), candle.Open, .02m);
