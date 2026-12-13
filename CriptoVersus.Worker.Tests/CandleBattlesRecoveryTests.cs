@@ -1,4 +1,5 @@
 using BLL.NFTFutebol;
+using DAL.NftFutebol;
 using Xunit;
 
 namespace CriptoVersus.Worker.Tests;
@@ -51,5 +52,20 @@ public sealed class CandleBattlesRecoveryTests
 
         Assert.Equal(2, previousWorker.CoolingDown(Now).Length);
         Assert.Empty(new CandleBattlesRecovery().CoolingDown(Now));
+    }
+
+    [Fact]
+    public void SuspendedHistoryRemainsDeferredAcrossRestartAndBecomesEligibleAtRecheck()
+    {
+        var suspended = new CandleBattlesState
+        {
+            MatchId = 1, UpdatedAtUtc = Now, Status = CandleBattlesState.RecoverySuspended
+        };
+        var states = new[] { suspended, new CandleBattlesState { MatchId = 2 } }.AsQueryable();
+        var recheck = Now + CandleBattlesRecovery.HistoricalRecheckInterval;
+
+        Assert.Equal(2, Assert.Single(CandleBattlesRecovery.EligibleStates(states, recheck.AddTicks(-1))).MatchId);
+        Assert.Equal(2, CandleBattlesRecovery.EligibleStates(states, recheck).Count());
+        Assert.Equal("market-unavailable", suspended.PublicStatus);
     }
 }

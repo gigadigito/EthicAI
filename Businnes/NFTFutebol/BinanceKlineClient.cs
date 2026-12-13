@@ -77,9 +77,23 @@ public sealed class BinanceKlineClient(HttpClient client) : IBinanceKlineClient
             throw new ArgumentException("Invalid market symbol", nameof(symbol));
         var url = $"https://api.binance.com/api/v3/klines?symbol={Uri.EscapeDataString(symbol)}&interval={minutes}m&startTime={startMs}&endTime={endMs}&limit={Math.Clamp(limit, 1, 1000)}";
         using var response = await client.GetAsync(url, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            try
+            {
+                using var error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+                if (error.RootElement.ValueKind == JsonValueKind.Object && error.RootElement.TryGetProperty("code", out var code)
+                    && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var errorCode) && errorCode == -1121)
+                    throw new InvalidMarketSymbolException();
+            }
+            catch (JsonException) { }
+        }
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<List<List<JsonElement>>>(cancellationToken: ct);
     }
+
+    internal sealed class InvalidMarketSymbolException()
+        : HttpRequestException("Binance Spot rejected the market symbol.", null, System.Net.HttpStatusCode.BadRequest);
 
     public static IReadOnlyList<CandleBattlesCandleDto> Parse(List<List<JsonElement>>? rows, string symbol, int minutes, long serverTime)
     {

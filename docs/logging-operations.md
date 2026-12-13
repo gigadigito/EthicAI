@@ -34,14 +34,14 @@ Exemplos de chaves para configuração temporária incluem `Logging__LogLevel__S
 
 ## Publicação por stack
 
-Execute somente após autorização e depois de confirmar os nomes efetivos de serviço, diretórios e arquivos no host. Os overlays preservam a topologia da stack e só configuram o driver `json-file`, com três segmentos de 20 MiB. Mantenha o overlay como último arquivo na automação ou no comando de toda publicação posterior. Veja a [ordem de mesclagem do Compose](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/).
+Execute somente após autorização. Web e Worker passam de `json-file` sem rotação para três segmentos de 20 MiB. API conserva três segmentos de 20 MiB e MCP conserva três de 10 MiB. O overlay versionado é aplicado por último em cada publicação, mantendo rede e volumes definidos pelos Composes ativos. Veja a [ordem de mesclagem do Compose](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/).
 
-| Stack | Diretório conhecido da stack | Checkout esperado | Overlay |
+| Stack | Compose confirmado na VPS | Checkout esperado | Overlay |
 |---|---|---|---|
-| API | `/home/admin/stacks/criptoversus-api` | `src` | `api.compose.yml` |
-| Worker | `/home/admin/stacks/criptoversus-worker` | `EthicAI` | `worker.compose.yml` |
-| Web | `/home/admin/stacks/criptoversus-web` | `src` | `web.compose.yml` |
-| MCP | `/home/admin/stacks/criptoversus-mcp` | confirmar raiz com `git rev-parse --show-toplevel` no diretório do serviço | `mcp.compose.yml` |
+| API | `/home/admin/stacks/criptoversus-api/docker-compose.yml` | `src` | `api.compose.yml` |
+| Worker | `/home/admin/stacks/criptoversus-worker/docker-compose.yml` | `EthicAI` | `worker.compose.yml` |
+| Web | `/home/admin/stacks/criptoversus-web/docker-compose.yml` | `src` | `web.compose.yml` |
+| MCP | `/home/admin/stacks/criptoversus-mcp/CriptoVersus.Mcp/docker-compose.yml` | confirmar raiz com `git rev-parse --show-toplevel` no diretório do serviço | `mcp.compose.yml` |
 
 Use `deploy/publish-stack.sh` nas publicações convencionais dos quatro serviços. O script lê as labels do container em execução, preserva o nome e diretório do projeto e os arquivos Compose na ordem ativa, e anexa sempre o overlay versionado. O modo padrão valida sem recriar containers. Confirme antes se a stack depende de um arquivo de interpolação fornecido por `--env-file`; nesse caso, aponte `CRIPTO_COMPOSE_ENV_FILE` para o mesmo arquivo existente. Se a stack depender de outros parâmetros externos, valide-os na VPS antes do primeiro uso. O script exige que `REVISAO_APROVADA` seja o SHA completo em checkout.
 

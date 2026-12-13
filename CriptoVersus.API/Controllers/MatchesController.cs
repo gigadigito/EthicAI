@@ -101,6 +101,7 @@ namespace CriptoVersus.API.Controllers
         // Retorna o match Ongoing do par, sen�o o mais recente
         // =========================
         [AllowAnonymous]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         [HttpGet("by-symbols")]
         public async Task<ActionResult<MatchDto>> GetBySymbols(
             [FromQuery] string symbolA,
@@ -149,6 +150,7 @@ namespace CriptoVersus.API.Controllers
         // GET /api/matches/{id}
         // =========================
         [AllowAnonymous]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         [HttpGet("{id:int}")]
         public async Task<ActionResult<MatchDto>> GetById(
             int id,

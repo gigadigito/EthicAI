@@ -53,7 +53,7 @@ public sealed class CandleBattlesController(
         var records = await query.OrderBy(r => r.OpenTimeUtc).Take(take + 1).ToListAsync(ct);
         var rounds = records.Take(take).Select(CandleBattlesRoundProjection.ToDto).ToArray();
         var finished = state?.Complete ?? match.Status is MatchStatus.Completed or MatchStatus.Cancelled;
-        var status = state?.Status ?? (finished ? "unavailable" : "waiting");
+        var status = state?.PublicStatus ?? (finished ? "unavailable" : "waiting");
         if (state is { Complete: false } && state.UpdatedAtUtc < DateTime.UtcNow.AddMinutes(-2)) status = "delayed";
         return Ok(new CandleBattlesFeedDto(matchId, match.TeamA.Currency.Symbol, match.TeamB.Currency.Symbol,
             scoreLeft, scoreRight, finished, status,

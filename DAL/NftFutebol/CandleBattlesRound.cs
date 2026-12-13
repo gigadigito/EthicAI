@@ -16,6 +16,7 @@ public sealed class CandleBattlesRound
 
 public sealed class CandleBattlesState
 {
+    public const string RecoverySuspended = "recovery-suspended";
     public int MatchId { get; set; }
     public DateTime NextOpenUtc { get; set; }
     public string? LeftFormingJson { get; set; }
@@ -23,4 +24,8 @@ public sealed class CandleBattlesState
     public DateTime UpdatedAtUtc { get; set; }
     public bool Complete { get; set; }
     public string Status { get; set; } = "waiting";
+    public string PublicStatus => ToPublicStatus(Status);
+
+    public static string ToPublicStatus(string status)
+        => status == RecoverySuspended ? "market-unavailable" : status;
 }

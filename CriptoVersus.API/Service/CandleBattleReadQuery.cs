@@ -63,7 +63,9 @@ public sealed class CandleBattleReadQuery(EthicAIDbContext db)
             records.Count == expected && contiguous;
         var started = start.HasValue && start.Value <= now && match.Status != MatchStatus.Pending;
         var clock = terminal ? end : now;
-        var status = state?.Status ?? (terminal ? "unavailable" : "waiting");
+        var status = state is null
+            ? (terminal ? "unavailable" : "waiting")
+            : CandleBattlesState.ToPublicStatus(state.Status);
         if (state is { Complete: false } && ToUnixMs(state.UpdatedAtUtc) < now - 120_000)
             status = "delayed";
         var observed = ToUnixMs(state?.UpdatedAtUtc);

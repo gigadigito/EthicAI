@@ -163,7 +163,7 @@ flowchart TD
 
 ## Project Responsibilities
 
-MatchDetail renders the live header timer in the browser from the same UTC start and scheduled end used by the Web server. The browser stops its display timer at the deadline or on DOM removal. The Web circuit retains SignalR and a connected-only recovery poll for authoritative match data, with a slower cadence after the deadline. The Worker still owns match completion.
+MatchDetail renders the live header timer in the browser from the same UTC start and scheduled end used by the Web server. The browser stops its display timer at the deadline or on DOM removal. The Web circuit coalesces SignalR and connected-only recovery polls into fresh reads by match ID, with a slower cadence after the deadline. Match detail API responses are marked no-store. MatchDetail uses the authoritative status to render the result and stop refreshing. The Worker owns match completion.
 
 ### CriptoVersus.Web
 
@@ -647,6 +647,8 @@ The Web visualization must not be treated as the authoritative scoring engine. T
 
 
 ### Candle Battles arcade (independent 5M competition)
+
+For matches completed at least a day ago, a confirmed history validation failure or invalid Spot symbol can suspend automatic round recovery for one day. The existing Candle Battles state row stores the suspension and recheck timestamp. Public readers project that status as market-unavailable. The Worker keeps the durable cursor and original round window for rechecks.
 
 The additive arcade route is /{culture}/tv/candle/{matchId}/{slug}, with an API-free demo at /{culture}/games/candle-battles/demo. Existing TV and V2 routes remain available. CandleBattlesHost uses the existing DashboardHubClient invalidation and server-side CriptoVersusApiClient, then sends a dedicated DTO feed to the local Phaser 3.90.0 engine. There is no browser market connection or new Web-to-DAL access.
 

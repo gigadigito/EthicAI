@@ -422,7 +422,7 @@ public sealed class CandleBattleBroadcastSelectionService : ICandleBattleBroadca
             MatchId = match.MatchId,
             Mode = mode,
             MatchStatus = match.Status.ToString(),
-            BattleStatus = snapshot.State?.Status ?? "unavailable",
+            BattleStatus = snapshot.State?.PublicStatus ?? "unavailable",
             IsFinished = snapshot.Terminal,
             ReplayAvailable = snapshot.Rows.Count > 0,
             WinnerSymbol = ResolveWinnerSymbol(snapshot),

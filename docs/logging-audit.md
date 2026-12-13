@@ -1,6 +1,20 @@
 # Auditoria de logging e consumo do CriptoVersus
 
-**Parecer de publicação — NO-GO.** As correções estão preparadas localmente. Faltam a investigação somente leitura das partidas do incidente na VPS, a confirmação dos Composes ativos, a homologação dos fluxos reais e a medição depois da mudança. A entrega não inclui publicação.
+**Parecer de publicação — NO-GO.** A leitura do PostgreSQL e os Composes efetivos foram confirmados na VPS. A fase 3 complementa o MatchDetail e a recuperação de histórico. Faltam validar a atualização pelo circuito e pelo proxy implantados, a recuperação no Worker e os fluxos reais de captura. A entrega não inclui publicação. Veja [diagnóstico de produção](logging-phase3.md).
+
+## Baseline de produção de 13/12/2026
+
+Amostra de 60 segundos, das 12:21:24 às 12:22:24 UTC, coletada antes de publicar as otimizações.
+
+| Container | Bytes iniciais | Bytes finais | Geração observada | Meta inicial |
+|---|---:|---:|---:|---:|
+| Web | 751.097.763 | 751.972.984 | 875.221 bytes/min | −90%, cerca de 87.522 bytes/min |
+| Worker | 1.897.687.357 | 1.897.830.251 | 142.894 bytes/min | −80%, cerca de 28.579 bytes/min |
+| Combinado | | | 1.018.115 bytes/min | −88,6%, cerca de 116.101 bytes/min |
+
+A extrapolação linear da janela é de **43,98 GB decimais gerados em 30 dias**. A rotação limita a retenção do disco a aproximadamente **60 MiB por container** Web e Worker. Repetir a medição após autorização e publicação, com carga comparável, incluindo partidas ao vivo e geração de vídeos. Medir separadamente os bytes gerados e os bytes retidos. Preservar erros, alertas e auditorias relevantes.
+
+Depois que os leitores abandonados foram encerrados, o daemon ficou entre 0,5% e 1,5% de CPU, com até 90,4% de ociosidade do host, load average de 0,15, cerca de 850 MiB de RAM disponível, 2,5 GB de swap em uso e 0% de steal. A saturação não reapareceu na medição feita cerca de 36 minutos após a intervenção. A demanda atual segue com a infraestrutura existente.
 
 ## Causas e correções
 
@@ -24,7 +38,7 @@
 | Logs de confirmação sem rodada | Uma linha informativa por tentativa, cerca de 12/min na cadência observada | Diagnóstico por ciclo em `Debug`; falhas e retomadas operacionais têm cadência própria |
 | Logs, CPU, memória, swap e I/O comparáveis | Os dados fornecidos são medições pontuais | A medir com o procedimento operacional |
 
-Pelas duas médias informadas, Web e Worker geravam cerca de 16,8 GB por 30 dias. A rotação limita a **retenção**, enquanto as alterações de código reduzem a **geração**. Os quatro containers terão cerca de 240 MiB somados de retenção rotacionada. As metas percentuais de geração ficam abertas até a medição em carga comparável.
+Os tamanhos e idades anteriores implicavam cerca de 16,8 GB por 30 dias, enquanto a janela de 60 segundos acima observou uma taxa maior. Use a janela medida como baseline desta homologação. A política confirmada totaliza cerca de 210 MiB de retenção nos quatro serviços, com 60 MiB cada para Web, Worker e API e 30 MiB no MCP.
 
 ## Arquivos e verificação
 

@@ -2,6 +2,7 @@ using BLL.ArenaSentiment;
 using CriptoVersus.API.Controllers;
 using CriptoVersus.API.Hubs;
 using CriptoVersus.API.Services;
+using CriptoVersus.Web.Services;
 using DAL.NftFutebol;
 using DTOs;
 using EthicAI.EntityModel;
@@ -17,6 +18,48 @@ namespace CriptoVersus.API.Tests;
 
 public sealed class MatchTimingNormalizationTests
 {
+    [Fact]
+    public async Task RefreshById_StopsOnlyAfterBackendPersistsCompletion()
+    {
+        using var db = CreateDbContext();
+        var now = DateTime.UtcNow;
+        SeedMatch(db, MatchStatus.Ongoing, now.AddHours(-2), null);
+        var controller = CreateController(db);
+
+        var before = await controller.GetById(1, includeParticipants: false, CancellationToken.None);
+        var live = Assert.IsType<MatchDto>(Assert.IsType<OkObjectResult>(before.Result).Value);
+        Assert.True(live.IsFinished);
+        Assert.True(MatchDetailStatus.NeedsRefresh(live));
+        Assert.False(MatchDetailStatus.IsOfficiallyClosed(live));
+
+        var stored = await db.Match.SingleAsync(m => m.MatchId == live.MatchId);
+        stored.Status = MatchStatus.Completed;
+        stored.EndTime = now.AddMinutes(-30);
+        stored.WinnerTeamId = stored.TeamAId;
+        db.Match.Add(new Match
+        {
+            MatchId = 2,
+            TeamAId = stored.TeamAId,
+            TeamBId = stored.TeamBId,
+            Status = MatchStatus.Ongoing,
+            StartTime = now.AddMinutes(-5)
+        });
+        await db.SaveChangesAsync();
+
+        var byPair = await controller.GetBySymbols("BTCUSDT", "ETHUSDT");
+        var newerMatch = Assert.IsType<MatchDto>(Assert.IsType<OkObjectResult>(byPair.Result).Value);
+        Assert.Equal(2, newerMatch.MatchId);
+
+        var after = await controller.GetById(live.MatchId, includeParticipants: false, CancellationToken.None);
+        var completed = Assert.IsType<MatchDto>(Assert.IsType<OkObjectResult>(after.Result).Value);
+        Assert.Equal(live.MatchId, completed.MatchId);
+        Assert.Equal("Completed", completed.Status);
+        Assert.Equal(stored.EndTime, completed.EndTime);
+        Assert.Equal(stored.WinnerTeamId, completed.WinnerTeamId);
+        Assert.True(MatchDetailStatus.IsOfficiallyClosed(completed));
+        Assert.False(MatchDetailStatus.NeedsRefresh(completed));
+    }
+
     [Fact]
     public async Task GetById_WhenOngoingMatchIsPastDuration_MarksItAsFinishedForUi()
     {

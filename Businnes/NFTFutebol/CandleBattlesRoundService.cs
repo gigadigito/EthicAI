@@ -37,7 +37,9 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
                 VALUES ({m.MatchId}, {next}, {nowUtc}, false, 'waiting') ON CONFLICT (""MatchId"") DO NOTHING", ct);
         }
         var coolingDown = recovery.CoolingDown(nowUtc);
-        var ids = await db.Set<CandleBattlesState>().AsNoTracking().Where(s => !s.Complete && !coolingDown.Contains(s.MatchId))
+        var historicalCutoff = nowUtc - CandleBattlesRecovery.HistoricalRecheckInterval;
+        var ids = await CandleBattlesRecovery.EligibleStates(db.Set<CandleBattlesState>().AsNoTracking(), nowUtc)
+            .Where(s => !coolingDown.Contains(s.MatchId))
             .OrderBy(s => s.UpdatedAtUtc).ThenBy(s => s.MatchId).Take(100).Select(s => s.MatchId).ToListAsync(ct);
         if (ids.Count == 0) return 0;
         var serverTime = await market.GetServerTimeAsync(ct);
@@ -66,23 +68,28 @@ public sealed class CandleBattlesRoundService(EthicAIDbContext db, BinanceKlineC
                 var reason = ex switch
                 {
                     InvalidRoundHistoryException => "invalid-round-history",
-                    ArgumentException { ParamName: "symbol" } => "invalid-symbol",
+                    ArgumentException { ParamName: "symbol" } or BinanceKlineClient.InvalidMarketSymbolException => "invalid-symbol",
                     HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest } => "market-request-rejected",
                     _ => "processing-failed"
                 };
                 var retry = recovery.Defer(id, DateTime.UtcNow, reason != "processing-failed");
-                if (retry.Failures is 1 or 4 || retry.Failures % 8 == 0)
+                var suspend = (reason is "invalid-symbol" or "invalid-round-history") && await db.Match
+                    .AnyAsync(match => match.MatchId == id && match.Status == MatchStatus.Completed
+                        && match.EndTime <= historicalCutoff, ct);
+                var nextStatus = suspend ? CandleBattlesState.RecoverySuspended : "market-unavailable";
+                if (suspend || retry.Failures is 1 or 4 || retry.Failures % 8 == 0)
                 {
                     logger.LogWarning(
                         "Candle Battles match {MatchId} deferred. Reason={Reason} ErrorType={ErrorType} Attempt={Attempt} RetryAtUtc={RetryAtUtc} RoundOpenMs={RoundOpenMs}",
-                        id, reason, ex.GetType().Name, retry.Failures, retry.DueUtc,
+                        id, reason, ex.GetType().Name, retry.Failures,
+                        suspend ? nowUtc + CandleBattlesRecovery.HistoricalRecheckInterval : retry.DueUtc,
                         (ex as InvalidRoundHistoryException)?.OpenTime);
                 }
 
                 // Advancing the scan order must not overwrite a concurrent successful round.
                 await db.Set<CandleBattlesState>().Where(s => s.MatchId == id && !s.Complete &&
                         s.UpdatedAtUtc <= nowUtc).ExecuteUpdateAsync(s => s
-                    .SetProperty(x => x.Status, "market-unavailable").SetProperty(x => x.UpdatedAtUtc, nowUtc), ct);
+                    .SetProperty(x => x.Status, nextStatus).SetProperty(x => x.UpdatedAtUtc, nowUtc), ct);
             }
         }
         return persistedRounds;

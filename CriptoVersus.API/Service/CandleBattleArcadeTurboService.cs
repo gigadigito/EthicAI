@@ -333,7 +333,7 @@ public sealed class CandleBattleArcadeTurboService : ICandleBattleArcadeTurboSer
             MatchId = match.MatchId,
             BattleId = $"{match.MatchId}:5m",
             Status = match.Status.ToString(),
-            BattleStatus = state?.Status ?? "unavailable",
+            BattleStatus = state?.PublicStatus ?? "unavailable",
             StartTimeUtc = match.StartTime,
             EndTimeUtc = match.EndTime,
             DurationMinutes = duration,

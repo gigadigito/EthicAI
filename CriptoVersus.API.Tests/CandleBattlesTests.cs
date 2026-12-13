@@ -221,6 +221,30 @@ public sealed class CandleBattlesTests
         Assert.Contains("%E6%B5%8B", handler.RequestUri!.AbsoluteUri);
         Assert.Empty(await client.GetAsync("测试USDT", 5, Start, Start+300000, 1, Start+301500, default));
     }
+
+    [Theory]
+    [InlineData("{\"code\":-1121}", true)]
+    [InlineData("{\"code\":-1100}", false)]
+    [InlineData("bad response", false)]
+    public async Task SpotTransportDistinguishesInvalidSymbolFromOtherBadRequests(string response, bool invalidSymbol)
+    {
+        var client = new BinanceKlineClient(new HttpClient(new BadRequestHandler(response)));
+        var error = await Assert.ThrowsAnyAsync<HttpRequestException>(
+            () => client.GetAsync("AAAUSDT", 5, Start, Start + 300000, 1, Start + 301500, default));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.Equal(invalidSymbol, error.GetType().Name == "InvalidMarketSymbolException");
+    }
+
+    private sealed class BadRequestHandler(string response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent(response)
+            });
+    }
+
     private sealed class KlineHandler : HttpMessageHandler
     {
         public Uri? RequestUri { get; private set; }
