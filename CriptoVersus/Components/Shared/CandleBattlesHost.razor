@@ -37,21 +37,30 @@ else
         <header class="candle-battles__toolbar">
             <strong class="candle-battles__brand"><span aria-hidden="true">▂▅▇</span> CANDLE BATTLES <small>@T("arcade")</small></strong>
             <div class="candle-battles__controls">
-                <button type="button" data-cb-action="start">▶ @T("start")</button>
-                <button type="button" data-cb-action="pause">Ⅱ @T("pause")</button>
-                <button type="button" data-cb-action="restart">↻ @T("restart")</button>
-                <button type="button" data-cb-action="replay">@T("replay")</button>
+                @if (!HidePlaybackControls)
+                {
+                    <button type="button" data-cb-action="start">▶ @T("start")</button>
+                    <button type="button" data-cb-action="pause">Ⅱ @T("pause")</button>
+                    <button type="button" data-cb-action="restart">↻ @T("restart")</button>
+                    <button type="button" data-cb-action="replay">@T("replay")</button>
+                }
                 @if (MatchId > 0) { <button type="button" data-cb-action="live" class="candle-battles__live">● LIVE</button> }
-                <label>@T("speed") <select data-cb-action="speed"><option value="1">1x</option><option value="2">2x</option><option value="5">5x</option><option value="10">10x</option></select></label>
+                @if (!HidePlaybackControls)
+                {
+                    <label>@T("speed") <select data-cb-action="speed"><option value="1">1x</option><option value="2">2x</option><option value="5">5x</option><option value="10">10x</option></select></label>
+                }
                 <button type="button" data-cb-action="mute">♫ @T("sound")</button>
                 <button type="button" data-cb-action="fullscreen" aria-label='@T("fullscreen")'>⛶</button>
             </div>
         </header>
-        <div class="candle-battles__audio">
-            <label>@T("volume") <input type="range" min="0" max="1" step="0.05" value="0.65" data-cb-action="volume" /></label>
-            <label>@T("music") <input type="range" min="0" max="1" step="0.05" value="0.35" data-cb-action="music" /></label>
-            <label>@T("effects") <input type="range" min="0" max="1" step="0.05" value="0.7" data-cb-action="effects" /></label>
-        </div>
+        @if (!HidePlaybackControls)
+        {
+            <div class="candle-battles__audio">
+                <label>@T("volume") <input type="range" min="0" max="1" step="0.05" value="0.65" data-cb-action="volume" /></label>
+                <label>@T("music") <input type="range" min="0" max="1" step="0.05" value="0.35" data-cb-action="music" /></label>
+                <label>@T("effects") <input type="range" min="0" max="1" step="0.05" value="0.7" data-cb-action="effects" /></label>
+            </div>
+        }
     }
     <div class="candle-battles__dashboard" data-cb-shell>
         @if (!IsVideoCaptureCinematic)
@@ -81,7 +90,7 @@ else
         <div class="candle-battles__force candle-battles__force--right"><small>@T("strength")</small><strong data-cb="rightArenaStrength">—</strong><div><i data-cb="rightForceFill"></i></div></div>
         @if (!IsVideoCaptureCinematic)
         {
-            <div class="candle-battles__final" data-cb="finalPanel" hidden><div><small>@T("matchFinished")</small><h2 data-cb="champion">—</h2><strong data-cb="finalScore">—</strong><p data-cb="finalDetails"></p>@if (!IsArcadeTurbo) { <button type="button" data-cb-action="replay">@T("watchReplay")</button> }</div></div>
+            <div class="candle-battles__final" data-cb="finalPanel" hidden><div><small>@T("matchFinished")</small><h2 data-cb="champion">—</h2><strong data-cb="finalScore">—</strong><p data-cb="finalDetails"></p>@if (!IsArcadeTurbo && !HidePlaybackControls) { <button type="button" data-cb-action="replay">@T("watchReplay")</button> }</div></div>
         }
     </div>
     <div class="candle-battles__bottom" data-cb-shell-bottom>
@@ -125,6 +134,7 @@ else
 @code {
     [Parameter] public int MatchId { get; set; }
     [Parameter] public string Culture { get; set; } = "en";
+    [Parameter] public bool HidePlaybackControls { get; set; }
     [Parameter] public bool SocialCapture { get; set; }
     [Parameter] public bool VideoCapture { get; set; }
     [Parameter] public bool ArcadeTurboCapture { get; set; }

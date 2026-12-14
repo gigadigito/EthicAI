@@ -1,0 +1,52 @@
+.candle-battles-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: .75rem;
+}
+
+.candle-battles-nav a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2rem;
+    padding: .25rem .6rem;
+    border: 1px solid #283e56;
+    border-radius: .4rem;
+    background: #101b29;
+    color: #b8d9f7;
+    font-size: .8rem;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.candle-battles-nav a:hover,
+.candle-battles-nav a:focus-visible {
+    border-color: #507394;
+    background: #182a3e;
+    color: #eff8ff;
+}
+
+.candle-battles-nav a:focus-visible {
+    outline: 2px solid #8deeff;
+    outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+    .candle-battles-nav {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .candle-battles-nav a {
+        min-height: 2.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .candle-battles-nav a {
+        transition: none;
+    }
+}
