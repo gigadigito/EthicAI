@@ -1,4 +1,6 @@
 import type PhaserTypes from 'phaser';
+import { ARENA_BACKDROPS, ARENA_BACKDROP_PREFIX, ORIGINAL_ARENA, arenaBackdropKey, arenaBackdropUrl, getArenaBackdrop } from './arena-backdrops.js';
+import type { ArenaBackdrop } from './arena-backdrops.js';
 import { Candle, Round, Side, Winner, Phase, FinalePhase, FinalRole, MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js';
 import { CombatMatchEvent, CombatStateInputs, CombatStatePlan, ImpactInputs, PersonalityInputs, impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js';
 import { CandleRenderer, OverlayKind, registerFinisherAnimations } from './renderer.js';
@@ -58,9 +60,12 @@ interface RenderedRoundRecord {
 }
 export interface CaptureTarget { round?: number; phase?: string; }
 export interface VideoCaptureSegmentSettings { videoStartSeconds:number; videoEndSeconds?:number; speed?:number; roundWindowSeconds?:number; finaleWindowSeconds?:number; captureFps?:number; }
-export interface Options { mode: 'live' | 'demo'; mockFlow?: Partial<Record<Side, MoneyFlowHistoryBatch[]>>; culture?: string; labels: Record<string,string>; reducedMotion?: boolean; battleDurationMs?: number; crushingDifference?: number; finaleFreezeTimeoutMs?: number; socialCapture?: boolean; videoCapture?: boolean; arcadeTurboCapture?: boolean; arcadeTurboPreview?: boolean; arcadeTurboDensity?: Partial<ArcadeTurboDensityConfig>; shell?: boolean; autoplay?: boolean; localLogos?: Record<string,string>; captureTarget?: CaptureTarget; moneyFlowVisualEffects?: boolean; moneyFlowCollectorsEnabled?: boolean; moneyFlowCollectorQuality?: 'low' | 'medium' | 'high'; diagnostics?: boolean; }
+export interface Options { mode: 'live' | 'demo'; matchId?: number; mockFlow?: Partial<Record<Side, MoneyFlowHistoryBatch[]>>; culture?: string; labels: Record<string,string>; reducedMotion?: boolean; battleDurationMs?: number; crushingDifference?: number; finaleFreezeTimeoutMs?: number; socialCapture?: boolean; videoCapture?: boolean; arcadeTurboCapture?: boolean; arcadeTurboPreview?: boolean; arcadeTurboDensity?: Partial<ArcadeTurboDensityConfig>; shell?: boolean; autoplay?: boolean; localLogos?: Record<string,string>; captureTarget?: CaptureTarget; moneyFlowVisualEffects?: boolean; moneyFlowCollectorsEnabled?: boolean; moneyFlowCollectorQuality?: 'low' | 'medium' | 'high'; diagnostics?: boolean; }
 type RoundFreezeStatus = 'none' | 'pending' | 'finale' | 'resuming';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261213d';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261214a';
+const ARENA_WIDTH = 1280;
+const SHELL_ARENA_HEIGHT = 480;
+const SHELL_FIGHTER_GROUND = 374;
 const emptyCollectorThird = (): CollectorThirdMetrics => ({
     angelsStarted: 0,
     angelsCompleted: 0,
@@ -241,6 +246,11 @@ export class GameEngine {
     private captureSegmentEndMs = 0;
     private readonly captureClock = new MonotonicCaptureClock();
     private stadiumImage?: PhaserTypes.GameObjects.Image;
+    private stadiumLights?: PhaserTypes.GameObjects.Graphics;
+    private stadiumDrawn = false;
+    private backdropImage?: PhaserTypes.GameObjects.Image;
+    private activeBackdrop?: ArenaBackdrop;
+    private readonly matchBackdrop?: ArenaBackdrop;
     private stadiumTextureKey?: string;
     private readonly dashboardNodes = new Map<string, HTMLElement | null>();
     private demoIndex = 0;
@@ -354,6 +364,7 @@ export class GameEngine {
         }
         this.dashboard=this.controls.querySelector<HTMLElement>('[data-cb-shell]');
         this.shell=options.shell ?? !!this.dashboard;
+        this.matchBackdrop = this.shell ? getArenaBackdrop(options.matchId) : undefined;
         this.controlClick=(event:Event)=>{const button=(event.target as Element).closest<HTMLElement>('button[data-cb-action]');if(button)this.command(button.dataset.cbAction!);};
         this.controlInput=(event:Event)=>{const element=event.target as HTMLInputElement;if(element.dataset.cbAction)this.command(element.dataset.cbAction,Number(element.value));};
         this.controls.addEventListener('click',this.controlClick);this.controls.addEventListener('input',this.controlInput);
@@ -364,6 +375,7 @@ export class GameEngine {
             constructor() { super('CandleBattles'); }
             preload(): void {
                 this.load.on('loaderror',(file: PhaserTypes.Loader.File)=>{
+                    if (String(file.key).startsWith(ARENA_BACKDROP_PREFIX)) return;
                     // candle-finishers is optional: its absence only selects the
                     // modular.png fallback. Every other asset failure is fatal.
                     if (['candle-finishers', 'money-flow-collectors', 'money-flow-effects'].includes(String(file?.key))) {
@@ -373,6 +385,9 @@ export class GameEngine {
                     owner.readyReject(
                     new Error(`Candle Battles asset failed to load: ${String(file.key)} (${String(file.src)})`));
                 });
+                if (owner.matchBackdrop) {
+                    this.load.image(arenaBackdropKey(owner.matchBackdrop), arenaBackdropUrl(owner.matchBackdrop));
+                }
                 if (owner.isCaptureCanvasSurface || owner.options.socialCapture)
                     this.load.atlas('modular', '/games/candle-battles/assets/modular-v2.png', '/games/candle-battles/assets/modular-v2.json');
                 else
@@ -390,7 +405,7 @@ export class GameEngine {
             create(): void { owner.setup(this); }
             update(_time: number, delta: number): void { if (owner.captureManualStepping) return; owner.update(delta); }
         }
-        this.game = new Phaser.Game({ type: this.isCaptureCanvasSurface ? Phaser.CANVAS : Phaser.AUTO, parent: host, width:1280, height:this.shell?480:800,
+        this.game = new Phaser.Game({ type: this.isCaptureCanvasSurface ? Phaser.CANVAS : Phaser.AUTO, parent: host, width:ARENA_WIDTH, height:this.shell?SHELL_ARENA_HEIGHT:800,
             backgroundColor:'#101722', transparent:false, antialias:false,
             scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},
             render:{preserveDrawingBuffer:!!this.isCaptureCanvasSurface}, audio:{noAudio:true}, scene:BattleScene,
@@ -427,7 +442,10 @@ export class GameEngine {
         if (this.disposed) return;
         this.scene = scene;
         this.scenery = scene.add.graphics(); this.grid = scene.add.graphics();
-        if (this.shell) this.drawStadium();
+        if (this.shell) {
+            this.showArenaBackdrop(scene, this.matchBackdrop);
+            this.setupBackdropSelector(scene);
+        }
         else {
         const g = this.scenery;
         g.fillGradientStyle(0x182430,0x182430,0x080e16,0x080e16).fillRect(0,0,1280,800);
@@ -475,13 +493,6 @@ export class GameEngine {
         this.createMoneyFlowPanels();
         if (this.shell) {
             this.left.root.setDepth(2); this.right.root.setDepth(2);
-            if (!this.stadiumImage) {
-                for (const side of ['left','right'] as const) {
-                    const x = side === 'left' ? 97 : 1183;
-                    const color = side === 'left' ? 0xb8ff00 : 0x31d3d0;
-                    scene.add.graphics().fillStyle(color,.11).fillCircle(x,237,51).setDepth(.4);
-                }
-            }
         }
         this.left.setReducedMotion(this.reduced); this.right.setReducedMotion(this.reduced);
         if (this.shell) { this.left.setPresentationScale(1.55); this.right.setPresentationScale(1.55); }
@@ -556,6 +567,65 @@ export class GameEngine {
             }
         }
     }
+    private showArenaBackdrop(scene: PhaserTypes.Scene, requested?: ArenaBackdrop): void {
+        const previous = this.activeBackdrop;
+        const key = requested && arenaBackdropKey(requested);
+        if (requested && key && scene.textures.exists(key)) {
+            if (this.backdropImage) this.backdropImage.setTexture(key);
+            else this.backdropImage = scene.add.image(0, 0, key).setOrigin(0).setDepth(-1);
+            const image = this.backdropImage;
+            const scale = Math.max(ARENA_WIDTH / image.width, SHELL_ARENA_HEIGHT / image.height);
+            const width = image.width * scale;
+            const height = image.height * scale;
+            // Crop away excess ceiling/floor while keeping the standing plane under the fighters.
+            const top = Math.max(SHELL_ARENA_HEIGHT - height, Math.min(0, SHELL_FIGHTER_GROUND - height * requested.floor));
+            image.setScale(scale).setPosition((ARENA_WIDTH - width) / 2, top);
+            this.activeBackdrop = requested;
+        } else {
+            this.backdropImage?.destroy();
+            this.backdropImage = undefined;
+            this.activeBackdrop = undefined;
+            if (!this.stadiumDrawn) {
+                this.drawStadium();
+                this.stadiumDrawn = true;
+            }
+        }
+        const original = !this.activeBackdrop;
+        this.scenery?.setVisible(original);
+        this.stadiumImage?.setVisible(original);
+        this.stadiumLights?.setVisible(original);
+        this.host.dataset.arenaBackdrop = this.activeBackdrop?.id ?? ORIGINAL_ARENA;
+        if (previous && previous !== this.activeBackdrop) scene.textures.remove(arenaBackdropKey(previous));
+    }
+
+    private setupBackdropSelector(scene: PhaserTypes.Scene): void {
+        const select = this.controls.querySelector<HTMLSelectElement>('[data-cb-arena-preview]');
+        if (!select) return;
+
+        select.replaceChildren(new Option('Automatic', ''), new Option('Original', ORIGINAL_ARENA),
+            ...ARENA_BACKDROPS.map(backdrop => new Option(backdrop.label, backdrop.id)));
+        select.disabled = false;
+        const changeBackdrop = (): void => {
+            const backdrop = select.value === ''
+                ? this.matchBackdrop
+                : ARENA_BACKDROPS.find(candidate => candidate.id === select.value);
+            if (!backdrop || scene.textures.exists(arenaBackdropKey(backdrop))) {
+                this.showArenaBackdrop(scene, backdrop);
+                return;
+            }
+            select.disabled = true;
+            scene.load.once('complete', () => {
+                if (this.disposed) return;
+                this.showArenaBackdrop(scene, backdrop);
+                select.disabled = false;
+            });
+            scene.load.image(arenaBackdropKey(backdrop), arenaBackdropUrl(backdrop));
+            scene.load.start();
+        };
+        select.addEventListener('change', changeBackdrop);
+        this.onDispose(() => select.removeEventListener('change', changeBackdrop));
+    }
+
     private drawStadium(): void {
         if (this.isCaptureCanvasSurface && this.drawCachedStadium()) return;
         const g=this.scenery!;
@@ -581,6 +651,9 @@ export class GameEngine {
         g.lineStyle(2,0x416179,.4).lineBetween(0,345,1280,345);
         for(let i=-6;i<=6;i++)g.lineStyle(2,0x2786a4,.22).lineBetween(640+i*60,345,640+i*150,480);
         for(let y=365;y<480;y+=28)g.lineStyle(1,0x2786a4,.28).lineBetween(0,y,1280,y);
+        this.stadiumLights = this.scene!.add.graphics().setDepth(.4);
+        this.stadiumLights.fillStyle(0xb8ff00, .11).fillCircle(97, 237, 51);
+        this.stadiumLights.fillStyle(0x31d3d0, .11).fillCircle(1183, 237, 51);
         g.fillStyle(0xb8ff00,.08).fillEllipse(320,410,440,80);
         g.fillStyle(0x31d3d0,.09).fillEllipse(960,410,440,80);
         g.lineStyle(4,0xb8ff00,.55).lineBetween(25,355,180,355);
@@ -748,7 +821,7 @@ export class GameEngine {
 
         tex.refresh();
         this.stadiumTextureKey = key;
-        this.stadiumImage = this.scene.add.image(640, 240, key).setDepth(0);
+        this.stadiumImage = this.scene.add.image(640, 240, key).setDepth(-1);
         return true;
     }
     private resetArcadeTurboCollectorsByThird(): void {
@@ -3566,6 +3639,6 @@ export class GameEngine {
         canvas?.remove();
         this.history=[];this.market.clear();this.clock.clear();this.effects=[];this.hud.clear();
         this.logos.clear();this.logoFallbacks.clear();this.logoSymbols.clear();this.loadingLogos.clear();this.ownedLogoTextures.clear();
-        this.scene=undefined;delete this.host.dataset.ready;
+        this.scene=undefined;delete this.host.dataset.ready;delete this.host.dataset.arenaBackdrop;
     }
 }

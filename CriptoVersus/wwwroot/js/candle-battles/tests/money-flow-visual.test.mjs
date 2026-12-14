@@ -388,7 +388,7 @@ const hostSource = readFileSync(
   fileURLToPath(new URL('../../../../Components/Shared/CandleBattlesHost.razor', import.meta.url)),
   'utf-8',
 );
-const hostRevisionMatch = hostSource.match(/HostEnvironment\.IsDevelopment\(\) \? "([0-9a-z]+)"/);
+const hostRevisionMatch = hostSource.match(/const string revision = "([0-9a-z]+)";/);
 assert.ok(hostRevisionMatch, 'CandleBattlesHost.razor must reference a versioned Candle Battles bundle');
 const activeRevision = hostRevisionMatch[1];
 

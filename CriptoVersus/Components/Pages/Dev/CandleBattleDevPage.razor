@@ -13,7 +13,7 @@
             <span>Fictional match @_matchId · @_culture</span>
         </nav>
         <CandleBattleDevPanel Engine="_host" ActiveMatchId="_matchId" Culture="@_culture" Failure="@_failure" />
-        <CandleBattlesHost @key="_matchId" @ref="_host" MatchId="_matchId" Culture="@_culture" ManualTimeline="true" OnFailure="OnFailureAsync" />
+        <CandleBattlesHost @key="_matchId" @ref="_host" MatchId="_matchId" Culture="@_culture" ManualTimeline="true" ShowArenaBackdropPreview="true" OnFailure="OnFailureAsync" />
     </div>
 </CandleBattleDevGate>
 

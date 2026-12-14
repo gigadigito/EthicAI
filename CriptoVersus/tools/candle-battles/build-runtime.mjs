@@ -11,10 +11,9 @@ await writeFile(new URL('wwwroot/js/dist/candle-battles/package.json', root), JS
 // Browser ESM caches each relative import independently. Publish immutable file
 // names because the production CDN does not vary static assets by query string.
 // Keep this revision in sync with CandleBattlesHost.razor.
-// Sandbox candidate. The Blazor host stays pinned until visual approval.
-const revision = '20261213d';
+const revision = '20261214a';
 const modules = new URL('wwwroot/js/dist/candle-battles/', root);
-const runtimeFiles = ['audio.js', 'model.js', 'combat-animations.js', 'character-behavior-controller.js', 'capture-clock.js', 'renderer.js', 'dialogue.js', 'game.js', 'money-flow.js', 'money-flow-visual.js',
+const runtimeFiles = ['arena-backdrops.js', 'audio.js', 'model.js', 'combat-animations.js', 'character-behavior-controller.js', 'capture-clock.js', 'renderer.js', 'dialogue.js', 'game.js', 'money-flow.js', 'money-flow-visual.js',
     'money-flow-collectors.js', 'money-flow-collector-renderer.js', 'money-flow-effects-renderer.js',
     'arcade-turbo-money-flow.js', 'arcade-turbo-audio.js',
     'dialogue-catalog.js', 'dialogue-engine.js', 'dialogue-phrases-pt.js', 'dialogue-phrases-en.js',

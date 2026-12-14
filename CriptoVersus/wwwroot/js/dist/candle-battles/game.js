@@ -1,16 +1,20 @@
-import { MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js?v=20261213d';
-import { impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js?v=20261213d';
-import { CandleRenderer } from './renderer.js?v=20261213d';
-import { AudioManager } from './audio.js?v=20261213d';
-import { DialogueClock, lineDuration, mouthAt, speechBeats } from './dialogue.js?v=20261213d';
-import { CandleBattleDialogueEngine } from './dialogue-engine.js?v=20261213d';
-import { MoneyFlowController, formatMoneyFlowAmount } from './money-flow-visual.js?v=20261213d';
-import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261213d';
-import { CandleCharacterBehaviorController } from './character-behavior-controller.js?v=20261213d';
-import { MonotonicCaptureClock } from './capture-clock.js?v=20261213d';
-import { HistoricalMoneyFlowStream, historyBatchToMoneyFlowBatch, normalizeArcadeTurboDensity, } from './arcade-turbo-money-flow.js?v=20261213d';
-import { ArcadeTurboAudioTimeline, ArcadeTurboWebAudioPreview, } from './arcade-turbo-audio.js?v=20261213d';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261213d';
+import { ARENA_BACKDROPS, ARENA_BACKDROP_PREFIX, ORIGINAL_ARENA, arenaBackdropKey, arenaBackdropUrl, getArenaBackdrop } from './arena-backdrops.js?v=20261214a';
+import { MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js?v=20261214a';
+import { impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js?v=20261214a';
+import { CandleRenderer } from './renderer.js?v=20261214a';
+import { AudioManager } from './audio.js?v=20261214a';
+import { DialogueClock, lineDuration, mouthAt, speechBeats } from './dialogue.js?v=20261214a';
+import { CandleBattleDialogueEngine } from './dialogue-engine.js?v=20261214a';
+import { MoneyFlowController, formatMoneyFlowAmount } from './money-flow-visual.js?v=20261214a';
+import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261214a';
+import { CandleCharacterBehaviorController } from './character-behavior-controller.js?v=20261214a';
+import { MonotonicCaptureClock } from './capture-clock.js?v=20261214a';
+import { HistoricalMoneyFlowStream, historyBatchToMoneyFlowBatch, normalizeArcadeTurboDensity, } from './arcade-turbo-money-flow.js?v=20261214a';
+import { ArcadeTurboAudioTimeline, ArcadeTurboWebAudioPreview, } from './arcade-turbo-audio.js?v=20261214a';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261214a';
+const ARENA_WIDTH = 1280;
+const SHELL_ARENA_HEIGHT = 480;
+const SHELL_FIGHTER_GROUND = 374;
 const emptyCollectorThird = () => ({
     angelsStarted: 0,
     angelsCompleted: 0,
@@ -161,6 +165,7 @@ export class GameEngine {
         this.captureStepped = false;
         this.captureSegmentEndMs = 0;
         this.captureClock = new MonotonicCaptureClock();
+        this.stadiumDrawn = false;
         this.dashboardNodes = new Map();
         this.demoIndex = 0;
         this.demoElapsed = 0;
@@ -245,6 +250,7 @@ export class GameEngine {
         }
         this.dashboard = this.controls.querySelector('[data-cb-shell]');
         this.shell = options.shell ?? !!this.dashboard;
+        this.matchBackdrop = this.shell ? getArenaBackdrop(options.matchId) : undefined;
         this.controlClick = (event) => { const button = event.target.closest('button[data-cb-action]'); if (button)
             this.command(button.dataset.cbAction); };
         this.controlInput = (event) => { const element = event.target; if (element.dataset.cbAction)
@@ -258,6 +264,8 @@ export class GameEngine {
             constructor() { super('CandleBattles'); }
             preload() {
                 this.load.on('loaderror', (file) => {
+                    if (String(file.key).startsWith(ARENA_BACKDROP_PREFIX))
+                        return;
                     // candle-finishers is optional: its absence only selects the
                     // modular.png fallback. Every other asset failure is fatal.
                     if (['candle-finishers', 'money-flow-collectors', 'money-flow-effects'].includes(String(file?.key))) {
@@ -266,6 +274,9 @@ export class GameEngine {
                     }
                     owner.readyReject(new Error(`Candle Battles asset failed to load: ${String(file.key)} (${String(file.src)})`));
                 });
+                if (owner.matchBackdrop) {
+                    this.load.image(arenaBackdropKey(owner.matchBackdrop), arenaBackdropUrl(owner.matchBackdrop));
+                }
                 if (owner.isCaptureCanvasSurface || owner.options.socialCapture)
                     this.load.atlas('modular', '/games/candle-battles/assets/modular-v2.png', '/games/candle-battles/assets/modular-v2.json');
                 else
@@ -284,7 +295,7 @@ export class GameEngine {
             update(_time, delta) { if (owner.captureManualStepping)
                 return; owner.update(delta); }
         }
-        this.game = new Phaser.Game({ type: this.isCaptureCanvasSurface ? Phaser.CANVAS : Phaser.AUTO, parent: host, width: 1280, height: this.shell ? 480 : 800,
+        this.game = new Phaser.Game({ type: this.isCaptureCanvasSurface ? Phaser.CANVAS : Phaser.AUTO, parent: host, width: ARENA_WIDTH, height: this.shell ? SHELL_ARENA_HEIGHT : 800,
             backgroundColor: '#101722', transparent: false, antialias: false,
             scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
             render: { preserveDrawingBuffer: !!this.isCaptureCanvasSurface }, audio: { noAudio: true }, scene: BattleScene,
@@ -333,8 +344,10 @@ export class GameEngine {
         this.scene = scene;
         this.scenery = scene.add.graphics();
         this.grid = scene.add.graphics();
-        if (this.shell)
-            this.drawStadium();
+        if (this.shell) {
+            this.showArenaBackdrop(scene, this.matchBackdrop);
+            this.setupBackdropSelector(scene);
+        }
         else {
             const g = this.scenery;
             g.fillGradientStyle(0x182430, 0x182430, 0x080e16, 0x080e16).fillRect(0, 0, 1280, 800);
@@ -390,13 +403,6 @@ export class GameEngine {
         if (this.shell) {
             this.left.root.setDepth(2);
             this.right.root.setDepth(2);
-            if (!this.stadiumImage) {
-                for (const side of ['left', 'right']) {
-                    const x = side === 'left' ? 97 : 1183;
-                    const color = side === 'left' ? 0xb8ff00 : 0x31d3d0;
-                    scene.add.graphics().fillStyle(color, .11).fillCircle(x, 237, 51).setDepth(.4);
-                }
-            }
         }
         this.left.setReducedMotion(this.reduced);
         this.right.setReducedMotion(this.reduced);
@@ -487,6 +493,67 @@ export class GameEngine {
             }
         }
     }
+    showArenaBackdrop(scene, requested) {
+        const previous = this.activeBackdrop;
+        const key = requested && arenaBackdropKey(requested);
+        if (requested && key && scene.textures.exists(key)) {
+            if (this.backdropImage)
+                this.backdropImage.setTexture(key);
+            else
+                this.backdropImage = scene.add.image(0, 0, key).setOrigin(0).setDepth(-1);
+            const image = this.backdropImage;
+            const scale = Math.max(ARENA_WIDTH / image.width, SHELL_ARENA_HEIGHT / image.height);
+            const width = image.width * scale;
+            const height = image.height * scale;
+            // Crop away excess ceiling/floor while keeping the standing plane under the fighters.
+            const top = Math.max(SHELL_ARENA_HEIGHT - height, Math.min(0, SHELL_FIGHTER_GROUND - height * requested.floor));
+            image.setScale(scale).setPosition((ARENA_WIDTH - width) / 2, top);
+            this.activeBackdrop = requested;
+        }
+        else {
+            this.backdropImage?.destroy();
+            this.backdropImage = undefined;
+            this.activeBackdrop = undefined;
+            if (!this.stadiumDrawn) {
+                this.drawStadium();
+                this.stadiumDrawn = true;
+            }
+        }
+        const original = !this.activeBackdrop;
+        this.scenery?.setVisible(original);
+        this.stadiumImage?.setVisible(original);
+        this.stadiumLights?.setVisible(original);
+        this.host.dataset.arenaBackdrop = this.activeBackdrop?.id ?? ORIGINAL_ARENA;
+        if (previous && previous !== this.activeBackdrop)
+            scene.textures.remove(arenaBackdropKey(previous));
+    }
+    setupBackdropSelector(scene) {
+        const select = this.controls.querySelector('[data-cb-arena-preview]');
+        if (!select)
+            return;
+        select.replaceChildren(new Option('Automatic', ''), new Option('Original', ORIGINAL_ARENA), ...ARENA_BACKDROPS.map(backdrop => new Option(backdrop.label, backdrop.id)));
+        select.disabled = false;
+        const changeBackdrop = () => {
+            const backdrop = select.value === ''
+                ? this.matchBackdrop
+                : ARENA_BACKDROPS.find(candidate => candidate.id === select.value);
+            if (!backdrop || scene.textures.exists(arenaBackdropKey(backdrop))) {
+                this.showArenaBackdrop(scene, backdrop);
+                return;
+            }
+            select.disabled = true;
+            scene.load.once('complete', () => {
+                if (this.disposed)
+                    return;
+                this.showArenaBackdrop(scene, backdrop);
+                select.disabled = false;
+            });
+            scene.load.image(arenaBackdropKey(backdrop), arenaBackdropUrl(backdrop));
+            scene.load.start();
+        };
+        select.addEventListener('change', changeBackdrop);
+        this.onDispose(() => select.removeEventListener('change', changeBackdrop));
+    }
     drawStadium() {
         if (this.isCaptureCanvasSurface && this.drawCachedStadium())
             return;
@@ -515,6 +582,9 @@ export class GameEngine {
             g.lineStyle(2, 0x2786a4, .22).lineBetween(640 + i * 60, 345, 640 + i * 150, 480);
         for (let y = 365; y < 480; y += 28)
             g.lineStyle(1, 0x2786a4, .28).lineBetween(0, y, 1280, y);
+        this.stadiumLights = this.scene.add.graphics().setDepth(.4);
+        this.stadiumLights.fillStyle(0xb8ff00, .11).fillCircle(97, 237, 51);
+        this.stadiumLights.fillStyle(0x31d3d0, .11).fillCircle(1183, 237, 51);
         g.fillStyle(0xb8ff00, .08).fillEllipse(320, 410, 440, 80);
         g.fillStyle(0x31d3d0, .09).fillEllipse(960, 410, 440, 80);
         g.lineStyle(4, 0xb8ff00, .55).lineBetween(25, 355, 180, 355);
@@ -665,7 +735,7 @@ export class GameEngine {
         }
         tex.refresh();
         this.stadiumTextureKey = key;
-        this.stadiumImage = this.scene.add.image(640, 240, key).setDepth(0);
+        this.stadiumImage = this.scene.add.image(640, 240, key).setDepth(-1);
         return true;
     }
     resetArcadeTurboCollectorsByThird() {
@@ -4027,5 +4097,6 @@ export class GameEngine {
         this.ownedLogoTextures.clear();
         this.scene = undefined;
         delete this.host.dataset.ready;
+        delete this.host.dataset.arenaBackdrop;
     }
 }

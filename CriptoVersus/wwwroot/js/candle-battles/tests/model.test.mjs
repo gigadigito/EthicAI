@@ -4,6 +4,18 @@ import { readFileSync } from 'node:fs';
 import { demoRound, project, interpolate, sharedRange, MarketHeartbeat, BattleClock, TerritoryManager, BattleStateMachine, FinaleStateMachine, validCandle, candleDirection, candleChangePercent, combatAdvantage, combatFrame, fighterAnimationForPhase, resolveFinalePose, resolveRoundResultPose, matchWindow, roundInMatch, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, MATCH_DURATION, PERIOD, FINALE_PHASES, FINALE_DURATIONS, FINALE_TOTAL_MS } from '../../dist/candle-battles/model.js';
 import { registerFighterAnimations, registerFinisherAnimations, finisherFrameName, finisherAnimationKey, FINISHER_FRAME_COUNTS, FINISHER_CAPTURE_FRAMES, OVERLAY_FRAMES, OVERLAY_ANCHORS, OVERLAY_SCALES, OVERLAY_KINDS } from '../../dist/candle-battles/renderer.js';
 import { DialogueClock, dialogueLines, finalLines } from '../../dist/candle-battles/dialogue.js';
+import { ARENA_BACKDROPS, getArenaBackdrop } from '../../dist/candle-battles/arena-backdrops.js';
+
+test('arena rotation is stable by match ID and includes the original backdrop', () => {
+    const expected = ['bulkhead', 'tunnel', 'launch-bay', 'reactor', 'observation-deck', 'ring', 'gantry', 'dome', undefined];
+    assert.deepEqual(expected.map((_, index) => getArenaBackdrop(index + 1)?.id), expected);
+    const matchId = 910005;
+    const selected = getArenaBackdrop(matchId);
+    assert.notEqual(selected, getArenaBackdrop(matchId + 1));
+    assert.equal(getArenaBackdrop(matchId), selected);
+    for (const id of [undefined, 0, -1, 1.5, NaN]) assert.equal(getArenaBackdrop(id), undefined);
+    assert.ok(ARENA_BACKDROPS.every(backdrop => backdrop.floor > 0 && backdrop.floor < 1));
+});
 
 test('five-minute clock joins an existing candle and resets without a confirmed round', () => {
     const start = Date.UTC(2026, 0, 1, 0, 1);

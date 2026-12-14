@@ -93,6 +93,12 @@ else
             <div class="candle-battles__final" data-cb="finalPanel" hidden><div><small>@T("matchFinished")</small><h2 data-cb="champion">—</h2><strong data-cb="finalScore">—</strong><p data-cb="finalDetails"></p>@if (!IsArcadeTurbo && !HidePlaybackControls) { <button type="button" data-cb-action="replay">@T("watchReplay")</button> }</div></div>
         }
     </div>
+    @if (ShowArenaBackdropPreview)
+    {
+        <div class="candle-battles__controls" style="padding:8px 12px">
+            <label>Arena <select data-cb-arena-preview disabled><option>Automatic</option></select></label>
+        </div>
+    }
     <div class="candle-battles__bottom" data-cb-shell-bottom>
         @if (!IsVideoCaptureCinematic)
         {
@@ -135,6 +141,7 @@ else
     [Parameter] public int MatchId { get; set; }
     [Parameter] public string Culture { get; set; } = "en";
     [Parameter] public bool HidePlaybackControls { get; set; }
+    [Parameter] public bool ShowArenaBackdropPreview { get; set; }
     [Parameter] public bool SocialCapture { get; set; }
     [Parameter] public bool VideoCapture { get; set; }
     [Parameter] public bool ArcadeTurboCapture { get; set; }
@@ -214,14 +221,16 @@ else
     private async Task InitializeAsync()
     {
         var stage = "module_import";
+        const string revision = "20261214a";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261213d.js");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", $"/js/dist/candle-battles/game.{revision}.js");
             stage = "renderer_initialization";
             _engine ??= await _module.InvokeAsync<IJSObjectReference>("create", _canvas,
                 new
                 {
                     mode = MatchId == 0 ? "demo" : "live",
+                    matchId = MatchId,
                     culture = Culture,
                     labels = LabelKeys.ToDictionary(k => k, T),
                     battleDurationMs = Math.Clamp(Config.GetValue("CandleBattles:AnimationDurationMs", 3800), 3000, 5000),
@@ -243,7 +252,7 @@ else
                         : new { round = CaptureRound, phase = CapturePhase }
                 });
             if (IsMoneyFlowEnabled && !SocialCapture && !IsCaptureChromeHidden)
-                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261213d.js");
+                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", $"/js/dist/candle-battles/money-flow.{revision}.js");
             if (_disposed) return;
             _failed = false; _lastFailure = null;
             if (MatchId > 0)

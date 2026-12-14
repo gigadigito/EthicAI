@@ -40,6 +40,7 @@ const MIME_TYPES = {
     '.css': 'text/css; charset=utf-8',
     '.json': 'application/json; charset=utf-8',
     '.png': 'image/png',
+    '.webp': 'image/webp',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.svg': 'image/svg+xml',
@@ -447,7 +448,7 @@ async function main() {
 
         await page.goto(`${baseUrl}/__arcade-turbo-host.html`, { waitUntil: 'load' });
         await page.evaluate(async ({ feed, officialMatch, moneyFlowHistory, providedLogos, culture }) => {
-            const mod = await import('/js/dist/candle-battles/game.20261205a.js');
+            const mod = await import('/js/dist/candle-battles/game.20261214a.js');
             const mkSvg = (bg, label) => 'data:image/svg+xml;base64,' + btoa(
                 `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="${bg}"/><text x="32" y="39" font-size="18" font-family="sans-serif" font-weight="bold" fill="#06101c" text-anchor="middle">${label.slice(0, 5)}</text></svg>`
             );
@@ -459,6 +460,7 @@ async function main() {
             };
             window.engine = await mod.create(document.querySelector('#arena'), {
                 mode: 'live',
+                matchId: feed.matchId,
                 culture,
                 reducedMotion: false,
                 autoplay: false,

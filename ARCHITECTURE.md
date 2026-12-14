@@ -940,6 +940,13 @@ logos on the floor) and freezes one deterministic frame through
 `CandleRenderer.freezePose` and emitting `candle-battles-capture-frozen`. Once
 frozen the engine ignores further feeds so the captured frame cannot move.
 
+The host passes `MatchId` at Phaser startup so the live arena, replay and video
+capture select the same backdrop before rendering. `arena-backdrops.ts` owns the
+rotations and the standing plane for each WebP. Add future rotations with a
+new first eligible match ID and preserve the earlier entries. An unavailable
+backdrop uses the original procedural arena. The Development mock sandbox can
+preview any backdrop without resetting the fight.
+
 The capture readiness contract is
 `#candle-battle-social-capture[data-social-ready="true"]`, produced by
 `watchCaptureReadiness` in `wwwroot/js/candleBattleSocial.mjs` after fonts,
