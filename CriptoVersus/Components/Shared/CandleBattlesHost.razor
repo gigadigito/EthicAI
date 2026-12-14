@@ -224,7 +224,7 @@ else
         const string revision = "20261214a";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", $"/js/dist/candle-battles/game.{revision}.js");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", $"/js/dist/candle-battles/game.{revision}.js?v={revision}");
             stage = "renderer_initialization";
             _engine ??= await _module.InvokeAsync<IJSObjectReference>("create", _canvas,
                 new
