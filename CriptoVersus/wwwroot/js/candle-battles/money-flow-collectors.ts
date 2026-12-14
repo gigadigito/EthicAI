@@ -678,7 +678,13 @@ export class CollectorController {
             const masked = cycle.state === 'demon-emerge' || cycle.state === 'demon-descend' || cycle.state === 'demon-disappear';
             this.renderer?.setPortal(cycle.id, cycle.portalX, groundY, true, masked, closing);
         }
-        this.renderer?.setPosition(cycle.id, cycle.x, cycle.y, direction);
+        // Secondary motion is visual only. Stop before contact to preserve hand alignment.
+        const airborne = cycle.state === 'angel-fly-empty' || cycle.state === 'angel-approach';
+        const stride = cycle.state === 'demon-approach';
+        const lift = this.reducedMotion || this.quality === 'low' ? 0
+            : airborne ? 3 * Math.sin(cycle.age / 135)
+            : stride ? -2 * Math.abs(Math.sin(cycle.age / 80)) : 0;
+        this.renderer?.setPosition(cycle.id, cycle.x, cycle.y + lift, direction);
         if (this.deterministicFrames) {
             this.renderer?.syncDeterministicFrame(cycle.id, cycle.state, cycle.stateAge, cycle.portalAge, direction);
         }

@@ -519,6 +519,37 @@ export function frameAt(plan: CombatStatePlan, timeMs: number): number {
     return start + (step % length);
 }
 
+// Atlas pose numbers follow the rows of fighters-v2.png. The same beat
+// drives both the contact drawing and the local weight transfer.
+export function strikePhase(plan: CombatStatePlan, age: number): number {
+    const progress = Math.max(0, Math.min(1, age / Math.max(1, plan.durationMs)));
+    return plan.state === 'combat_combo' && progress < 1 ? (progress * 3) % 1 : progress;
+}
+
+export function combatPose(plan: CombatStatePlan, age: number, frozen: boolean): number {
+    const state = plan.state;
+    if (combatStateKind(state) === 'attack') {
+        const p = frozen ? .45 : strikePhase(plan, age);
+        const uppercut = state === 'combat_counter' || (state === 'combat_combo' && age >= plan.durationMs * 2 / 3);
+        if (p < .19) return 2;
+        if (p < .33 || (p >= .61 && p < .77)) return 3;
+        return p < .61 ? (uppercut ? 5 : 4) : 1;
+    }
+    switch (state) {
+        case 'combat_hit_heavy': case 'combat_pushback': case 'combat_hit_light':
+        case 'surprised': case 'combat_dodge':
+            return frozen || age < plan.durationMs * .68 ? 6 : 1;
+        case 'combat_recover': return age < 180 && !frozen ? 2 : 0;
+        case 'exhausted_idle': return 2;
+        case 'combat_guard': case 'ready_stance': case 'nervous_idle':
+            return !frozen && age % (state === 'nervous_idle' ? 660 : 1450) < 190 ? 0 : 1;
+        case 'combat_block': return !frozen && age > 90 && age < 225 ? 2 : 1;
+        case 'comeback': return !frozen && age < 330 ? 2 : 1;
+        case 'combat_idle': case 'confident_idle': return 0;
+        default: return 1;
+    }
+}
+
 export interface CombatTransform {
     x: number;
     y: number;

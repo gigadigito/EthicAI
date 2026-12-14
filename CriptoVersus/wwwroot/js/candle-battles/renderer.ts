@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import { Candle, CombatMotion, FighterAnimation, FinisherAnimation, FinalRole, Geometry, Phase, ResolvedFinalePose, Side, TEAM, OUTLINE, candleDirection, fighterAnimationForPhase, project, interpolate, resolveRoundResultPose, ROUND_RESULT_RETURN_MS } from './model.js';
-import { CombatStateName, CombatStatePlan, ImpactFxKind, frameAt, transformAt } from './combat-animations.js';
+import { CombatStateName, CombatStatePlan, ImpactFxKind, combatPose, combatStateKind, strikePhase, transformAt } from './combat-animations.js';
 import { buildMoneyFlowAnchors } from './money-flow-collectors.js';
 import type { MoneyFlowAnchors } from './money-flow-collectors.js';
 import type { LocomotionState } from './character-behavior-controller.js';
@@ -20,6 +20,10 @@ const ACTION_FRAME_COUNTS: Record<Exclude<FighterAnimation, 'idle'>, number> = {
 
 const fighterFrame = (side: Side, direction: FighterDirection, action: FighterAnimation, frame: number): string =>
     `fighter-${side}-${direction}-${action}-${Math.max(1, frame)}`;
+
+const poseFrames = ['idle-1', 'punch-4', 'punch-1', 'punch-2', 'punch-3', 'punch-6', 'recover-1'] as const;
+const poseFrame = (side: Side, plan: CombatStatePlan, age: number, frozen: boolean) =>
+    'fighter-' + side + '-neutral-' + poseFrames[combatPose(plan, age, frozen)];
 
 const animationKey = (side: Side, direction: FighterDirection, action: FighterAnimation): string =>
     `candle-${side}-${direction}-${action}`;
@@ -174,11 +178,41 @@ export function registerFighterAnimations(scene: Phaser.Scene): void {
     }
 }
 
+// Mouth centres in the unmirrored 200px cells, with the local face tilt.
+// Resolve once per frame name, outside the render loop.
+const lips: Record<string, readonly [number, number, number]> = {};
+const faces = [
+    [108,146,0], [108,146,0], [114,160,.28], [108,148,0], [109,149,0],
+    [103,137,-.32], [94,135,-.32], [109,141,0], [107,171,.22]
+] as const;
+for (const side of ['left','right'] as const) {
+    const register = (action: string, poses: number[]) => poses.forEach((pose, i) => {
+        lips[action + '-' + (i + 1)] = faces[pose];
+    });
+    const base = 'fighter-' + side + '-neutral-';
+    register(base + 'idle', [0]);
+    register(base + 'punch', [2,3,4,1,3,5]);
+    register(base + 'recover', [6,7,0]);
+    register(base + 'break', [6]);
+    for (let i = 0; i < 8; i++)
+        lips[base + 'run-' + (i + 1)] = [108, 146 - Math.round(3 * Math.sin(i * Math.PI / 4) ** 2), 0];
+    const end = 'finisher-' + side + '-';
+    register(end + 'attack', [2,3,4,3]);
+    register(end + 'charge', [1,2,1]);
+    register(end + 'hurt-stagger', [6,6,2]);
+    register(end + 'dizzy', [6,2,6]);
+    register(end + 'knockout', [6,6,2,8]);
+    register(end + 'defeated-idle', [8,8]);
+    register(end + 'victory-loop', [7,7,7]);
+}
+
 export class CandleRenderer {
     readonly root: Phaser.GameObjects.Container;
     private readonly body: Phaser.GameObjects.Graphics;
     private readonly aura: Phaser.GameObjects.Graphics;
     private readonly sprite: Phaser.GameObjects.Sprite;
+    private readonly mouth: Phaser.GameObjects.Graphics;
+    private aperture = 0;
     private readonly blinkLayer: Phaser.GameObjects.Graphics;
     private from?: Geometry;
     private target?: Geometry;
@@ -193,6 +227,8 @@ export class CandleRenderer {
     private draw = false;
     private outline = OUTLINE.neutral;
     private animation: FighterAnimation = 'idle';
+    private strideFrame = 0;
+    private strideLean = 0;
     private locomotion: LocomotionState = 'idle';
     private blinking = false;
     private combat: CombatMotion = { attack: 0, block: 0, dodge: 0, hit: 0, counter: 0, taunt: 0 };
@@ -230,11 +266,12 @@ export class CandleRenderer {
         this.aura = scene.add.graphics();
         this.body = scene.add.graphics();
         this.blinkLayer = scene.add.graphics();
+        this.mouth = scene.add.graphics().setVisible(false);
         this.aura.setY(-CANDLE_LIFT);
         this.body.setY(-CANDLE_LIFT);
         this.sprite = scene.add.sprite(0, 0, 'modular', fighterFrame(side, 'neutral', 'idle', 1));
         this.sprite.setOrigin(.5, 1);
-        this.root = scene.add.container(x, y, [this.aura, this.body, this.sprite, this.blinkLayer]);
+        this.root = scene.add.container(x, y, [this.aura, this.body, this.sprite, this.blinkLayer, this.mouth]);
         // Keep a neutral fighter visible while LIVE is waiting for the first
         // OHLC snapshot.  The direction remains neutral until setCandle()
         // receives real data, so this is only a visual idle placeholder.
@@ -254,7 +291,7 @@ export class CandleRenderer {
         this.direction = nextDirection;
         this.root.setVisible(true);
         if (immediate) this.visibleGeometry = { ...this.target };
-        if (!this.sprite.anims.isPlaying) this.playAnimation(true);
+        if (!this.sprite.anims.isPlaying && !this.finisher && !this.heldFrame && !this.ownsSpriteFrame) this.playAnimation(false);
     }
 
     setPose(phase: Phase, winner: boolean, draw = false): void {
@@ -350,7 +387,7 @@ export class CandleRenderer {
                 this.sprite.anims.stop();
                 this.syncFighterDeterministicFrame(0);
             } else {
-                this.sprite.anims.play(finisherAnimationKey(this.side, preferred), !pose.loop);
+                this.sprite.anims.play(finisherAnimationKey(this.side, preferred), !finisherChanged);
                 if (this.frozen) this.sprite.anims.pause();
             }
             return;
@@ -364,7 +401,7 @@ export class CandleRenderer {
         }
         this.heldFrame = fighterFrame(this.side, 'neutral', pose.animation, pose.holdFrame);
         this.sprite.anims.stop();
-        this.sprite.setFrame(this.heldFrame);
+        this.sprite.setTexture('modular', this.heldFrame);
     }
 
     /**
@@ -396,6 +433,7 @@ export class CandleRenderer {
     get overlayKinds(): OverlayKind[] { return this.overlays.map(entry => entry.kind); }
 
     resetPresentation(): void {
+        this.strideFrame = this.strideLean = 0;
         this.resultRole = undefined;
         this.resultHeldSince = undefined;
         this.combatPlan = undefined;
@@ -448,6 +486,31 @@ export class CandleRenderer {
 
     setCombatMotion(motion: CombatMotion): void { this.combat = { ...motion }; }
 
+    /** Sample the gait in floor pixels. Backpedalling reverses the same steps. */
+    moveTo(target: number, elapsed: number, intensity: number): void {
+        const facing = this.side === 'left' ? 1 : -1;
+        const limit = (.21 + .24 * intensity) * elapsed;
+        const dx = Math.max(-limit, Math.min(limit, target - this.root.x));
+        const wasWalking = this.strideFrame !== 0;
+        this.strideFrame = this.strideLean = 0;
+        if (this.frozen || this.finalState !== 'none') this.root.x = target;
+        else if (!this.resultRole && elapsed > 0) {
+            this.root.x += dx;
+            const speed = facing * dx / elapsed;
+            const striking = this.combatPlan && combatStateKind(this.combatPlan.state) === 'attack'
+                && this.phase !== 'APPROACHING' && this.phase !== 'SPAWNING';
+            if (Math.abs(speed) > .025 && !striking && !this.finisher) {
+                const distance = (this.root.x - (facing > 0 ? 330 : 950)) * facing;
+                const step = Math.round(distance / (5 * this.presentationScale));
+                this.strideFrame = ((step % 8) + 8) % 8 + 1;
+                this.strideLean = facing * speed * .18;
+                if (this.sprite.anims.isPlaying) this.sprite.anims.stop();
+            }
+        }
+        if (wasWalking && !this.strideFrame && !this.ownsSpriteFrame && !this.finisher && !this.heldFrame && !this.resultRole)
+            this.playAnimation(true);
+    }
+
     /** Applies the deterministic secondary movement layer when combat is idle. */
     setLocomotion(state: LocomotionState, blink = false): void {
         this.locomotion = state;
@@ -480,10 +543,10 @@ export class CandleRenderer {
      * is on screen so the cinematic keeps playing untouched.
      */
     setCombatPlan(plan: CombatStatePlan | null, elapsedMs = 0): boolean {
-        if (!plan) { this.combatPlan = undefined; this.combatStartedAt = 0; return false; }
+        if (!plan) { this.clearCombatPlan(); return false; }
         if (this.finalState !== 'none' || this.resultRole || this.finisher != null) return false;
         const restart = this.combatPlan?.state !== plan.state;
-        this.combatPlan = { ...plan, motion: { ...plan.motion }, fx: { ...plan.fx } };
+        this.combatPlan = plan;
         if (restart) {
             this.combatStartedAt = Number.isFinite(elapsedMs) ? elapsedMs : 0;
             // The combat beat owns the texture frame from here on.
@@ -558,6 +621,8 @@ export class CandleRenderer {
 
     setPresentationScale(scale: number): void {
         this.presentationScale = scale;
+        // Reserve the entire wick above the tallest pose in the enlarged shell.
+        this.body.setY(-Math.max(CANDLE_LIFT, 90 + 127 * scale + 8 - 185));
         // Keep the sprite on the presentation baseline immediately; otherwise
         // the fighter visibly resizes only at the first geometry update.
         this.sprite.setScale(scale);
@@ -581,7 +646,7 @@ export class CandleRenderer {
         const next: FighterAnimation = this.locomotion === 'idle' ? 'idle' : 'run';
         if (this.phase === 'FORMING_CANDLE' && next !== this.animation) { this.animation = next; this.playAnimation(true); }
         if (!this.target && !this.frozen) {
-            this.sprite.setPosition(Math.sin(time/900)*(.8+this.preparation*1.5),185+Math.sin(time/650)*(1.2+this.preparation*1.8));
+            this.sprite.setPosition(Math.sin(time/900)*(.8+this.preparation*1.5),185);
             this.sprite.setRotation(Math.sin(time/1150)*(0.012+this.preparation*.015));
         }
     }
@@ -600,8 +665,7 @@ export class CandleRenderer {
         }
         if (this.combatPlan) {
             // The combat beat already put a real frame on screen; hold it.
-            this.sprite.setTexture('modular',
-                fighterFrame(this.side, 'neutral', this.combatPlan.animation, this.combatPlan.captureFrame ?? this.combatPlan.frameWindow[0]));
+            this.sprite.setTexture('modular', poseFrame(this.side, this.combatPlan, 0, true));
             return;
         }
         const frames = this.animation === 'idle' ? 1 : ACTION_FRAME_COUNTS[this.animation as Exclude<FighterAnimation, 'idle'>];
@@ -643,6 +707,29 @@ export class CandleRenderer {
     get faceSize(): { width: number; height: number } { return { width: this.sprite.width, height: this.sprite.height }; }
     get outlineColor(): number { return OUTLINE[this.direction]; }
     get finalVisualState(): FinalFighterState { return this.finalState; }
+    // The sprite keeps its own animation. Only the lip pixels change.
+    speak(open: number, opacity = 1): void {
+        const anchor = open && !this.frozen ? lips[this.sprite.frame.name] : undefined;
+        if (!anchor) {
+            if (this.aperture) this.mouth.setVisible(false);
+            this.aperture = 0;
+            return;
+        }
+        const s = this.sprite;
+        const flip = s.flipX ? -1 : 1;
+        const x = (anchor[0] - 100) * s.scaleX * flip, y = (anchor[1] - 200) * s.scaleY;
+        const cos = Math.cos(s.rotation), sin = Math.sin(s.rotation);
+        this.mouth.setVisible(true).setAlpha(s.alpha * opacity)
+            .setPosition(s.x + x*cos - y*sin, s.y + x*sin + y*cos)
+            .setScale(s.scaleX * flip, s.scaleY).setRotation(s.rotation + anchor[2] * flip);
+        if (this.aperture === open) return;
+        this.aperture = open;
+        const h = open * 2 + 2;
+        this.mouth.clear().fillStyle(0x080b10).fillRect(-6,-1,12,h-1)
+            .fillRect(-4,-2,8,h+1).fillStyle(0xfff4dc).fillRect(-4,-1,8,1);
+        if (open > 1) this.mouth.fillStyle(0xf46a68).fillRect(-3,h-3,6,2);
+    }
+
     get speechAnchor(): { x: number; y: number } {
         // The atlas frame includes transparent padding above the illustrated face.
         return { x: this.speechAnchorX, y: this.speechAnchorY };
@@ -684,12 +771,12 @@ export class CandleRenderer {
         this.body.clear().lineStyle(6, 0x071317, 1).lineBetween(0, g.highY, 0, g.lowY);
         this.body.lineStyle(2, this.outline, 1).lineBetween(0, g.highY, 0, g.lowY);
         if (g.height > 0) {
-            this.body.fillStyle(color).fillRect(-24, g.top, 48, g.height);
-            this.body.fillStyle(0xffffff, .15).fillRect(-22, g.top, 10, g.height);
-            this.body.fillStyle(0x001015, .2).fillRect(14, g.top, 8, g.height);
-            this.body.lineStyle(2, this.outline).strokeRect(-24, g.top, 48, g.height);
-            if (g.height > 8) this.body.lineStyle(1, 0xf3fff3, .7).lineBetween(-20, g.top + 3, 19, g.top + 3);
-        } else this.body.lineStyle(2, this.outline).lineBetween(-24, g.top, 24, g.top);
+            this.body.fillStyle(color).fillRect(-15, g.top, 30, g.height);
+            this.body.fillStyle(0xffffff, .15).fillRect(-13, g.top, 6, g.height);
+            this.body.fillStyle(0x001015, .2).fillRect(8, g.top, 5, g.height);
+            this.body.lineStyle(2, this.outline).strokeRect(-15, g.top, 30, g.height);
+            if (g.height > 8) this.body.lineStyle(1, 0xf3fff3, .7).lineBetween(-12, g.top + 3, 12, g.top + 3);
+        } else this.body.lineStyle(2, this.outline).lineBetween(-15, g.top, 15, g.top);
 
         // Keep the OHLC body crisp and isolated from the illustrated fighter.
         // The former procedural envelope around this layer looked like a halo
@@ -711,22 +798,50 @@ export class CandleRenderer {
         const ct = this.ownsSpriteFrame && this.combatPlan && !this.frozen
             ? transformAt(this.combatPlan, time, facing, this.presentationScale, stateAge)
             : null;
-        const footY = 185 + bounce + this.combat.hit * 2 - celebration + defeat + (ct ? ct.y : 0);
-        const spriteX = facing * (this.combat.attack * 5 - this.combat.dodge * 3 + (this.frozen ? 0 : Math.sin(time/900)*(.8+this.preparation*1.5)))
-            + (ct ? ct.x : 0);
+        const attack = !this.strideFrame && ct && this.combatPlan && combatStateKind(this.combatPlan.state) === 'attack' ? this.combatPlan : null;
+        const phase = attack ? strikePhase(attack, stateAge) : 0;
+        const contact = Math.sin(Math.PI * Math.min(1, Math.max(0, (phase - .16) / .64))) ** 2;
+        const weight = attack ? contact - .38 * Math.sin(Math.PI * Math.min(1, phase / .25)) : 1;
+        const footY = illustrated ? 185 : 185 - celebration + defeat;
+        const spriteX = facing * (this.combat.attack * 5 * weight - this.combat.dodge * 3)
+            + (ct ? ct.x * weight : 0);
         const scale = ct ? ct.scale : this.presentationScale + (this.frozen ? 0 : Math.sin(time / 730) * .008);
         const rotation = (illustrated ? 0 : this.celebration > 0 && this.defeat === 0 ? Math.sin(time / 190) * .08 * this.celebration
             : this.defeat > 0 && this.celebration === 0 ? facing * .27 * this.defeat
             : this.frozen || this.phase !== 'FORMING_CANDLE' ? 0 : Math.sin(time/1150)*(0.012+this.preparation*.015))
-            + (ct ? ct.rotation : 0);
-        this.sprite.setPosition(spriteX, footY).setScale(scale).setFlipX(this.side === 'right').setRotation(rotation);
+            + (this.strideFrame ? this.strideLean : ct ? ct.rotation * weight : 0);
+        // Absorb the wind-up through the legs, then stretch into contact.
+        // The bottom-centre pivot stays on the floor throughout the beat.
+        const windup = attack ? Math.sin(Math.PI * Math.min(1, phase / .3)) : 0;
+        const recoilFlex = attack ? Math.sin(Math.PI * Math.max(0, (phase - .65) / .35)) : 0;
+        const flex = this.frozen ? 0 : Math.max(-.055, Math.min(.065,
+            (bounce + (ct?.y ?? 0) + defeat - celebration * 2) / 120
+            + .052 * windup - .034 * contact + .022 * recoilFlex));
+        this.sprite.setPosition(spriteX, footY).setScale(scale * (1 + flex * .45), scale * (1 - flex)).setFlipX(this.side === 'right').setRotation(rotation);
+        this.aura.fillStyle(0x020711, .48).fillEllipse(0, 185 + CANDLE_LIFT - 3 * scale, 80 * scale, 9 * scale);
+        if (attack && contact > .05) {
+            const force = Math.min(1, Math.max(.2, this.combat.attack, this.combat.counter));
+            const upper = combatPose(attack, stateAge, false) === 5;
+            const x = spriteX + facing * (upper ? 25 : 55) * scale;
+            const y = footY + CANDLE_LIFT - (upper ? 89 : 49) * scale;
+            this.aura.fillStyle(color, contact * force * .16).fillCircle(x, y, 22 * scale);
+            this.aura.lineStyle(2, color, contact * .7).strokeCircle(x, y, (12 + phase * 14) * scale);
+            for (let i = -2; i <= 2; i++) {
+                const reach = (18 + force * (26 - 5 * Math.abs(i))) * scale;
+                this.aura.lineStyle(2, i ? color : 0xffffff, contact * force)
+                    .lineBetween(x + facing * 12 * scale, y + i * 4 * scale, x + facing * reach, y + i * reach * .32);
+            }
+        }
         this.updateBlinkLayer(scale, rotation);
-        if (this.ownsSpriteFrame && this.combatPlan) {
+        if (this.strideFrame && !this.frozen && !this.finisher) {
+            const name = fighterFrame(this.side, 'neutral', 'run', this.strideFrame);
+            if (this.sprite.frame.name !== name) this.sprite.setTexture('modular', name);
+        } else if (this.ownsSpriteFrame && this.combatPlan) {
             // Frames come from the simulation clock, so live, replay, seeking,
             // accelerated playback and pause all land on the same drawing.
             const plan = this.combatPlan;
-            const index = this.frozen ? (plan.captureFrame ?? plan.frameWindow[0]) : frameAt(plan, time);
-            this.sprite.setTexture('modular', fighterFrame(this.side, 'neutral', plan.animation, index));
+            const name = poseFrame(this.side, plan, stateAge, this.frozen);
+            if (this.sprite.frame?.name !== name) this.sprite.setTexture('modular', name);
         } else {
             this.syncFighterDeterministicFrame(delta);
         }
@@ -741,7 +856,7 @@ export class CandleRenderer {
             for (let i = 0; i < 3; i++) this.aura.lineStyle(2, this.outline, (.3 - i * .06) * strength)
                 .strokeCircle(0, 178 - celebration, 28 + i * 12 + Math.sin(time / 230 + i) * 5);
         }
-        this.aura.setAlpha(bodyAlpha);
+        this.aura.setAlpha(1);
         // The destroyed candle fades while the fighter stays visible to reel or
         // celebrate the round result until the next battle starts. The spawn
         // recovery ramp belongs to the candle body only: the fighter sprite is
@@ -758,7 +873,7 @@ export class CandleRenderer {
      * never replaces, recolours, or resamples the original character sprite.
      */
     private updateBlinkLayer(scale: number, rotation: number): void {
-        const compatible = this.blinking && !this.frozen && this.finalState === 'none'
+        const compatible = !this.strideFrame && this.blinking && !this.frozen && this.finalState === 'none'
             && !this.resultRole && !this.finisher && !this.combatPlan;
         this.blinkLayer.clear();
         if (!compatible) return;
@@ -802,7 +917,7 @@ export class CandleRenderer {
         const celebration = this.frozen ? 0 : this.celebration * Math.abs(Math.sin(time / 190)) * (illustrated ? 2 : 17);
         const defeat = illustrated ? (this.frozen ? 0 : this.defeat * Math.sin(time / 800) * .8)
             : this.defeat * (18 + (this.frozen ? 0 : Math.sin(time / 800) * 2));
-        const footY = 185 - celebration + defeat;
+        const footY = illustrated ? 185 : 185 - celebration + defeat;
         const spriteX = this.frozen ? 0 : facing * Math.sin(time / 900) * .8;
         const scale = this.presentationScale + (this.frozen ? 0 : Math.sin(time / 730) * .008);
         const rotation = illustrated ? 0 : this.celebration > 0 && this.defeat === 0 ? Math.sin(time / 190) * .08 * this.celebration
@@ -849,7 +964,7 @@ export class CandleRenderer {
         // team's neutral character while the OHLC outline conveys direction.
         const key = animationKey(this.side, 'neutral', this.animation);
         if (!this.scene.anims.exists(key)) return;
-        this.sprite.anims.play(key, restart);
+        this.sprite.anims.play(key, !restart);
         if (this.frozen) this.sprite.anims.pause();
     }
 

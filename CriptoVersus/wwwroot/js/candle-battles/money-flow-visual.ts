@@ -1218,9 +1218,12 @@ export class MoneyFlowController implements MoneyFlowBagHost {
         sign.view.setPosition(sign.x, sign.y);
     }
 
+    private readonly labelSlots: { x: number; y: number; width: number; height: number }[] = [];
+
     private updateFinancialLabels(anchors: Record<Side, MoneyFlowAnchors>): void {
         this.diagnosticGraphics?.clear();
         const activeDiagnosticIds = new Set<number>();
+        let occupied = 0;
         this.forEachSign(sign => {
             if (!sign.active) return;
             const bag = this.mutableBag(sign.bagId);
@@ -1235,6 +1238,29 @@ export class MoneyFlowController implements MoneyFlowBagHost {
                 && (bag.state === 'CARRIED' || bag.view.visible);
             sign.view.setAlpha(visible ? bag.viewAlpha : 0).setVisible(visible);
             sign.view.setScale(1);
+            if (visible) {
+                const region = anchors[bag.side].region;
+                const width = sign.view.displayWidth;
+                const height = sign.view.displayHeight;
+                const base = sign.y;
+                for (const offset of [0, -1, 1, -2, 2, -3, 3]) {
+                    const y = base + offset * (height + 3);
+                    if (offset && (y < region.top || y > region.floorY)) continue;
+                    let free = true;
+                    for (let i = 0; i < occupied; i++) {
+                        const other = this.labelSlots[i];
+                        if (Math.abs(sign.x - other.x) < (width + other.width) / 2 + 3
+                            && Math.abs(y - other.y) < (height + other.height) / 2 + 2) {
+                            free = false;
+                            break;
+                        }
+                    }
+                    if (free) { sign.y = y; break; }
+                }
+                const slot = this.labelSlots[occupied++] ??= { x: 0, y: 0, width: 0, height: 0 };
+                slot.x = sign.x; slot.y = sign.y; slot.width = width; slot.height = height;
+                sign.view.setPosition(sign.x, sign.y);
+            }
             if (this.diagnostics) {
                 activeDiagnosticIds.add(sign.bagId);
                 this.updateFinancialDiagnostic(sign, bag);

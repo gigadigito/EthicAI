@@ -1,7 +1,7 @@
-import { getMoneyFlowBuffer, inspectMoneyFlowBuffer, normalizeMarketSymbol } from './money-flow.js?v=20261205a';
-import { CollectorController, normalizeCollectorQuality, } from './money-flow-collectors.js?v=20261205a';
-import { normalizeArcadeTurboDensity } from './arcade-turbo-money-flow.js?v=20261205a';
-import { BAG_ABSORB_MS, BAG_LANDING_MS, MONEY_FLOW_EFFECTS_ATLAS, MoneyFlowTerminalFx, bagFrameForPhase, moneyFlowEffectsAvailable, moneyBagSourceBounds, prepareMoneyFlowEffectsTextures, positiveBagWingsFrame, } from './money-flow-effects-renderer.js?v=20261205a';
+import { getMoneyFlowBuffer, inspectMoneyFlowBuffer, normalizeMarketSymbol } from './money-flow.js?v=20261213d';
+import { CollectorController, normalizeCollectorQuality, } from './money-flow-collectors.js?v=20261213d';
+import { normalizeArcadeTurboDensity } from './arcade-turbo-money-flow.js?v=20261213d';
+import { BAG_ABSORB_MS, BAG_LANDING_MS, MONEY_FLOW_EFFECTS_ATLAS, MoneyFlowTerminalFx, bagFrameForPhase, moneyFlowEffectsAvailable, moneyBagSourceBounds, prepareMoneyFlowEffectsTextures, positiveBagWingsFrame, } from './money-flow-effects-renderer.js?v=20261213d';
 const emptyCounters = () => ({
     left: { buy: 0, sell: 0, partial: false },
     right: { buy: 0, sell: 0, partial: false },
@@ -366,6 +366,7 @@ export class MoneyFlowController {
         this.particleSequence = 0;
         this.positiveBagsEmitted = 0;
         this.negativeBagsEmitted = 0;
+        this.labelSlots = [];
         this.collectorsConfigured = options.collectorsEnabled === true;
         this.reducedMotion = options.reducedMotion === true;
         this.diagnostics = options.diagnostics === true;
@@ -1028,7 +1029,9 @@ export class MoneyFlowController {
     updateFinancialLabels(anchors) {
         this.diagnosticGraphics?.clear();
         const activeDiagnosticIds = new Set();
+        let occupied = 0;
         this.forEachSign(sign => {
+            var _a, _b;
             if (!sign.active)
                 return;
             const bag = this.mutableBag(sign.bagId);
@@ -1043,6 +1046,36 @@ export class MoneyFlowController {
                 && (bag.state === 'CARRIED' || bag.view.visible);
             sign.view.setAlpha(visible ? bag.viewAlpha : 0).setVisible(visible);
             sign.view.setScale(1);
+            if (visible) {
+                const region = anchors[bag.side].region;
+                const width = sign.view.displayWidth;
+                const height = sign.view.displayHeight;
+                const base = sign.y;
+                for (const offset of [0, -1, 1, -2, 2, -3, 3]) {
+                    const y = base + offset * (height + 3);
+                    if (offset && (y < region.top || y > region.floorY))
+                        continue;
+                    let free = true;
+                    for (let i = 0; i < occupied; i++) {
+                        const other = this.labelSlots[i];
+                        if (Math.abs(sign.x - other.x) < (width + other.width) / 2 + 3
+                            && Math.abs(y - other.y) < (height + other.height) / 2 + 2) {
+                            free = false;
+                            break;
+                        }
+                    }
+                    if (free) {
+                        sign.y = y;
+                        break;
+                    }
+                }
+                const slot = (_a = this.labelSlots)[_b = occupied++] ?? (_a[_b] = { x: 0, y: 0, width: 0, height: 0 });
+                slot.x = sign.x;
+                slot.y = sign.y;
+                slot.width = width;
+                slot.height = height;
+                sign.view.setPosition(sign.x, sign.y);
+            }
             if (this.diagnostics) {
                 activeDiagnosticIds.add(sign.bagId);
                 this.updateFinancialDiagnostic(sign, bag);

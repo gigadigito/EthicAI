@@ -11,7 +11,7 @@ if(kind==='game'||kind==='live') {
  const configs=[['SMALL',100.05,103,98,5],['MEDIUM',103,104,99,6],['LARGE',108,109,97,10],['DOJI',100,107,93,10],['EXTREME WICKS',100.15,130,75,35]];
  window.fighters=[];
  class Gallery extends Phaser.Scene {
- preload(){this.load.atlas('modular','/games/candle-battles/assets/modular.png','/games/candle-battles/assets/modular.json');}
+ preload(){this.load.atlas('modular','/games/candle-battles/assets/modular-v2.png','/games/candle-battles/assets/modular-v2.json');}
  create(){
  this.add.text(26,24,'MODULAR OHLC · FIXED FACE & LIMBS',{fontFamily:'system-ui',fontSize:26,color:'#f3f5f7'});
  for(let row=0;row<2;row++)for(let col=0;col<configs.length;col++){

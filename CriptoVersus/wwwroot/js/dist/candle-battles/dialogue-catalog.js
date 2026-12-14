@@ -136,8 +136,8 @@ export const MOMENT_CATEGORIES = {
     finale: ['finale', 'taunt', 'volume', 'crypto'],
     result: ['result']
 };
-/** Reading time by length class, in milliseconds. */
-export const LINE_DURATION = { short: 1700, medium: 2500, long: 3600 };
+/** Reading time bounds, in milliseconds. */
+export const READING_LIMITS = { min: 3500, max: 13500 };
 /** Character bands used by the length tests (approximate ranges from the brief). */
 export const LENGTH_BANDS = {
     short: [6, 70], medium: [28, 130], long: [75, 190]

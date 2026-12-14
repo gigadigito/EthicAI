@@ -6,7 +6,7 @@ import { demoRound, combatAdvantage, combatFrame, fighterAnimationForPhase, reso
 import {
     COMBAT_PRIORITY, COMBAT_STATE_PRIORITY, COMBAT_STATE_NAMES, COMBAT_SEQUENCE_LENGTHS, COMBAT_TRANSITIONS,
     CombatSequencer, alignToPhase, canInterrupt, combatHash, combatPlan, combatStateKind, frameAt, impactLevel,
-    personalityFor, resolveCombatState, transformAt, windowFor,
+    combatPose, personalityFor, resolveCombatState, transformAt, windowFor,
 } from '../../dist/candle-battles/combat-animations.js';
 
 const audit = JSON.parse(readFileSync(new URL('../../../../tools/candle-battles/frame-audit.json', import.meta.url), 'utf8'));
@@ -308,4 +308,15 @@ test('the match timeline exposes exactly eighteen confrontations of five minutes
     assert.deepEqual(windowFor('punch', 'attack'), [2, 3]);
     assert.deepEqual(windowFor('punch', 'reaction'), [1, 1]);
     assert.deepEqual(windowFor('run', 'idle'), [1, 2]);
+});
+
+test('remastered strikes anticipate, extend, retract and settle without looping', () => {
+    for (const state of ['combat_jab', 'combat_heavy_punch', 'combat_counter']) {
+        const plan = combatPlan(state);
+        const peak = state === 'combat_counter' ? 5 : 4;
+        assert.deepEqual([0, .24, .48, .7, .9, 2].map(t => combatPose(plan, t * plan.durationMs, false)), [2,3,peak,3,1,1]);
+        assert.equal(combatPose(plan, 0, true), peak);
+    }
+    const combo = combatPlan('combat_combo');
+    assert.deepEqual([.45,1.45,2.45].map(t => combatPose(combo, t * combo.durationMs / 3, false)), [4,4,5]);
 });

@@ -378,3 +378,24 @@ test('every result catalog entry in every culture declares its winner/loser role
             if (seed[2] === 'result') assert.ok(RESULT_ROLES[seed[0]], `${culture}: ${seed[0]} has no result role`);
     }
 });
+
+test('reading time and lip movement follow simulation time across scripts', async () => {
+    const { DialogueClock, speechBeats, mouthAt } = await import('../../dist/candle-battles/dialogue.js');
+    for (const text of ['Oi!', '好！', 'A disputa continua, ainda temos tempo!', 'This fight is far from over!', '比赛还没有结束，继续努力！']) {
+        const beats = speechBeats(text), duration = lineDuration(text);
+        const frames = Array.from({length: Math.ceil(duration / 20)}, (_, i) => mouthAt(beats, i * 20, duration));
+        assert.equal(frames[0], 0);
+        assert.equal(frames.at(-1), 0);
+        assert.ok(new Set(frames).size >= 3);
+        assert.deepEqual(frames, frames.map((_, i) => mouthAt(speechBeats(text), i * 20, duration)));
+    }
+    const duration = lineDuration('A'.repeat(135)), clock = new DialogueClock();
+    assert.ok(duration > 6000);
+    clock.advance(400, 1, 1);
+    clock.advance(duration - 1, 1, 1, 2, duration);
+    assert.ok(clock.visible);
+    clock.advance(1, 1, 1, 2, duration);
+    assert.equal(clock.visible, false);
+    assert.equal(clock.advance(519, 1, 1), null);
+    assert.equal(clock.advance(1, 1, 1).line, 1);
+});

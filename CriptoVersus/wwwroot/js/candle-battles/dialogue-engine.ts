@@ -3,7 +3,7 @@
 // HTTP, no timers, deterministic under a seed.
 import {
     DialogueCategory, DialogueDataFlag, DialogueLength, DialogueLine, DialogueMoment,
-    DialoguePhrase, DialogueSequence, DialogueTone, FAMILY_DATA, LINE_DURATION,
+    DialoguePhrase, DialogueSequence, DialogueTone, FAMILY_DATA, READING_LIMITS,
     MOMENT_CATEGORIES, PersonalityProfile, ResultRole, Side, TemplateData, counterpartRole,
     fillTemplate, hasCatalog, personalityFor, resolveCatalog, templateVars, toPhrase, toSequence
 } from './dialogue-catalog.js';
@@ -484,8 +484,13 @@ const PERSONALITY_TONES_LOCAL: Record<PersonalityProfile, Partial<Record<Dialogu
     selfDeprecating: { selfDeprecating: 3, sarcastic: 2, underdog: 1 }
 };
 
-/** Reading duration (ms) for a line, scaled by its length class. */
+/** Allow for punctuation, denser scripts and the two fades. */
 export function lineDuration(text: string): number {
-    const length: DialogueLength = text.length <= 50 ? 'short' : text.length <= 105 ? 'medium' : 'long';
-    return LINE_DURATION[length];
+    let ms = 1650;
+    for (const ch of text) {
+        if (/\p{M}/u.test(ch)) continue;
+        ms += /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch) ? 175
+            : /[.!?,;:…。！？、，]/u.test(ch) ? 190 : 67;
+    }
+    return Math.max(READING_LIMITS.min, Math.min(READING_LIMITS.max, ms));
 }

@@ -81,7 +81,7 @@ test('dashboard shows server-aligned countdown, confirmed history and mobile lay
  const overflow=await page.evaluate(()=>({width:window.innerWidth,scroll:document.documentElement.scrollWidth,items:[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>window.innerWidth+1).slice(0,8).map(e=>({tag:e.tagName,cls:e.className,right:e.getBoundingClientRect().right}))}));
  expect(overflow.scroll,JSON.stringify(overflow)).toBeLessThanOrEqual(overflow.width);
 });
-test('comic bubbles follow fighters, pause with playback and clear for combat and restart',async({page})=>{
+test('comic bubbles follow fighters, pause with playback, survive combat and clear on restart',async({page})=>{
  await page.goto(url+'?kind=game');await page.waitForFunction(()=>window.engine&&window.ready);
  const first=await page.evaluate(()=>{const e=window.engine;e.command('restart');e.update(100);e.update(100);e.update(100);e.update(100);return {text:e.bubble.textContent,visible:!e.bubble.hidden,left:parseFloat(e.bubble.style.left)};});
  expect(first.visible).toBe(true);expect(first.text.length).toBeGreaterThan(0);
@@ -95,7 +95,8 @@ test('comic bubbles follow fighters, pause with playback and clear for combat an
  expect(await page.evaluate(()=>parseFloat(window.engine.bubble.style.left))).toBeGreaterThan(first.left);
  await page.evaluate(()=>window.engine.command('pause'));
  await page.evaluate(async()=>{const e=window.engine;const {demoRound}=await import('/js/dist/candle-battles/model.js');e.begin(demoRound(0));});
- expect(await page.evaluate(()=>window.engine.bubble.hidden)).toBe(true);
+ expect(await page.evaluate(()=>window.engine.bubble.hidden)).toBe(false);
+ expect(await page.evaluate(()=>window.engine.bubble.textContent)).toBe(first.text);
  await page.evaluate(()=>window.engine.command('restart'));
  expect(await page.evaluate(()=>window.engine.bubble.hidden)).toBe(true);
  await page.setViewportSize({width:390,height:844});
@@ -109,16 +110,16 @@ test('small, medium, large, doji and extreme wicks preserve accessory sizes for 
  expect(new Set(before.map(x=>JSON.stringify(x.face))).size).toBe(1);
  expect(before[3].g.height).toBe(0);expect(before[8].g.height).toBe(0);
  expect(before[0].color).toBe(0x54ff72);expect(before[5].color).toBe(0xff354f);
- await expect(page).toHaveScreenshot('modular-candles.png');
+ await expect(page).toHaveScreenshot('v2-modular-candles.png');
  await page.evaluate(()=>window.reverse());
  const after=await page.evaluate(()=>window.fighters.map(x=>({face:x.fighter.faceSize,color:x.fighter.outlineColor})));
  expect(after.map(x=>x.face)).toEqual(before.map(x=>x.face));expect(after[0].color).toBe(0xff354f);expect(after[5].color).toBe(0x54ff72);
- await expect(page).toHaveScreenshot('direction-reversal.png');expect(errors).toEqual([]);
+ await expect(page).toHaveScreenshot('v2-direction-reversal.png');expect(errors).toEqual([]);
 });
 test('arcade plays rounds, replays, resizes, pauses and releases the canvas',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url+'?kind=game');await page.waitForFunction(()=>window.engine&&document.querySelector('#arena').dataset.ready==='true');
  await page.evaluate(()=>{window.engine.command('restart');window.engine.command('pause');window.engine.showDemoForming(0);window.engine.updateClocks();});
- await expect(page).toHaveScreenshot('arcade-arena.png');
+ await expect(page).toHaveScreenshot('v2-arcade-arena.png');
  await page.evaluate(()=>window.engine.command('start'));
  await expect.poll(()=>page.evaluate(()=>window.engine.snapshot().tiles.length),{timeout:12000}).toBeGreaterThan(0);
  await page.evaluate(()=>window.engine.command('pause'));const snapshot=await page.evaluate(()=>window.engine.snapshot());
@@ -692,7 +693,7 @@ test('fighters stay below candles and action frames contain one team character',
  });
  expect(positions.every(x=>x.candleBottom<x.spriteFoot-40)).toBe(true);
  expect(positions.every(x=>x.frame.includes('-neutral-'))).toBe(true);
- await expect(page).toHaveScreenshot('isolated-fighters.png');
+ await expect(page).toHaveScreenshot('v2-isolated-fighters.png');
 });
 test('LIVE reconciles immutable history and heartbeat never creates points',async({page})=>{
  await page.goto(url+'?kind=live');await page.waitForFunction(()=>window.engine);
@@ -719,7 +720,7 @@ test('LIVE reconciles immutable history and heartbeat never creates points',asyn
  expect((await page.evaluate(()=>window.engine.snapshot())).tiles).toHaveLength(5);
  expect(await page.evaluate(()=>window.engine.tileImages.every(t=>t.displayWidth===30&&t.displayHeight===30))).toBe(true);
  await page.evaluate(()=>{window.engine.command('pause');window.engine.left.root.setPosition(330,260);window.engine.right.root.setPosition(950,260);window.engine.updateClocks();});
- await expect(page).toHaveScreenshot('persisted-history-arena.png');
+ await expect(page).toHaveScreenshot('v2-persisted-history-arena.png');
 });
 
 test('ongoing partial history autoplays a tied score without a final celebration',async({page})=>{
@@ -1004,7 +1005,7 @@ test('a server-finished partial market window displays its confirmed final score
  expect(await page.evaluate(()=>document.querySelector('#candle-battle-social-card').dataset.replayReady)).toBe('true');
   const dialogue=await page.evaluate(()=>{const e=window.engine;e.finaleElapsed=0;e.currentLine=e.finale?.[0];
    e.command('pause');const line=e.currentLine;e.update(1000);const held=e.currentLine===line;
-   e.finaleElapsed=2900;e.command('pause');for(let i=0;i<3;i++)e.update(100);return {held,reply:e.currentLine};});
+   e.finaleElapsed=e.finalHolds[0]+420;e.command('pause');for(let i=0;i<3;i++)e.update(100);return {held,reply:e.currentLine};});
  expect(dialogue.held).toBe(true);expect(dialogue.reply.side).not.toBe(final.finalLine.side);
  const replay=await page.evaluate(()=>{const e=window.engine;e.command('replay');
   const fighter=(side)=>{const f=e[side],sprite=f.root.list[2];return {state:f.finalVisualState,animation:sprite.anims.currentAnim?.key,alpha:sprite.alpha,rotation:sprite.rotation,x:f.root.x};};
@@ -1015,11 +1016,11 @@ test('a server-finished partial market window displays its confirmed final score
 
 test('renderer initialization reports the exact sprite asset that failed',async({page})=>{
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
- await page.route('**/games/candle-battles/assets/modular.png*',route=>route.abort());
+ await page.route('**/games/candle-battles/assets/modular-v3.png*',route=>route.abort());
  await page.goto('/js/candle-battles/tests/shell.html');
  await expect.poll(()=>errors.find(message=>message.includes('Candle Battles asset failed to load'))??'',{timeout:8000})
   .toContain('modular');
- expect(errors.join('\n')).toContain('/games/candle-battles/assets/modular.png');
+ expect(errors.join('\n')).toContain('/games/candle-battles/assets/modular-v3.png');
  expect(await page.locator('#arena canvas').count()).toBe(0);
 });
 
@@ -1446,7 +1447,7 @@ test('mock local logos load without touching the team-logo route', async ({ page
 
 test('closing cinematic fallback walks all phases when the optional atlas is unavailable', async ({ page }) => {
   test.setTimeout(60000);
-  await page.route('**/candle-finishers.*', route => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/candle-finishers-v2.*', route => route.fulfill({ status: 404, body: '' }));
   await page.goto('/js/candle-battles/tests/shell.html?autoplay=0');
   await page.addStyleTag({ path: 'Components/Shared/CandleBattlesHost.razor.css' });
   await page.waitForFunction(() => window.engine && window.ready);
@@ -1615,20 +1616,30 @@ test('social capture never announces a frozen frame before the final pose is com
 });
 test('host module revision and optional sprite atlases resolve on the served runtime',async({page,baseURL})=>{
  const host=await readFile(new URL('../../../../Components/Shared/CandleBattlesHost.razor',import.meta.url),'utf8');
- const modulePath=host.match(/import",\s*"(\/js\/dist\/candle-battles\/game\.[^"]+)"/)?.[1];
- expect(modulePath,'CandleBattlesHost must import a versioned game bundle').toBeTruthy();
- const revision=modulePath.match(/game\.([0-9a-z]+)\.js$/)?.[1];
- expect(revision,'versioned bundle name must carry a revision').toBeTruthy();
- const moneyFlowPath=host.match(/import",\s*"(\/js\/dist\/candle-battles\/money-flow\.([0-9a-z]+)\.js)"/)?.[1];
- expect(moneyFlowPath,'host Money Flow module must be versioned').toBeTruthy();
- expect(moneyFlowPath).toBe(`/js/dist/candle-battles/money-flow.${revision}.js`);
+ const [,development,production]=host.match(/HostEnvironment\.IsDevelopment\(\) \? "([0-9a-z]+)" : "([0-9a-z]+)"/)??[];
+ expect(development).toBeTruthy();
+ expect(production).toBeTruthy();
+ for(const entry of ['game','money-flow']){
+  expect(host).toContain(`/js/dist/candle-battles/${entry}.{revision}.js`);
+  for(const revision of [development,production]){
+   expect((await page.request.get(`/js/dist/candle-battles/${entry}.${revision}.js`)).ok()).toBe(true);
+  }
+ }
+ const modulePath=`/js/dist/candle-battles/game.${production}.js`;
  const response=await page.request.get(baseURL+modulePath);
  expect(response.ok(),'host bundle must be served').toBe(true);
  const bundle=await response.text();
  expect(bundle).toContain('candle-finishers');
- for(const suffix of ['png','json']) expect(bundle,`atlas ${suffix} must use the module revision`).toContain(`candle-finishers.${suffix}?v=${revision}`);
- for(const atlas of ['money-flow-collectors','money-flow-effects']){
-  for(const suffix of ['png','json']) expect(bundle,`${atlas}.${suffix} must use the module revision`).toContain(`${atlas}.${suffix}?v=${revision}`);
+ // Static atlases have a separate release cycle from the ESM graph.
+ const candidate=await (await page.request.get(`/js/dist/candle-battles/game.${development}.js`)).text();
+ for(const atlas of ['modular','candle-finishers','money-flow-collectors','money-flow-effects']){
+  const remastered=atlas==='modular'||atlas==='candle-finishers';
+  for(const suffix of ['png','json']){
+   expect(bundle).toContain(`${atlas}.${suffix}?v=20261106b`);
+   const file=remastered ? `${atlas}-v${atlas==="modular"?3:2}.${suffix}` : `${atlas}.${suffix}?v=20261106b`;
+   expect(candidate).toContain('/games/candle-battles/assets/'+file);
+   expect((await page.request.get('/games/candle-battles/assets/'+file)).ok()).toBe(true);
+  }
  }
  const specifiers=[...bundle.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].map(match=>match[1]);
  expect(specifiers.length,'bundle must import its runtime siblings').toBeGreaterThan(0);
@@ -1678,7 +1689,7 @@ test('round result beats celebrate and stun with the finisher atlas without clai
  expect(run.leftFinalAfter).toBe('none');
 });
 test('round result beats keep modular.png fallback frames when the atlas is unavailable',async({page})=>{
- await page.route('**/candle-finishers.*',route=>route.fulfill({status:404,body:''}));
+ await page.route('**/candle-finishers-v2.*',route=>route.fulfill({status:404,body:''}));
  await page.goto('/js/candle-battles/tests/shell.html?autoplay=0');
  await page.addStyleTag({path:'Components/Shared/CandleBattlesHost.razor.css'});
  await page.waitForFunction(()=>window.engine&&window.ready);

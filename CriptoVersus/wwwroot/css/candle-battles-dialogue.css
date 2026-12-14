@@ -10,3 +10,25 @@
 .candle-battles__bubble--thought::before{width:11px;height:11px;bottom:-15px;border:2px solid #111;border-radius:50%;background:#fffdf4;transform:translateX(-50%)}
 .candle-battles__bubble--thought::after{width:5px;height:5px;bottom:-25px;border:2px solid #111;border-radius:50%;background:#fffdf4;transform:translateX(-50%)}
 @media(max-width:600px){.candle-battles__bubble{max-width:48%;padding:5px 8px;font-size:11px;border-width:2px;box-shadow:2px 2px 0 #1119}.candle-battles__bubble--shout{padding-bottom:16px;border:0;box-shadow:none}}
+
+.candle-battles__canvas .candle-battles__bubble--speech {
+    border-radius: 26px 23px 25px 21px;
+    text-wrap: balance;
+}
+.candle-battles__canvas .candle-battles__bubble--speech::before,
+.candle-battles__canvas .candle-battles__bubble--speech::after {
+    left: clamp(30px, var(--tail-x), 100% - 30px);
+}
+.candle-battles__canvas [data-cb-bubble] {
+    max-width: min(270px, 25%);
+    font-size: clamp(12px, 1.3vw, 19px);
+}
+@media (max-width: 600px) {
+    .candle-battles__canvas:has([data-cb-bubble]) {
+        min-height: calc(37.5vw + 188px);
+    }
+    .candle-battles__canvas [data-cb-bubble] {
+        max-width: 74%;
+        font-size: 12px;
+    }
+}

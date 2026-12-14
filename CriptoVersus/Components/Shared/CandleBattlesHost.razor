@@ -10,7 +10,7 @@
 @inject ILogger<CandleBattlesHost> Logger
 @implements IAsyncDisposable
 
-<link rel="stylesheet" href="/css/candle-battles-dialogue.css?v=20261023c" />
+<link rel="stylesheet" href="/css/candle-battles-dialogue.css?v=20261213d" />
 @if (IsVideoCaptureCinematic)
 {
     <link rel="stylesheet" href="/css/candle-battles-video-capture.css?v=20261128b" />
@@ -206,7 +206,7 @@ else
         var stage = "module_import";
         try
         {
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261205a.js");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/game.20261213d.js");
             stage = "renderer_initialization";
             _engine ??= await _module.InvokeAsync<IJSObjectReference>("create", _canvas,
                 new
@@ -233,7 +233,7 @@ else
                         : new { round = CaptureRound, phase = CapturePhase }
                 });
             if (IsMoneyFlowEnabled && !SocialCapture && !IsCaptureChromeHidden)
-                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261205a.js");
+                _moneyFlowModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "/js/dist/candle-battles/money-flow.20261213d.js");
             if (_disposed) return;
             _failed = false; _lastFailure = null;
             if (MatchId > 0)

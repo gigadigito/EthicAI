@@ -6,6 +6,7 @@ export interface CharacterBehaviorInput {
     nowMs: number;
     deltaMs: number;
     pressure: number;
+    footwork?: boolean;
     opponentX: number;
     baseX: number;
     minX: number;
@@ -90,7 +91,7 @@ export class CandleCharacterBehaviorController {
 
         this.targetX = this.constrainTarget(this.targetX, input);
         const distance = this.targetX - this.currentX;
-        const step = disabled ? 1 : Math.min(1, delta / 420);
+        const step = disabled ? 1 : Math.min(1, delta / (input.footwork ? 700 : 420));
         this.currentX += distance * (step * (2 - step));
         if (Math.abs(this.targetX - this.currentX) < .75) this.currentX = this.targetX;
         this.currentX = this.constrainTarget(this.currentX, input);
@@ -121,7 +122,7 @@ export class CandleCharacterBehaviorController {
         const currentOffset = this.currentX - input.baseX;
         this.decisionAt = now + 1_600 + hash(this.seed + Math.floor(now / 1_000)) * 2_200;
         if (pressure >= .60 && currentOffset * this.forwardSign < 64) {
-            const distance = 24 + hash(this.seed + 11 + this.blinkIndex) * 32;
+            const distance = (input.footwork ? 90 : 24) + hash(this.seed + 11 + this.blinkIndex) * 32;
             this.targetX = input.baseX + this.forwardSign * distance;
             this.state = 'approach';
             this.holdUntil = now + 1_300 + hash(this.seed + 17) * 2_200;
@@ -130,6 +131,13 @@ export class CandleCharacterBehaviorController {
             this.targetX = input.baseX - this.forwardSign * distance;
             this.state = 'retreat';
             this.holdUntil = now + 1_500 + hash(this.seed + 29) * 2_400;
+        } else if (input.footwork && Math.abs(currentOffset) < 8) {
+            const roll = hash(this.seed + Math.floor(now / 1000) * 31);
+            const reach = roll < .25 ? -54 : 65 + 90 * roll;
+            this.targetX = input.baseX + this.forwardSign * reach;
+            this.state = reach > 0 ? 'approach' : 'retreat';
+            this.holdUntil = now + 1150 + roll * 650;
+            this.decisionAt = this.holdUntil + 900;
         } else if (Math.abs(pressure - .5) < .08) {
             this.targetX = input.baseX;
             this.state = 'return-to-base';

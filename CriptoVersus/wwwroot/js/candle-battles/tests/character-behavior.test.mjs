@@ -70,3 +70,18 @@ test('reduced motion and combat disable decorative movement and blinking', () =>
   assert.equal(active.locomotion, 'idle');
   assert.equal(active.blink, false);
 });
+
+test('neutral footwork covers both directions and remains within the assigned half', () => {
+  for (const side of ['left', 'right']) {
+    const controller = new CandleCharacterBehaviorController(side);
+    const baseX = side === 'left' ? 330 : 950;
+    controller.reset(910006, baseX);
+    const samples = run(controller, Array.from({length: 300}, (_, i) => i * 100),
+      {footwork: true, baseX, opponentX: 1280 - baseX});
+    const xs = samples.map(s => s.x);
+    assert.ok(Math.max(...xs) - Math.min(...xs) > 90);
+    assert.ok(samples.some(s => s.locomotion === 'walk-forward'));
+    assert.ok(samples.some(s => s.locomotion === 'return-to-base'));
+    assert.ok(xs.every(x => side === 'left' ? x < 640 : x > 640));
+  }
+});

@@ -1,16 +1,16 @@
-import { MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js?v=20261205a';
-import { impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js?v=20261205a';
-import { CandleRenderer } from './renderer.js?v=20261205a';
-import { AudioManager } from './audio.js?v=20261205a';
-import { DialogueClock, lineDuration } from './dialogue.js?v=20261205a';
-import { CandleBattleDialogueEngine } from './dialogue-engine.js?v=20261205a';
-import { MoneyFlowController, formatMoneyFlowAmount } from './money-flow-visual.js?v=20261205a';
-import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261205a';
-import { CandleCharacterBehaviorController } from './character-behavior-controller.js?v=20261205a';
-import { MonotonicCaptureClock } from './capture-clock.js?v=20261205a';
-import { HistoricalMoneyFlowStream, historyBatchToMoneyFlowBatch, normalizeArcadeTurboDensity, } from './arcade-turbo-money-flow.js?v=20261205a';
-import { ArcadeTurboAudioTimeline, ArcadeTurboWebAudioPreview, } from './arcade-turbo-audio.js?v=20261205a';
-const CANDLE_BATTLE_RUNTIME_REVISION = '20261205a';
+import { MarketHeartbeat, BattleClock, BattleStateMachine, FinaleStateMachine, TerritoryManager, TEAM, PERIOD, MATCH_DURATION, MATCH_ROUNDS, demoRound, sharedRange, validRound, roundInMatch, roundInRequiredMatch, requiredMatchWindow, roundClosedAt, roundSupersededAt, clockParts, nextCandleCountdown, combatFrame, combatAdvantage, resolveFinalePose, FINALE_PHASES } from './model.js?v=20261213d';
+import { impactLevel, personalityFor, resolveCombatState, CombatSequencer } from './combat-animations.js?v=20261213d';
+import { CandleRenderer } from './renderer.js?v=20261213d';
+import { AudioManager } from './audio.js?v=20261213d';
+import { DialogueClock, lineDuration, mouthAt, speechBeats } from './dialogue.js?v=20261213d';
+import { CandleBattleDialogueEngine } from './dialogue-engine.js?v=20261213d';
+import { MoneyFlowController, formatMoneyFlowAmount } from './money-flow-visual.js?v=20261213d';
+import { buildMoneyFlowAnchors } from './money-flow-collectors.js?v=20261213d';
+import { CandleCharacterBehaviorController } from './character-behavior-controller.js?v=20261213d';
+import { MonotonicCaptureClock } from './capture-clock.js?v=20261213d';
+import { HistoricalMoneyFlowStream, historyBatchToMoneyFlowBatch, normalizeArcadeTurboDensity, } from './arcade-turbo-money-flow.js?v=20261213d';
+import { ArcadeTurboAudioTimeline, ArcadeTurboWebAudioPreview, } from './arcade-turbo-audio.js?v=20261213d';
+const CANDLE_BATTLE_RUNTIME_REVISION = '20261213d';
 const emptyCollectorThird = () => ({
     angelsStarted: 0,
     angelsCompleted: 0,
@@ -189,6 +189,14 @@ export class GameEngine {
         this.roundImpact = { left: undefined, right: undefined };
         this.dialogue = new DialogueClock();
         this.dialogueEngine = new CandleBattleDialogueEngine();
+        // Keep loose bags off the fighters' path, including during the dash.
+        this.mockLanes = this.options.mockFlow ? {
+            left: buildMoneyFlowAnchors({ side: 'left', centreX: 255, groundY: 374, fighterScale: 1.25, laneLeft: 160, laneRight: 330 }),
+            right: buildMoneyFlowAnchors({ side: 'right', centreX: 1025, groundY: 374, fighterScale: 1.25, laneLeft: 950, laneRight: 1120 }),
+        } : undefined;
+        this.mockLevel = 2;
+        this.mockSequence = 0;
+        this.nextMockAt = 0;
         this.flowPanels = new Map();
         /** Short paint window so a frame that lands just after close still shows 00:00. */
         this.closeDisplayUntil = 0;
@@ -199,6 +207,11 @@ export class GameEngine {
         this.finaleWaitDeadlineUtc = 0;
         this.timedOutFinaleRounds = new Set();
         this.resolutionReceivedAt = new Map();
+        this.speechDuration = 0;
+        this.speechAge = 0;
+        this.beats = [];
+        this.finaleDelay = 0;
+        this.finalHolds = [0, 0];
         this.finaleElapsed = 0;
         /** Closing cinematic. Presentation-only: never touches score, candles or rounds. */
         this.finaleSequence = new FinaleStateMachine();
@@ -253,8 +266,11 @@ export class GameEngine {
                     }
                     owner.readyReject(new Error(`Candle Battles asset failed to load: ${String(file.key)} (${String(file.src)})`));
                 });
-                this.load.atlas('modular', '/games/candle-battles/assets/modular.png?v=20261106b', '/games/candle-battles/assets/modular.json?v=20261106b');
-                this.load.atlas('candle-finishers', '/games/candle-battles/assets/candle-finishers.png?v=20261106b', '/games/candle-battles/assets/candle-finishers.json?v=20261106b');
+                if (owner.isCaptureCanvasSurface || owner.options.socialCapture)
+                    this.load.atlas('modular', '/games/candle-battles/assets/modular-v2.png', '/games/candle-battles/assets/modular-v2.json');
+                else
+                    this.load.atlas('modular', '/games/candle-battles/assets/modular-v3.png', '/games/candle-battles/assets/modular-v3.json');
+                this.load.atlas('candle-finishers', '/games/candle-battles/assets/candle-finishers-v2.png', '/games/candle-battles/assets/candle-finishers-v2.json');
                 // The effects atlas carries the money bags themselves, so it is
                 // required whenever visual effects run, with or without collectors.
                 if ((owner.options.moneyFlowVisualEffects && !owner.options.socialCapture && !owner.options.videoCapture) || owner.isArcadeTurbo) {
@@ -364,9 +380,9 @@ export class GameEngine {
                 collectorQuality: this.isArcadeTurbo ? 'high' : this.options.moneyFlowCollectorQuality,
                 reducedMotion: this.reduced,
                 diagnostics: this.options.diagnostics,
-                historicalMode: this.isArcadeTurbo,
+                historicalMode: this.isArcadeTurbo || !!this.options.mockFlow,
                 deterministicFrames: this.isArcadeTurbo,
-                densityConfig: this.arcadeTurboDensity,
+                densityConfig: this.options.mockFlow ? { ...this.arcadeTurboDensity, maxWaitingBagsPerSide: 2 } : this.arcadeTurboDensity,
                 onVisualEvent: this.isArcadeTurbo ? ev => this.onArcadeTurboVisualEvent(ev) : undefined,
             });
         }
@@ -425,7 +441,7 @@ export class GameEngine {
             return;
         const y = this.shell ? 12 : 188;
         const height = this.shell ? 44 : 66;
-        const width = this.shell ? 208 : 258;
+        const width = this.options.mockFlow ? 286 : this.shell ? 208 : 258;
         for (const side of ['left', 'right']) {
             const left = side === 'left' ? 34 : 1280 - 34 - width;
             const color = side === 'left' ? 0xb8ff00 : 0x31d3d0;
@@ -722,7 +738,7 @@ export class GameEngine {
         }
         this.feed = feed;
         this.pendingReconcile || (this.pendingReconcile = reconcile);
-        if (!this.isCaptureCanvasSurface && !this.options.socialCapture) {
+        if (!this.isCaptureCanvasSurface && !this.options.socialCapture && !this.options.mockFlow) {
             this.moneyFlow?.setLiveMatch(feed.matchId, feed.leftSymbol, feed.rightSymbol, this.mode === 'live' && !feed.finished);
         }
         if (feed.serverTime != null && Number.isFinite(feed.serverTime)) {
@@ -942,6 +958,18 @@ export class GameEngine {
         // Social capture never runs playback: only the idempotent freeze exists.
         if (this.options.socialCapture && action !== 'socialFreeze')
             return;
+        if (this.options.mockFlow && action === 'mockFlow' && value != null && [0, 1, 2, 3].includes(value)) {
+            this.mockLevel = value;
+            this.nextMockAt = this.time;
+            if (!value)
+                this.moneyFlow?.reset();
+            this.updateMoneyFlowPanels();
+            return;
+        }
+        if (this.options.mockFlow && action === 'mockFight') {
+            this.seekRound(Math.max(0, this.focusRound));
+            return;
+        }
         this.audio.unlock();
         if (['start', 'replay', 'restart', 'live'].includes(action))
             this.audio.play('menu_select');
@@ -1722,8 +1750,7 @@ export class GameEngine {
             if (this.finaleSequence.running)
                 this.enterFinale(this.finaleSequence.phase);
             if (this.terminal) {
-                this.currentLine = this.finale ? (this.finaleElapsed < 3000 ? this.finale[0] : this.finaleElapsed < 6500 ? this.finale[1] : undefined) : undefined;
-                this.positionBubble();
+                this.updateDialogue(0);
             }
             this.simulate(0, true);
         }
@@ -2110,9 +2137,14 @@ export class GameEngine {
             const center = 640 + frame.centerOffset;
             const leftX = center - frame.separation / 2;
             const rightX = center + frame.separation / 2;
-            if (renderPresentation || this.isArcadeTurbo) {
+            if (this.isCaptureCanvasSurface || this.options.socialCapture || this.reduced) {
                 this.left?.root.setPosition(leftX, this.shell ? 185 : 260);
                 this.right?.root.setPosition(rightX, this.shell ? 185 : 260);
+            }
+            else {
+                const offset = (motion) => frame.intensity * (motion.attack * 32 - motion.dodge * 60 - motion.hit * 75);
+                this.left?.moveTo(Math.min(570, leftX + offset(frame.left)), battleDt, frame.intensity);
+                this.right?.moveTo(Math.max(710, rightX - offset(frame.right)), battleDt, frame.intensity);
             }
             if (this.isArcadeTurbo) {
                 arcadeLeftAnchor = this.buildSideAnchor('left', leftX);
@@ -2129,16 +2161,23 @@ export class GameEngine {
         else if (renderPresentation || this.isArcadeTurbo) {
             const remaining = this.finaleStatus === 'pending' ? 0 : this.candleRemaining();
             const tension = this.finaleStatus === 'pending' ? 1 : remaining == null ? 0 : remaining <= 10000 ? 1 : remaining <= 60000 ? 1 - (remaining - 10000) / 50000 : 0;
-            const movement = this.updateCharacterBehavior(dt, this.finaleStatus !== 'none' || this.terminal);
-            this.left?.root.setPosition(movement.left.x, this.shell ? 185 : 260);
-            this.right?.root.setPosition(movement.right.x, this.shell ? 185 : 260);
+            const walk = !this.isCaptureCanvasSurface && !this.options.socialCapture && !this.reduced;
+            const movement = this.updateCharacterBehavior(walk ? battleDt : dt, this.finaleStatus !== 'none' || this.terminal, walk);
+            if (walk) {
+                this.left?.moveTo(movement.left.x, battleDt, 0);
+                this.right?.moveTo(movement.right.x, battleDt, 0);
+            }
+            else {
+                this.left?.root.setPosition(movement.left.x, this.shell ? 185 : 260);
+                this.right?.root.setPosition(movement.right.x, this.shell ? 185 : 260);
+            }
             if (this.isArcadeTurbo) {
                 arcadeLeftAnchor = this.buildSideAnchor('left', movement.left.x);
                 arcadeRightAnchor = this.buildSideAnchor('right', movement.right.x);
             }
             if (renderPresentation) {
-                this.left?.setLocomotion(movement.left.locomotion, movement.left.blink);
-                this.right?.setLocomotion(movement.right.locomotion, movement.right.blink);
+                this.left?.setLocomotion(walk ? 'idle' : movement.left.locomotion, movement.left.blink);
+                this.right?.setLocomotion(walk ? 'idle' : movement.right.locomotion, movement.right.blink);
                 this.left?.setPreparation(tension, this.time);
                 this.right?.setPreparation(tension, this.time + 650);
                 this.applyCombatBeats(null, tension);
@@ -2156,8 +2195,7 @@ export class GameEngine {
             this.left?.update(this.time, dt, p);
             this.right?.update(this.time, dt, p);
             this.updateMoneyFlow(dt);
-            if (this.finaleStatus === 'none')
-                this.updateDialogue(battleDt);
+            this.updateDialogue(battleDt);
             if (this.tile && this.dropTarget)
                 this.tile.setPosition(this.dropTarget.x, 470 + (this.dropTarget.y - 470) * p * p);
             this.flash = Math.max(0, this.flash - dt / 500);
@@ -2440,9 +2478,39 @@ export class GameEngine {
             }
         }
     }
+    // Manual mock arena only. Reuse historical ingestion so the simulation
+    // cannot publish to, drain or clear the live SignalR buffer.
+    stepMockFlow(delta, flow, feed) {
+        if (!this.mockLevel)
+            return;
+        flow.setHistoricalMatch(feed.matchId, feed.leftSymbol, feed.rightSymbol, true);
+        const playing = !this.terminal && !this.finaleSequence.running;
+        if (playing && this.time >= this.nextMockAt) {
+            const level = this.mockLevel;
+            this.nextMockAt = this.time + 4800 / level;
+            const startMs = Math.floor(this.time / PERIOD) * PERIOD;
+            const round = { id: 'mock-' + startMs, startMs, endMs: startMs + PERIOD };
+            const stamp = new Date(this.time).toISOString();
+            const sequence = ++this.mockSequence;
+            for (const side of ['left', 'right']) {
+                const samples = this.options.mockFlow?.[side];
+                if (!samples?.length)
+                    continue;
+                const sample = samples[(sequence - 1) % samples.length];
+                const batch = historyBatchToMoneyFlowBatch({ ...sample, sequence,
+                    eventTimeUtc: stamp, windowStartUtc: stamp, windowEndUtc: stamp });
+                flow.ingestHistoricalBatch(round, batch, side);
+            }
+        }
+        if (this.mockLanes)
+            flow.updateHistorical(delta, this.mockLanes.left, this.mockLanes.right, playing, playing);
+        this.updateMoneyFlowPanels();
+    }
     updateMoneyFlow(delta) {
         if (!this.moneyFlow || !this.feed || this.isCaptureCanvasSurface)
             return;
+        if (this.options.mockFlow)
+            return this.stepMockFlow(delta, this.moneyFlow, this.feed);
         if (this.isRoundFreezeActive()) {
             // Keep the frozen round's counters and particles visible. The
             // controller will consume current-window batches during resume,
@@ -2480,19 +2548,25 @@ export class GameEngine {
         this.updateMoneyFlowPanels();
     }
     resetCharacterBehavior(seed) {
+        if (this.options.mockFlow) {
+            this.mockSequence = this.nextMockAt = 0;
+            this.moneyFlow?.reset();
+        }
         this.characterBehavior.left.reset(seed, 330, this.time);
         this.characterBehavior.right.reset(seed, 950, this.time);
     }
-    updateCharacterBehavior(delta, disabled) {
+    updateCharacterBehavior(delta, disabled, footwork = false) {
         const left = this.market.get('left');
         const right = this.market.get('right');
         const advantage = left && right
             ? combatAdvantage(left, right, left.strength ?? 50, right.strength ?? 50)
             : { leftPressure: .5, rightPressure: .5 };
-        const common = { deltaMs: delta, minX: 170, maxX: 1110, minSeparation: 300, active: disabled, terminal: disabled, reducedMotion: this.reduced };
+        const common = { footwork, deltaMs: delta, minX: 170, maxX: 1110, minSeparation: 300, active: disabled, terminal: disabled, reducedMotion: this.reduced };
         const leftResult = this.characterBehavior.left.update({ ...common, nowMs: this.time, pressure: advantage.leftPressure, opponentX: this.characterBehavior.right.position, baseX: 330 });
         const rightResult = this.characterBehavior.right.update({ ...common, nowMs: this.time, pressure: advantage.rightPressure, opponentX: leftResult.x, baseX: 950 });
-        let leftX = leftResult.x, rightX = rightResult.x;
+        // Leave the two outside collection lanes free during mock sparring.
+        const inset = this.mockLanes ? 80 : 0;
+        let leftX = leftResult.x + inset, rightX = rightResult.x - inset;
         if (leftX + common.minSeparation > rightX) {
             const centre = (leftX + rightX) / 2;
             leftX = Math.max(common.minX, centre - common.minSeparation / 2);
@@ -2824,7 +2898,12 @@ export class GameEngine {
             : (this.text('matchFinished', 'MATCH FINISHED') + (incomplete ? '' : ' — ' + winner + (left === right ? '' : ' ' + this.text('wins', 'WINS')))));
         this.hud.get('result')?.setText(incomplete ? this.text('incomplete', 'INCOMPLETE RESULT') : `${this.text('finalScore', 'FINAL SCORE')}: ${left} × ${right}`);
         this.hud.get('nextBattle')?.setText('');
-        this.clearDialogue();
+        // Let the current speaker finish before the result exchange.
+        this.finaleDelay = this.currentLine && !this.options.socialCapture
+            ? Math.max(0, this.speechDuration - this.speechAge) + 520 : 0;
+        this.finaleElapsed = 0;
+        if (incomplete)
+            this.clearDialogue();
         if (!incomplete) {
             this.finale = this.dialogueEngine.captureExchange({
                 matchId: this.feed.matchId,
@@ -2838,9 +2917,9 @@ export class GameEngine {
                 finished: true,
                 winner: left === right ? 'draw' : left > right ? 'left' : 'right'
             });
-            this.currentLine = this.finale[0];
+            this.finalHolds = this.finale.map(line => lineDuration(line.text));
             if (!this.capturePreparing)
-                this.positionBubble();
+                this.updateDialogue(0);
         }
         this.beginFinale(decisive ? (winningSide === 'left' ? 'winner' : 'loser') : 'draw', decisive ? (losingSide === 'left' ? 'winner' : 'loser') : 'draw');
         this.updateClocks();
@@ -2925,10 +3004,8 @@ export class GameEngine {
         delete this.host.dataset.finaleIntensity;
     }
     begin(r, forceResolved = false) {
-        if (!this.capturePreparing) {
-            this.clearDialogue();
+        if (!this.capturePreparing)
             delete this.host.dataset.candleResolution;
-        }
         this.presentationMarket = undefined;
         this.roundEvent = 'none';
         this.combatSequencer.left.reset();
@@ -3090,7 +3167,7 @@ export class GameEngine {
             const plan = sequencer.update(this.combatElapsed);
             this.combatPlans[side] = plan;
             const renderer = side === 'left' ? this.left : this.right;
-            renderer?.setCombatPlan(plan ?? null, this.combatElapsed);
+            renderer?.setCombatPlan(plan ?? null, this.time);
             this.host.dataset[side === 'left' ? 'combatLeft' : 'combatRight'] = plan?.state ?? 'none';
         }
     }
@@ -3517,8 +3594,8 @@ export class GameEngine {
                     finished: true,
                     winner: left === right ? 'draw' : left > right ? 'left' : 'right'
                 });
-                this.currentLine = this.finale[0];
-                this.positionBubble();
+                this.finalHolds = this.finale.map(line => lineDuration(line.text));
+                this.updateDialogue(0);
             }
         }
         this.hud.get('subtitle')?.setText(this.text('arcade'));
@@ -3721,11 +3798,16 @@ export class GameEngine {
     }
     snapshot() { return { mode: this.mode, phase: this.state.phase, score: { ...this.territory.score }, tiles: this.territory.history.map(t => ({ ...t })), lines: this.territory.lines, left: this.left?.geometry, right: this.right?.geometry, faceSize: this.left?.faceSize, finaleStatus: this.finaleStatus, finaleRoundId: this.finaleRoundId, presentationRoundId: this.finaleRoundId ?? this.active?.id ?? null, displayRemainingMs: this.isRoundFreezeActive() ? 0 : this.candleRemaining() }; }
     clearDialogue() {
+        this.dialogueEngine.reset();
         this.dialogue.reset();
         this.conversation = undefined;
         this.currentLine = undefined;
         this.finale = undefined;
         this.finaleElapsed = 0;
+        this.finaleDelay = this.speechAge = 0;
+        this.displayedLine = undefined;
+        this.left?.speak(0);
+        this.right?.speak(0);
         if (this.bubble)
             this.bubble.hidden = true;
     }
@@ -3734,15 +3816,26 @@ export class GameEngine {
             if (!this.finale)
                 return;
             this.finaleElapsed += delta;
-            this.currentLine = this.finaleElapsed < 3000 ? this.finale[0] : this.finaleElapsed < 6500 ? this.finale[1] : undefined;
+            const t = this.finaleElapsed - this.finaleDelay;
+            if (t < 0) {
+                this.speechAge = this.speechDuration + t + 520;
+                if (this.speechAge >= this.speechDuration)
+                    this.currentLine = undefined;
+            }
+            else {
+                const replyAt = this.finalHolds[0] + 520;
+                const index = t >= replyAt ? 1 : 0;
+                this.speechAge = index ? t - replyAt : t;
+                this.currentLine = this.speechAge < this.finalHolds[index] ? this.finale[index] : undefined;
+            }
         }
-        else if (!this.active && (this.started || this.mode === 'live')) {
+        else if (this.started || this.mode === 'live') {
             const turns = this.conversation?.length ?? 2;
-            const duration = this.currentLine ? lineDuration(this.currentLine.text) : 1800;
+            const duration = this.currentLine ? this.speechDuration : 3500;
             const step = this.dialogue.advance(delta, this.feed?.matchId ?? 0, this.completedRounds + 1, turns, duration);
             if (step) {
                 if (step.line === 0) {
-                    const previous = this.mode === 'replay' && this.replayIndex > 0 ? this.replayHistory[this.replayIndex - 1] : undefined;
+                    const previous = this.mode === 'replay' ? this.replayHistory[this.completedRounds - 1] : undefined;
                     const speaker = step.slot % 2 === 0 ? 'left' : 'right';
                     const speakerCandle = previous ? { ...previous[speaker], strength: speaker === 'left' ? previous.leftStrength : previous.rightStrength }
                         : this.mode === 'replay' ? undefined : this.market.get(speaker);
@@ -3773,6 +3866,7 @@ export class GameEngine {
             }
             else if (!this.dialogue.visible)
                 this.currentLine = undefined;
+            this.speechAge = this.dialogue.elapsed;
         }
         else
             this.currentLine = undefined;
@@ -3781,29 +3875,45 @@ export class GameEngine {
     positionBubble() {
         const bubble = this.bubble, line = this.currentLine, fighter = line?.side === 'left' ? this.left : this.right;
         if (!bubble || !line || !fighter) {
-            if (bubble)
+            if (bubble && !bubble.hidden)
                 bubble.hidden = true;
+            this.left?.speak(0);
+            this.right?.speak(0);
+            this.displayedLine = undefined;
             return;
         }
-        const canvas = this.game.canvas;
-        const hostRect = this.host.getBoundingClientRect(), canvasRect = canvas.getBoundingClientRect();
-        const anchor = fighter.speechAnchor;
-        bubble.className = 'candle-battles__bubble candle-battles__bubble--' + line.kind;
-        const content = bubble.querySelector('[data-cb-bubble-text]');
-        if (content && content.textContent !== line.text)
-            content.textContent = line.text;
-        bubble.hidden = false;
-        bubble.style.left = '0px';
-        const x = canvasRect.left - hostRect.left + anchor.x * canvasRect.width / 1280;
-        const y = canvasRect.top - hostRect.top + anchor.y * canvasRect.height / (this.shell ? 480 : 800);
+        if (line !== this.displayedLine) {
+            this.displayedLine = line;
+            this.speechDuration = lineDuration(line.text);
+            this.beats = speechBeats(line.text);
+            bubble.className = 'candle-battles__bubble candle-battles__bubble--' + line.kind;
+            const content = bubble.querySelector('[data-cb-bubble-text]');
+            if (content)
+                content.textContent = line.text;
+            bubble.hidden = false;
+        }
+        const fade = this.reduced || this.options.socialCapture ? 1 :
+            Math.min(1, this.speechAge / 210, (this.speechDuration - this.speechAge) / 320);
+        const opacity = fade * fade * (3 - 2 * fade);
+        const open = this.reduced || line.kind === 'thought' ? 0 : mouthAt(this.beats, this.speechAge, this.speechDuration);
+        this.left?.speak(line.side === 'left' ? open : 0, opacity);
+        this.right?.speak(line.side === 'right' ? open : 0, opacity);
+        const canvas = this.game.canvas.getBoundingClientRect(), host = this.host.getBoundingClientRect();
+        const scale = canvas.width / 1280;
+        const x = canvas.left - host.left + fighter.root.x * scale;
+        const y = canvas.top - host.top + fighter.speechAnchorY * scale;
         const width = bubble.offsetWidth, height = bubble.offsetHeight;
-        const bubbleCenter = x + (line.side === 'left' ? -105 : 105) * canvasRect.width / 1280;
-        const left = Math.max(12, Math.min(this.host.clientWidth - width - 12, bubbleCenter - width / 2));
-        const hudBottom = this.options.videoCapture ? 50 : this.shell ? 4 : canvasRect.top - hostRect.top + canvasRect.height * 235 / 800;
-        const tailReach = line.kind === 'thought' ? 25 : line.kind === 'shout' ? 0 : 15;
-        const top = Math.max(hudBottom, Math.min(this.host.clientHeight - height - 20, y - height - tailReach));
-        bubble.style.left = left + 'px';
-        bubble.style.top = top + 'px';
+        const margin = 8, gap = 23 * scale + 6;
+        const outward = line.side === 'left' ? x - width - gap : x + gap;
+        const left = Math.max(margin, Math.min(host.width - width - margin, host.width <= 600 ? x - width / 2 : outward));
+        const tail = line.kind === 'thought' ? 26 : line.kind === 'shout' ? 0 : 19;
+        const compact = host.width <= 600 && this.shell && !this.isCaptureCanvasSurface;
+        const top = compact ? Math.max(1, canvas.top - host.top - height - tail) :
+            Math.max(4, Math.min(host.height - height - tail, y - height - tail + 18 * scale));
+        bubble.style.left = Math.round(left) + 'px';
+        bubble.style.top = Math.round(top) + 'px';
+        bubble.style.opacity = String(opacity);
+        bubble.style.translate = '0 ' + Math.round((1 - opacity) * 5) + 'px';
         bubble.style.setProperty('--tail-x', Math.max(18, Math.min(width - 18, x - left)) + 'px');
     }
     // Social capture freezes one poster frame: the settled victory/defeat pose
