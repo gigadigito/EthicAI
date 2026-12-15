@@ -227,6 +227,25 @@ export function setLabels(matchId: number, labels: Record<string, string>): void
     instances.get(matchId)?.setLabels(labels);
 }
 
+export function spawnSandboxActor(
+    matchId: number,
+    options: Parameters<WhaleOceanRuntime["spawnSandboxActor"]>[0]
+): void {
+    instances.get(matchId)?.spawnSandboxActor(options);
+}
+
+export function clearSandboxActors(matchId: number): void {
+    instances.get(matchId)?.clearSandboxActors();
+}
+
+export function setSandboxTimeScale(matchId: number, scale: number): void {
+    instances.get(matchId)?.setSandboxTimeScale(scale);
+}
+
+export function getPerformanceMetrics(matchId: number) {
+    return instances.get(matchId)?.getPerformanceMetrics() ?? null;
+}
+
 export async function dispose(matchId: number): Promise<void> {
     detachCalibrationPanel(matchId);
     const runtime = instances.get(matchId);

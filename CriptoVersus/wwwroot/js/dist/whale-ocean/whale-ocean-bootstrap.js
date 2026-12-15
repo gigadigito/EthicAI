@@ -274,6 +274,18 @@ export async function setQuality(matchId, quality) {
 export function setLabels(matchId, labels) {
     instances.get(matchId)?.setLabels(labels);
 }
+export function spawnSandboxActor(matchId, options) {
+    instances.get(matchId)?.spawnSandboxActor(options);
+}
+export function clearSandboxActors(matchId) {
+    instances.get(matchId)?.clearSandboxActors();
+}
+export function setSandboxTimeScale(matchId, scale) {
+    instances.get(matchId)?.setSandboxTimeScale(scale);
+}
+export function getPerformanceMetrics(matchId) {
+    return instances.get(matchId)?.getPerformanceMetrics() ?? null;
+}
 export async function dispose(matchId) {
     detachCalibrationPanel(matchId);
     const runtime = instances.get(matchId);

@@ -1,0 +1,183 @@
+html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #020c16;
+    color: #dff6fb;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    overflow: hidden;
+}
+
+.sandbox-app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    width: 100vw;
+}
+
+.sandbox-toolbar,
+.sandbox-subbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(4, 21, 36, 0.96);
+    border-bottom: 1px solid rgba(59, 198, 224, 0.2);
+    z-index: 10;
+}
+
+.sandbox-subbar {
+    padding: 6px 14px;
+    background: rgba(5, 27, 44, 0.94);
+    font-size: 13px;
+}
+
+.sandbox-brand {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sandbox-brand strong {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: #5ef3d5;
+}
+
+.sandbox-brand span {
+    font-size: 11px;
+    color: #8cb7c4;
+}
+
+.sandbox-modes,
+.sandbox-controls,
+.sandbox-subbar-group,
+.sandbox-telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.sandbox-controls label,
+.sandbox-subbar-group label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #9ec8d4;
+}
+
+.sandbox-controls select,
+.sandbox-subbar-group select {
+    background: #08273e;
+    color: #e8fbff;
+    border: 1px solid rgba(88, 209, 232, 0.32);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+.sandbox-btn {
+    background: #0a304a;
+    color: #dff7fc;
+    border: 1px solid rgba(88, 209, 232, 0.3);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 120ms ease, border-color 120ms ease;
+}
+
+.sandbox-btn:hover {
+    background: #104263;
+    border-color: rgba(114, 235, 248, 0.65);
+}
+
+.sandbox-btn.is-active {
+    background: linear-gradient(135deg, #106a5c, #0f5f7d);
+    border-color: #4ef2c9;
+    color: #ffffff;
+}
+
+.sandbox-sep {
+    width: 1px;
+    height: 18px;
+    background: rgba(120, 200, 220, 0.25);
+}
+
+.sandbox-telemetry {
+    font-size: 12px;
+    color: #96c3d0;
+    margin-left: auto;
+}
+
+.sandbox-telemetry b {
+    color: #63f5d0;
+    font-variant-numeric: tabular-nums;
+}
+
+.sandbox-stages {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 4px;
+    background: #020b14;
+}
+
+.sandbox-stages.is-compare {
+    grid-template-columns: 1fr 1fr;
+}
+
+.sandbox-stage-card[hidden],
+.sandbox-subbar-group[hidden] {
+    display: none !important;
+}
+
+.sandbox-stage-card {
+    position: relative;
+    min-height: 0;
+    height: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(72, 194, 218, 0.22);
+}
+
+.sandbox-stage-card .whale-ocean__stage {
+    height: 100% !important;
+    min-height: 0 !important;
+}
+
+.sandbox-stage-badge {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    z-index: 8;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(6, 44, 48, 0.88);
+    border: 1px solid rgba(78, 242, 201, 0.5);
+    color: #77ffe0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    pointer-events: none;
+}
+
+.sandbox-stage-badge--old {
+    background: rgba(54, 34, 16, 0.85);
+    border-color: rgba(255, 179, 102, 0.55);
+    color: #ffd099;
+}
+
+@media (max-width: 980px) {
+    .sandbox-stages.is-compare {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 1fr;
+    }
+}

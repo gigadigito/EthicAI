@@ -58,6 +58,15 @@ import {
     type WhaleOceanScoreboardTeam
 } from "./whale-ocean-scoreboard.js";
 import { WhaleOceanVisualEventQueue, type WhaleOceanVisualQueueOptions } from "./whale-ocean-visual-queue.js";
+import {
+    computeDepthWeaveOffset,
+    computeOrganicVerticalSample,
+    computeSchoolingCohesionOffsetPx,
+    computeSwimPitchAngle,
+    easeTransitSpeedMultiplier,
+    individualSpeedVariance,
+    swimProfileForCategory
+} from "./whale-ocean-motion.js";
 import type { ArcRotateCamera, Engine, Mesh, Scene, Sprite, SpriteManager, StandardMaterial, Vector3 } from "babylonjs";
 
 type BabylonApi = typeof import("babylonjs");
@@ -96,7 +105,9 @@ export interface WhaleOceanRuntimeOptions {
     rightColor: string;
     quality?: Quality;
     labels?: Record<string, string>;
-    diagnostic?: "sprites" | "showcase";
+    diagnostic?: "sprites" | "showcase" | "sandbox";
+    /** Optional sprite asset directory override for local sandbox comparison. */
+    spriteBaseUrl?: string;
     developmentDiagnostics?: boolean;
     debugWhaleOcean?: boolean;
     calibrationEnabled?: boolean;
@@ -248,6 +259,7 @@ interface FlowActor {
     size: number;
     intensity: number;
     phase: number;
+    seed: number;
     notional: number;
     quoteCurrency: string | null;
     labelWidthPx: number;
@@ -417,6 +429,7 @@ interface WhaleOceanEventActor {
     completed: boolean;
     pathDepth: number;
     phase: number;
+    seed: number;
     size: number;
     territory: "left" | "right";
     kind: WhaleOceanAnimalKind;
@@ -453,7 +466,7 @@ interface ScoreSymbolState {
 
 const QUALITY_FPS: Record<Quality, number> = { Low: 30, Medium: 45, High: 60 };
 const QUALITY_FLOW_ACTORS: Record<Quality, number> = { Low: 2, Medium: 4, High: 5 };
-const SPRITE_ASSET_VERSION = "20261119-whale-ocean-viewport-fit";
+const SPRITE_ASSET_VERSION = "20261215-whale-ocean-remaster-v5";
 const MAX_VISIBLE_VOLUME_LABELS_DESKTOP = 10;
 const MAX_VISIBLE_VOLUME_LABELS_MOBILE = 6;
 const CAMERA_FOV = 0.8;
@@ -488,6 +501,13 @@ export class WhaleOceanRuntime {
     private readonly pendingEvents: WhaleOceanVisualEventQueue;
     private readonly lastBatchSequence = new Map<string, number>();
     private readonly scoreStates = new Map<string, ScoreSymbolState>();
+    private readonly spritePool = new Map<string, Sprite[]>();
+    private cachedVerticalBands: ResolvedVerticalBand[] | null = null;
+    private cachedVerticalBandsWidth = 0;
+    private cachedVerticalBandsHeight = 0;
+    private scratchProjectVec: Vector3 | null = null;
+    private scratchIdentityMatrix: import("babylonjs").Matrix | null = null;
+    private sandboxTimeScale = 1;
     private B: BabylonApi | null = null;
     private engine: Engine | null = null;
     private scene: Scene | null = null;
@@ -647,6 +667,8 @@ export class WhaleOceanRuntime {
             if (this.options.diagnostic === "showcase") {
                 this.buildShowcaseDiagnostic();
                 this.setFlowStatus("DIAGNOSTIC_SHOWCASE", "showcase diagnostic initialized");
+            } else if (this.options.diagnostic === "sandbox") {
+                this.setFlowStatus("DIAGNOSTIC_SHOWCASE", "sandbox initialized");
             }
         }
 
@@ -859,6 +881,7 @@ export class WhaleOceanRuntime {
 
     public setCalibration(next: WhaleOceanCalibrationSettings): void {
         if (this.disposed) return;
+        this.cachedVerticalBands = null;
         const normalized = this.normalizeCalibrationSettings(next);
         this.calibrationSettings = normalized;
         // Recompute the raw viewport after changing the camera. Otherwise a
@@ -889,9 +912,70 @@ export class WhaleOceanRuntime {
     }
 
     public spawnCalibrationTestFish(options: { side: WhaleOceanSide; territory: "left" | "right"; kind: SpriteKind; bandIndex: number; speed: number; quantity: number }): void {
-        if (this.disposed || !this.options.calibrationEnabled) return;
+        if (this.disposed || (!this.options.calibrationEnabled && this.options.diagnostic !== "sandbox")) return;
         const quantity = Math.max(1, Math.min(24, Math.round(options.quantity)));
         for (let index = 0; index < quantity; index++) this.createCalibrationTestActor(options, index);
+    }
+
+    public setSandboxTimeScale(scale: number): void {
+        if (this.options.diagnostic !== "sandbox") return;
+        this.sandboxTimeScale = Math.max(0.1, Math.min(2.5, Number.isFinite(scale) ? scale : 1));
+    }
+
+    public spawnSandboxActor(options: {
+        side: WhaleOceanSide;
+        territory: "left" | "right";
+        kind: SpriteKind;
+        bandIndex?: number;
+        speed?: number;
+        quantity?: number;
+        sizeMultiplier?: number;
+        showLabel?: boolean;
+        initialProgress?: number;
+    }): void {
+        if (this.disposed || this.options.diagnostic !== "sandbox") return;
+        const quantity = Math.max(1, Math.min(24, Math.round(options.quantity ?? 1)));
+        const bandIndex = Math.max(0, Math.min(4, Math.round(options.bandIndex ?? depthBandIndexForKind(options.kind))));
+        const speed = Math.max(0.05, Math.min(4, options.speed ?? 1));
+        for (let index = 0; index < quantity; index++) {
+            this.createCalibrationTestActor(
+                { side: options.side, territory: options.territory, kind: options.kind, bandIndex, speed },
+                index,
+                options.sizeMultiplier ?? 1,
+                options.showLabel ?? true,
+                options.initialProgress ?? 0
+            );
+        }
+    }
+
+    public clearSandboxActors(): void {
+        this.clearCalibrationTestFish();
+    }
+
+    public getPerformanceMetrics(): {
+        fpsAverage: number;
+        frameTimeP95Ms: number;
+        activeFish: number;
+        activeTransientAnimals: number;
+        activeSandboxActors: number;
+        spriteManagers: number;
+        projectedSeparationMs: number;
+        quality: Quality;
+    } {
+        const now = performance.now();
+        const elapsed = Math.max(1, now - this.performanceWindowStartedAt);
+        const sorted = [...this.performanceFrameTimes].sort((a, b) => a - b);
+        const p95Index = sorted.length > 0 ? Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1)) : 0;
+        return {
+            fpsAverage: Number((this.performanceFrameCount * 1_000 / elapsed).toFixed(1)),
+            frameTimeP95Ms: Number((sorted[p95Index] ?? 0).toFixed(2)),
+            activeFish: this.fishGroups.reduce((sum, group) => sum + group.visibleCount, 0),
+            activeTransientAnimals: this.flowActors.length + this.whales.length,
+            activeSandboxActors: this.calibrationTestActors.length,
+            spriteManagers: this.spriteManagers.length,
+            projectedSeparationMs: Number(this.performanceSeparationTimeMs.toFixed(2)),
+            quality: this.quality
+        };
     }
 
     public clearCalibrationTestFish(): void {
@@ -977,26 +1061,36 @@ export class WhaleOceanRuntime {
         return bodyExtents ? calculateDirectionalTransitPath(visible, territory, side, outerPadding, bodyExtents) : calculateTransitPath(visible, territory, side, outerPadding, spritePadding);
     }
 
-    private createCalibrationTestActor(options: { side: WhaleOceanSide; territory: "left" | "right"; kind: SpriteKind; bandIndex: number; speed: number }, index: number): void {
+    private createCalibrationTestActor(
+        options: { side: WhaleOceanSide; territory: "left" | "right"; kind: SpriteKind; bandIndex: number; speed: number },
+        index: number,
+        sizeMultiplier = 1,
+        showLabel = true,
+        initialProgress = 0
+    ): void {
         const seed = this.random();
         const phase = this.random() * Math.PI * 2;
-        const size = this.spriteWidthFor(options.kind, options.territory);
+        const profile = swimProfileForCategory(sizeCategoryForKind(options.kind));
+        const size = this.spriteWidthFor(options.kind, options.territory) * Math.max(0.5, Math.min(2.4, sizeMultiplier));
         const depth = this.verticalBandForIndex(options.bandIndex, options.kind).depth;
         const path = this.getTransitPath(options.territory, options.side, depth, this.spriteHalfWidth(size * 1.12), 0, this.visibleBodyExtents(options.kind, options.territory, size * 1.12));
         const sprite = this.createAnimatedSprite(options.kind, options.territory, `whale-ocean-test-${this.nextFlowId}`, seed);
         sprite.width = size;
         sprite.height = size * 0.5;
         sprite.invertU = options.side === "sell";
-        const vertical = this.worldPositionInVerticalBand(options.kind, options.territory, sprite, phase, seed, 0, options.bandIndex, (seed - 0.5) * 10);
-        sprite.position.set(path.fromX, vertical.y, vertical.z);
+        const clampedProgress = Math.max(0, Math.min(0.95, initialProgress));
+        const vertical = this.worldPositionInVerticalBand(options.kind, options.territory, sprite, phase, seed, clampedProgress, options.bandIndex, (seed - 0.5) * 10, performance.now() / 1_000, path.toX >= path.fromX ? 1 : -1);
+        sprite.position.set(positionOnTransitPath(path, clampedProgress), vertical.y, vertical.z);
+        sprite.angle = vertical.angle;
         sprite.color.a = 0;
         sprite.isVisible = true;
-        const text = `TEST · ${options.side.toUpperCase()} · ${options.kind.toUpperCase()}`;
-        const label = this.createVolumeLabel(text, options.side === "buy" ? "#67f4a5" : "#ff7e66");
+        const text = `${options.side.toUpperCase()} · ${options.kind.toUpperCase()}`;
+        const label = showLabel ? this.createVolumeLabel(this.options.diagnostic === "sandbox" ? text : `TEST · ${text}`, options.side === "buy" ? "#67f4a5" : "#ff7e66") : null;
+        const speciesSpeed = WHALE_OCEAN_SPECIES[options.kind].swimSpeed * individualSpeedVariance(seed, profile);
         const actor: FlowActor = {
             id: `TEST-${this.nextFlowId++}-${index + 1}`, sprite, label, labelText: text, startedAt: performance.now(), startX: path.fromX, targetX: path.toX,
-            direction: path.toX >= path.fromX ? 1 : -1, progress: 0, speedWorldPerSecond: Math.max(0.01, Math.abs(path.toX - path.fromX) / 10) * Math.max(0.05, options.speed), lastUpdatedAt: performance.now(), completed: false,
-            pathDepth: depth, side: options.side, territory: options.territory, kind: options.kind, size, intensity: 1, phase, notional: 0, quoteCurrency: null, labelWidthPx: 150, labelHeightPx: 24, bandIndex: options.bandIndex, verticalOffsetPx: (seed - 0.5) * 10, test: true, firstRenderedX: null
+            direction: path.toX >= path.fromX ? 1 : -1, progress: clampedProgress, speedWorldPerSecond: Math.max(0.01, Math.abs(path.toX - path.fromX) / 10) * Math.max(0.05, options.speed) * speciesSpeed, lastUpdatedAt: performance.now(), completed: false,
+            pathDepth: depth, side: options.side, territory: options.territory, kind: options.kind, size, intensity: 1, phase, seed, notional: 0, quoteCurrency: null, labelWidthPx: 150, labelHeightPx: 24, bandIndex: options.bandIndex, verticalOffsetPx: (seed - 0.5) * 10, test: true, firstRenderedX: null
         };
         this.calibrationTestActors.push(actor);
         this.debugGeometryActor("spawn", "TEST", actor.id, actor.side, actor.territory, actor.kind, actor.bandIndex, actor.pathDepth, actor.size, actor.startX, actor.targetX, actor.sprite, actor.firstRenderedX);
@@ -1073,6 +1167,11 @@ export class WhaleOceanRuntime {
         this.contextRestoredObserver = null;
         this.environment?.dispose();
         this.environment = null;
+        for (const list of this.spritePool.values()) {
+            for (const sprite of list) sprite.dispose();
+        }
+        this.spritePool.clear();
+        this.cachedVerticalBands = null;
         for (const manager of this.spriteManagers) manager.dispose();
         if (this.labelLayer) {
             this.labelLayer.replaceChildren();
@@ -1093,7 +1192,8 @@ export class WhaleOceanRuntime {
     private async buildSpriteLibrary(): Promise<void> {
         const B = this.B!;
         const scene = this.scene!;
-        const response = await fetch(`/games/whale-ocean/sprites/manifest.json?v=${SPRITE_ASSET_VERSION}`, { cache: "no-cache" });
+        const spriteRoot = (this.options.spriteBaseUrl ?? "/games/whale-ocean/sprites").replace(/\/+$/, "");
+        const response = await fetch(`${spriteRoot}/manifest.json?v=${SPRITE_ASSET_VERSION}`, { cache: "no-cache" });
         if (!response.ok) throw new Error(`Whale Ocean sprite manifest returned ${response.status}.`);
         const manifest = await response.json() as {
             frameWidth: number;
@@ -1108,7 +1208,7 @@ export class WhaleOceanRuntime {
 
         const atlasPromises = Object.entries(manifest.animations).map(async ([name, definition]) => {
             const territory = name.endsWith("_lima") ? "left" : "right";
-            const atlasUrl = `/games/whale-ocean/sprites/${definition.atlas}?v=${SPRITE_ASSET_VERSION}`;
+            const atlasUrl = `${spriteRoot}/${definition.atlas}?v=${SPRITE_ASSET_VERSION}`;
             const bounds = definition.bounds;
             if (!bounds || ![bounds.widthRatio, bounds.heightRatio, bounds.minXRatio, bounds.maxXRatio].every(Number.isFinite))
                 throw new Error(`Whale Ocean sprite manifest is missing precomputed visual bounds for ${name}.`);
@@ -1119,7 +1219,7 @@ export class WhaleOceanRuntime {
                 { width: manifest.frameWidth, height: manifest.frameHeight },
                 scene,
                 0.01,
-                B.Texture.NEAREST_SAMPLINGMODE
+                B.Texture.TRILINEAR_SAMPLINGMODE
             );
             manager.isPickable = false;
             manager.disableDepthWrite = true;
@@ -1157,14 +1257,31 @@ export class WhaleOceanRuntime {
         const B = this.B!;
         const atlas = this.spriteAtlases.get(`${kind}:${territory}`);
         if (!atlas) throw new Error(`Missing Whale Ocean sprite atlas for ${kind}:${territory}.`);
-        const sprite = new B.Sprite(name, atlas.manager);
+        const qualityFpsScale = this.quality === "Low" ? 0.85 : 1;
+        const poolKey = `${kind}:${territory}`;
+        const pool = this.spritePool.get(poolKey);
+        const pooled = pool && pool.length > 0 ? pool.pop()! : null;
+        const sprite = pooled ?? new B.Sprite(name, atlas.manager);
         sprite.cellIndex = Math.floor(seed * 12) % 12;
         sprite.invertV = false;
         sprite.invertU = false;
-        sprite.color = new B.Color4(1, 1, 1, 1);
-        sprite.playAnimation(0, 11, true, 1_000 / (atlas.fps * (0.9 + seed * 0.2)));
+        sprite.angle = 0;
+        sprite.color.set(1, 1, 1, 1);
+        sprite.playAnimation(0, 11, true, 1_000 / (atlas.fps * (0.88 + seed * 0.24) * qualityFpsScale));
         sprite.isVisible = false;
         return sprite;
+    }
+
+    private releasePooledSprite(kind: SpriteKind, territory: "left" | "right", sprite: Sprite): void {
+        sprite.isVisible = false;
+        const poolKey = `${kind}:${territory}`;
+        const list = this.spritePool.get(poolKey) ?? [];
+        if (list.length >= 8) {
+            sprite.dispose();
+            return;
+        }
+        list.push(sprite);
+        this.spritePool.set(poolKey, list);
     }
 
     private buildFishGroups(): void {
@@ -1279,7 +1396,7 @@ export class WhaleOceanRuntime {
         const ray = scene.createPickingRay(
             cssPixelToRenderPixel(clientWidth / 2, clientWidth, renderWidth),
             cssPixelToRenderPixel(screenCssY - (this.calibrationSettings?.screenOffsetY ?? 0), clientHeight, renderHeight),
-            B.Matrix.Identity(),
+            this.scratchIdentityMatrix ?? (this.scratchIdentityMatrix = B.Matrix.Identity()),
             camera,
             false
         );
@@ -1291,22 +1408,29 @@ export class WhaleOceanRuntime {
     }
 
     private verticalBandLayout(): ResolvedVerticalBand[] {
+        const width = this.canvas.clientWidth;
         const height = this.canvas.clientHeight;
+        if (this.cachedVerticalBands && this.cachedVerticalBandsWidth === width && this.cachedVerticalBandsHeight === height)
+            return this.cachedVerticalBands;
         const usefulViewport = this.usefulVerticalViewport();
         const bandHeight = Math.max(1, (usefulViewport.bottom - usefulViewport.top) / 5);
-        const screenBands = getWhaleOceanVerticalBands(height, this.canvas.clientWidth).map((band, index) => ({
+        const screenBands = getWhaleOceanVerticalBands(height, width).map((band, index) => ({
             ...band,
             top: usefulViewport.top + bandHeight * index,
             bottom: usefulViewport.top + bandHeight * (index + 1),
             center: usefulViewport.top + bandHeight * (index + 0.5)
         }));
-        return screenBands.map(band => {
+        const resolved = screenBands.map(band => {
             const depth = this.depthWorldForBandIndex(band.index);
             const topWorld = this.worldYAtScreen(depth, band.top) ?? (this.camera?.target.y ?? 0);
             const bottomWorld = this.worldYAtScreen(depth, band.bottom) ?? (this.camera?.target.y ?? 0);
             const centerWorld = this.worldYAtScreen(depth, band.center) ?? (topWorld + bottomWorld) / 2;
             return { ...band, depth, topWorld, bottomWorld, centerWorld };
         });
+        this.cachedVerticalBands = resolved;
+        this.cachedVerticalBandsWidth = width;
+        this.cachedVerticalBandsHeight = height;
+        return resolved;
     }
 
     private verticalBandForKind(kind: SpriteKind): ResolvedVerticalBand {
@@ -1336,31 +1460,31 @@ export class WhaleOceanRuntime {
         seed: number,
         progress: number,
         bandIndex = depthBandIndexForKind(kind),
-        verticalOffsetPx = 0
-    ): { y: number; z: number } {
+        verticalOffsetPx = 0,
+        seconds = 0,
+        direction: 1 | -1 = 1,
+        schoolOffsetPx = 0
+    ): { y: number; z: number; angle: number } {
         const band = this.verticalBandForIndex(bandIndex, kind);
+        const profile = swimProfileForCategory(sizeCategoryForKind(kind));
+        const depth = band.depth + computeDepthWeaveOffset(progress, seconds, phase, seed, profile, this.quality);
         const atlas = this.spriteAtlases.get(`${kind}:${territory}`);
         const bodyHeightRatio = atlas?.visualHeightRatio ?? 0.5;
-        const bodyHalfCss = sprite.height * bodyHeightRatio * this.cssPixelsPerWorldUnitAtDepth(band.depth) / 2;
+        const bodyHalfCss = sprite.height * bodyHeightRatio * this.cssPixelsPerWorldUnitAtDepth(depth) / 2;
         const minCenter = band.top + bodyHalfCss + 4;
         const maxCenter = band.bottom - bodyHalfCss - 4;
         const center = maxCenter >= minCenter ? Math.max(minCenter, Math.min(maxCenter, band.center)) : band.center;
-        const variation = maxCenter >= minCenter ? Math.min((maxCenter - minCenter) / 2, (band.bottom - band.top) * 0.28) : 0;
-        // Keep the outer corridors visually anchored to the useful viewport
-        // edges. The bias is soft and still leaves the sinusoidal swim motion
-        // intact, but prevents random phase from collapsing the whole school
-        // toward the middle of the ocean.
-        const edgeBias = band.index === 0 ? -variation * 0.55 : band.index === 4 ? variation * 0.55 : 0;
-        const requestedScreenY = center
-            + Math.sin(phase + progress * Math.PI * 2 + seed * Math.PI * 0.7) * variation
-            + edgeBias
-            + verticalOffsetPx;
+        const variation = maxCenter >= minCenter ? Math.min((maxCenter - minCenter) / 2, (band.bottom - band.top) * 0.30) : 0;
+        const edgeBias = band.index === 0 ? -variation * 0.52 : band.index === 4 ? variation * 0.52 : 0;
+        const sample = computeOrganicVerticalSample(progress, seconds, phase, seed, variation, profile, this.quality, schoolOffsetPx);
+        const requestedScreenY = center + sample.offsetPx + edgeBias + verticalOffsetPx;
         const screenY = maxCenter >= minCenter
             ? Math.max(minCenter, Math.min(maxCenter, requestedScreenY))
             : center;
         return {
-            y: this.worldYAtScreen(band.depth, screenY) ?? band.centerWorld,
-            z: band.depth
+            y: this.worldYAtScreen(depth, screenY) ?? band.centerWorld,
+            z: depth,
+            angle: computeSwimPitchAngle(sample.slopePx, direction, profile, this.quality)
         };
     }
 
@@ -1722,13 +1846,16 @@ export class WhaleOceanRuntime {
         agent.startX = path.fromX;
         agent.targetX = path.toX;
         agent.direction = path.toX >= path.fromX ? 1 : -1;
-        agent.speedWorldPerSecond = Math.max(0.01, Math.abs(path.toX - path.fromX) / (9 + Math.min(7, Math.abs(path.toX - path.fromX) * 0.3)));
+        const profile = swimProfileForCategory(sizeCategoryForKind(agent.kind));
+        const speedFactor = WHALE_OCEAN_SPECIES[agent.kind].swimSpeed * individualSpeedVariance(agent.seed, profile);
+        agent.speedWorldPerSecond = Math.max(0.01, Math.abs(path.toX - path.fromX) / (9 + Math.min(7, Math.abs(path.toX - path.fromX) * 0.3))) * speedFactor;
         agent.lastUpdatedAt = now;
         agent.position.x = positionOnTransitPath(path, agent.progress);
-        const vertical = this.worldPositionInVerticalBand(agent.kind, territory, agent.sprite, agent.phase, agent.seed, agent.progress, agent.bandIndex, agent.verticalOffsetPx);
+        const vertical = this.worldPositionInVerticalBand(agent.kind, territory, agent.sprite, agent.phase, agent.seed, agent.progress, agent.bandIndex, agent.verticalOffsetPx, now / 1_000, agent.direction);
         agent.position.y = vertical.y;
         agent.position.z = vertical.z;
         agent.sprite.position.copyFrom(agent.position);
+        agent.sprite.angle = vertical.angle;
     }
 
     private frame(): void {
@@ -1743,10 +1870,11 @@ export class WhaleOceanRuntime {
         this.frameAccumulator += elapsed;
         if (this.frameAccumulator < 1_000 / QUALITY_FPS[this.quality]) return;
         this.frameAccumulator = 0;
+        this.cachedVerticalBands = null;
         const seconds = now / 1_000;
         const wallClockNow = Date.now();
         this.labelPlacements = [];
-        if (!this.options.diagnostic) {
+        if (!this.options.diagnostic || this.options.diagnostic === "sandbox") {
             this.expireFinancialWindow(wallClockNow);
             this.decayInactiveFish(wallClockNow);
         }
@@ -1831,16 +1959,25 @@ export class WhaleOceanRuntime {
                 const elapsedMs = agent.lastUpdatedAt > 0 ? Math.min(80, Math.max(0, now - agent.lastUpdatedAt)) : 0;
                 agent.lastUpdatedAt = now;
                 const distance = Math.abs(agent.targetX - agent.startX);
+                const category = sizeCategoryForKind(agent.kind);
+                const profile = swimProfileForCategory(category);
+                const speedMultiplier = easeTransitSpeedMultiplier(agent.progress, profile, agent.phase, agent.seed, this.quality);
                 agent.progress = distance > Number.EPSILON
-                    ? Math.min(1, agent.progress + agent.speedWorldPerSecond * elapsedMs / 1_000 / distance)
+                    ? Math.min(1, agent.progress + agent.speedWorldPerSecond * speedMultiplier * elapsedMs / 1_000 / distance)
                     : 1;
                 agent.position.x = positionOnTransitPath({ fromX: agent.startX, toX: agent.targetX }, agent.progress);
-                const vertical = this.worldPositionInVerticalBand(agent.kind, group.territory, agent.sprite, agent.phase + seconds * 0.7, agent.seed, agent.progress, agent.bandIndex, agent.verticalOffsetPx);
+                const schoolOffsetPx = profile.schoolingCohesion && desiredCount >= 2
+                    ? computeSchoolingCohesionOffsetPx(index, desiredCount, agent.phase, group.agents[0]?.phase ?? 0, seconds)
+                    : 0;
+                const vertical = this.worldPositionInVerticalBand(agent.kind, group.territory, agent.sprite, agent.phase, agent.seed, agent.progress, agent.bandIndex, agent.verticalOffsetPx, seconds, agent.direction, schoolOffsetPx);
                 agent.position.y = vertical.y;
                 agent.position.z = vertical.z;
                 agent.sprite.position.copyFrom(agent.position);
+                agent.sprite.angle = vertical.angle;
                 agent.sprite.invertU = agent.direction < 0;
-                agent.sprite.color.a = Math.min(1, 0.72 + group.activity * 0.28) * Math.min(1, agent.progress / 0.08);
+                const entryFade = Math.min(1, agent.progress / 0.08);
+                const exitFade = agent.progress > 0.94 ? Math.max(0, (1 - agent.progress) / 0.06) : 1;
+                agent.sprite.color.a = Math.min(1, 0.72 + group.activity * 0.28) * entryFade * exitFade;
                 agent.sprite.isVisible = true;
 
                 if (agent.progress >= 1) {
@@ -1940,6 +2077,7 @@ export class WhaleOceanRuntime {
 
     private resizeArena(): void {
         if (this.disposed) return;
+        this.cachedVerticalBands = null;
         const now = performance.now();
         for (const group of this.fishGroups) {
             for (const agent of group.agents) {
@@ -2171,7 +2309,7 @@ export class WhaleOceanRuntime {
         const previousKind = agent.kind;
         const previousNotional = agent.allocatedNotional;
         if (agent.kind !== kind) {
-            agent.sprite.dispose();
+            this.releasePooledSprite(previousKind, territory, agent.sprite);
             agent.sprite = this.createAnimatedSprite(kind, territory, `whale-ocean-fish-${territory}-${side}-${kind}-${this.random()}`, agent.seed);
             agent.kind = kind;
         }
@@ -2451,9 +2589,11 @@ export class WhaleOceanRuntime {
         const clientWidth = this.canvas.clientWidth;
         const clientHeight = this.canvas.clientHeight;
         if (renderWidth <= 0 || renderHeight <= 0 || clientWidth <= 0 || clientHeight <= 0) return null;
+        const scratch = this.scratchProjectVec ?? (this.scratchProjectVec = new B.Vector3());
+        scratch.set(worldX, worldY, worldZ);
         const projected = B.Vector3.Project(
-            new B.Vector3(worldX, worldY, worldZ),
-            B.Matrix.Identity(),
+            scratch,
+            this.scratchIdentityMatrix ?? (this.scratchIdentityMatrix = B.Matrix.Identity()),
             scene.getTransformMatrix(),
             camera.viewport.toGlobal(renderWidth, renderHeight)
         );
@@ -2750,14 +2890,18 @@ export class WhaleOceanRuntime {
         sprite.height = spriteWidth * 0.5;
         sprite.invertU = !movingRight;
         const verticalOffsetPx = (seed - 0.5) * 10;
-        const vertical = this.worldPositionInVerticalBand(kind, territory, sprite, phase, seed, 0, bandIndex, verticalOffsetPx);
+        const direction: 1 | -1 = path.toX >= path.fromX ? 1 : -1;
+        const vertical = this.worldPositionInVerticalBand(kind, territory, sprite, phase, seed, 0, bandIndex, verticalOffsetPx, performance.now() / 1_000, direction);
         sprite.position.set(path.fromX, vertical.y, vertical.z);
+        sprite.angle = vertical.angle;
         sprite.color.a = 0;
         sprite.isVisible = true;
         const label = this.createVolumeLabel(text, sideColor);
         const id = `flow-${this.nextFlowId++}`;
         const distance = Math.abs(path.toX - path.fromX);
         const nowPerformance = performance.now();
+        const swimProfile = swimProfileForCategory(sizeCategoryForKind(kind));
+        const speedFactor = WHALE_OCEAN_SPECIES[kind].swimSpeed * individualSpeedVariance(seed, swimProfile);
         this.flowActors.push({
             id,
             sprite,
@@ -2766,9 +2910,9 @@ export class WhaleOceanRuntime {
             startedAt: nowPerformance,
             startX: path.fromX,
             targetX: path.toX,
-            direction: path.toX >= path.fromX ? 1 : -1,
+            direction,
             progress: 0,
-            speedWorldPerSecond: Math.max(0.01, distance / Math.max(9, Math.min(15, 8 + distance * 0.42))),
+            speedWorldPerSecond: Math.max(0.01, distance / Math.max(9, Math.min(15, 8 + distance * 0.42))) * speedFactor,
             lastUpdatedAt: nowPerformance,
             completed: false,
             pathDepth: depth,
@@ -2778,6 +2922,7 @@ export class WhaleOceanRuntime {
             size: spriteWidth,
             intensity: profile.intensity,
             phase,
+            seed,
             notional: pending.totalNotional,
             quoteCurrency,
             labelWidthPx,
@@ -2856,9 +3001,11 @@ export class WhaleOceanRuntime {
         const clientWidth = this.canvas.clientWidth;
         const clientHeight = this.canvas.clientHeight;
         if (renderWidth <= 0 || renderHeight <= 0 || clientWidth <= 0 || clientHeight <= 0) return;
+        const scratch = this.scratchProjectVec ?? (this.scratchProjectVec = new B.Vector3());
+        scratch.set(worldX, worldY, worldZ);
         const projected = B.Vector3.Project(
-            new B.Vector3(worldX, worldY, worldZ),
-            B.Matrix.Identity(),
+            scratch,
+            this.scratchIdentityMatrix ?? (this.scratchIdentityMatrix = B.Matrix.Identity()),
             scene.getTransformMatrix(),
             camera.viewport.toGlobal(renderWidth, renderHeight)
         );
@@ -3010,13 +3157,16 @@ export class WhaleOceanRuntime {
     }
 
     private updateFlowActors(now: number): void {
+        const seconds = now / 1_000;
         for (let index = this.flowActors.length - 1; index >= 0; index--) {
             const actor = this.flowActors[index];
             const distance = Math.abs(actor.targetX - actor.startX);
             const elapsedMs = Math.min(80, Math.max(0, now - actor.lastUpdatedAt));
             actor.lastUpdatedAt = now;
+            const profile = swimProfileForCategory(sizeCategoryForKind(actor.kind));
+            const speedMultiplier = easeTransitSpeedMultiplier(actor.progress, profile, actor.phase, actor.seed, this.quality);
             actor.progress = distance > Number.EPSILON
-                ? Math.min(1, actor.progress + actor.speedWorldPerSecond * elapsedMs / 1_000 / distance)
+                ? Math.min(1, actor.progress + actor.speedWorldPerSecond * speedMultiplier * elapsedMs / 1_000 / distance)
                 : 1;
             if (actor.progress >= 1) {
                 actor.completed = true;
@@ -3025,13 +3175,13 @@ export class WhaleOceanRuntime {
                 continue;
             }
             const progress = actor.progress;
-            const pulse = 1 + Math.sin(progress * Math.PI * 3 + actor.phase) * (0.025 + actor.intensity * 0.04);
             actor.sprite.position.x = positionOnTransitPath({ fromX: actor.startX, toX: actor.targetX }, progress);
-            actor.sprite.width = actor.size * pulse;
-            actor.sprite.height = actor.size * 0.5 * pulse;
-            const vertical = this.worldPositionInVerticalBand(actor.kind, actor.territory, actor.sprite, actor.phase, actor.phase / (Math.PI * 2), progress, actor.bandIndex, actor.verticalOffsetPx);
+            actor.sprite.width = actor.size;
+            actor.sprite.height = actor.size * 0.5;
+            const vertical = this.worldPositionInVerticalBand(actor.kind, actor.territory, actor.sprite, actor.phase, actor.seed, progress, actor.bandIndex, actor.verticalOffsetPx, seconds, actor.direction);
             actor.sprite.position.y = vertical.y;
             actor.sprite.position.z = vertical.z;
+            actor.sprite.angle = vertical.angle;
             actor.pathDepth = vertical.z;
             if (actor.firstRenderedX === null) {
                 actor.firstRenderedX = actor.sprite.position.x;
@@ -3041,34 +3191,43 @@ export class WhaleOceanRuntime {
             // Entry coordinates are already constrained to the visible body
             // edge. Keep the first frame visible instead of hiding the animal
             // during a progress-based fade that makes it appear late.
-            actor.sprite.color.a = Math.min(1, 0.78 + progress * 0.22);
+            const exitFade = progress > 0.94 ? Math.max(0, (1 - progress) / 0.06) : 1;
+            actor.sprite.color.a = Math.min(1, 0.78 + progress * 0.22) * exitFade;
             if (actor.label)
                 this.placeScreenLabel(actor.label, actor.sprite.position.x, actor.sprite.position.y + actor.size * 0.62, actor.sprite.position.z, actor.sprite.color.a, this.labelBelowForKind(actor.kind), this.volumeLabelPriority(actor.kind, actor.notional, 1), [this.projectedBodyRect(actor.kind, actor.territory, actor.sprite)].filter((rect): rect is ScreenRect => rect !== null));
         }
     }
 
     private updateCalibrationTestActors(now: number): void {
+        const seconds = now / 1_000;
+        const timeScale = this.options.diagnostic === "sandbox" ? this.sandboxTimeScale : (this.calibrationSettings?.slowMotion ?? 1);
         for (let index = this.calibrationTestActors.length - 1; index >= 0; index--) {
             const actor = this.calibrationTestActors[index];
             const distance = Math.abs(actor.targetX - actor.startX);
-            const elapsedMs = Math.min(80, Math.max(0, now - actor.lastUpdatedAt)) * (this.calibrationSettings?.slowMotion ?? 1);
+            const elapsedMs = Math.min(80, Math.max(0, now - actor.lastUpdatedAt)) * timeScale;
             actor.lastUpdatedAt = now;
+            const profile = swimProfileForCategory(sizeCategoryForKind(actor.kind));
+            const speedMultiplier = easeTransitSpeedMultiplier(actor.progress, profile, actor.phase, actor.seed, this.quality);
             actor.progress = distance > Number.EPSILON
-                ? Math.min(1, actor.progress + actor.speedWorldPerSecond * elapsedMs / 1_000 / distance)
+                ? Math.min(1, actor.progress + actor.speedWorldPerSecond * speedMultiplier * elapsedMs / 1_000 / distance)
                 : 1;
             if (actor.progress >= 1) {
-                actor.completed = true;
-                this.disposeTestActor(actor);
-                this.calibrationTestActors.splice(index, 1);
-                continue;
+                if (this.options.diagnostic === "sandbox") {
+                    actor.progress = 0;
+                } else {
+                    actor.completed = true;
+                    this.disposeTestActor(actor);
+                    this.calibrationTestActors.splice(index, 1);
+                    continue;
+                }
             }
-            const pulse = 1 + Math.sin(actor.progress * Math.PI * 3 + actor.phase) * 0.035;
             actor.sprite.position.x = positionOnTransitPath({ fromX: actor.startX, toX: actor.targetX }, actor.progress);
-            actor.sprite.width = actor.size * pulse;
-            actor.sprite.height = actor.size * 0.5 * pulse;
-            const vertical = this.worldPositionInVerticalBand(actor.kind, actor.territory, actor.sprite, actor.phase, actor.phase / (Math.PI * 2), actor.progress, actor.bandIndex, actor.verticalOffsetPx);
+            actor.sprite.width = actor.size;
+            actor.sprite.height = actor.size * 0.5;
+            const vertical = this.worldPositionInVerticalBand(actor.kind, actor.territory, actor.sprite, actor.phase, actor.seed, actor.progress, actor.bandIndex, actor.verticalOffsetPx, seconds * timeScale, actor.direction);
             actor.sprite.position.y = vertical.y;
             actor.sprite.position.z = vertical.z;
+            actor.sprite.angle = vertical.angle;
             actor.pathDepth = vertical.z;
             if (actor.firstRenderedX === null) {
                 actor.firstRenderedX = actor.sprite.position.x;
@@ -3157,14 +3316,18 @@ export class WhaleOceanRuntime {
         sprite.invertU = !movingRight;
         sprite.position.x = path.fromX;
         const verticalOffsetPx = (seed - 0.5) * 10;
-        const vertical = this.worldPositionInVerticalBand(kind, territory, sprite, phase, seed, 0, bandIndex, verticalOffsetPx);
+        const direction: 1 | -1 = path.toX >= path.fromX ? 1 : -1;
+        const vertical = this.worldPositionInVerticalBand(kind, territory, sprite, phase, seed, 0, bandIndex, verticalOffsetPx, performance.now() / 1_000, direction);
         sprite.position.y = vertical.y;
         sprite.position.z = vertical.z;
+        sprite.angle = vertical.angle;
         sprite.color.a = 0;
         sprite.isVisible = true;
         const label = this.createVolumeLabel(labelText, baseColor);
         const distance = Math.abs(path.toX - path.fromX);
         const nowPerformance = performance.now();
+        const swimProfile = swimProfileForCategory(sizeCategoryForKind(kind));
+        const speedFactor = WHALE_OCEAN_SPECIES[kind].swimSpeed * individualSpeedVariance(seed, swimProfile);
         this.whales.push({
             sprite,
             label,
@@ -3172,13 +3335,14 @@ export class WhaleOceanRuntime {
             startedAt: nowPerformance,
             startX: path.fromX,
             targetX: path.toX,
-            direction: path.toX >= path.fromX ? 1 : -1,
+            direction,
             progress: 0,
-            speedWorldPerSecond: Math.max(0.01, distance / 13),
+            speedWorldPerSecond: Math.max(0.01, distance / 13) * speedFactor,
             lastUpdatedAt: nowPerformance,
             completed: false,
             pathDepth: depth,
             phase,
+            seed,
             size,
             territory,
             kind,
@@ -3238,13 +3402,16 @@ export class WhaleOceanRuntime {
     }
 
     private updateWhales(now: number): void {
+        const seconds = now / 1_000;
         for (let index = this.whales.length - 1; index >= 0; index--) {
             const event = this.whales[index];
             const distance = Math.abs(event.targetX - event.startX);
             const elapsedMs = Math.min(80, Math.max(0, now - event.lastUpdatedAt));
             event.lastUpdatedAt = now;
+            const profile = swimProfileForCategory(sizeCategoryForKind(event.kind));
+            const speedMultiplier = easeTransitSpeedMultiplier(event.progress, profile, event.phase, event.seed, this.quality);
             event.progress = distance > Number.EPSILON
-                ? Math.min(1, event.progress + event.speedWorldPerSecond * elapsedMs / 1_000 / distance)
+                ? Math.min(1, event.progress + event.speedWorldPerSecond * speedMultiplier * elapsedMs / 1_000 / distance)
                 : 1;
             if (event.progress >= 1) {
                 event.completed = true;
@@ -3257,13 +3424,13 @@ export class WhaleOceanRuntime {
                 continue;
             }
             const progress = event.progress;
-            const pulse = 1 + Math.sin(progress * Math.PI) * 0.12;
             event.sprite.position.x = positionOnTransitPath({ fromX: event.startX, toX: event.targetX }, progress);
-            event.sprite.width = event.size * pulse;
-            event.sprite.height = event.size * 0.5 * pulse;
-            const vertical = this.worldPositionInVerticalBand(event.kind, event.territory, event.sprite, event.phase, event.phase / (Math.PI * 2), progress, event.bandIndex, event.verticalOffsetPx);
+            event.sprite.width = event.size;
+            event.sprite.height = event.size * 0.5;
+            const vertical = this.worldPositionInVerticalBand(event.kind, event.territory, event.sprite, event.phase, event.seed, progress, event.bandIndex, event.verticalOffsetPx, seconds, event.direction);
             event.sprite.position.y = vertical.y;
             event.sprite.position.z = vertical.z;
+            event.sprite.angle = vertical.angle;
             event.pathDepth = vertical.z;
             if (event.firstRenderedX === null) {
                 event.firstRenderedX = event.sprite.position.x;
@@ -3271,7 +3438,8 @@ export class WhaleOceanRuntime {
             }
             event.sprite.invertU = event.direction < 0;
             const fadeIn = Math.min(1, progress / 0.14);
-            event.sprite.color.a = fadeIn;
+            const fadeOut = progress > 0.94 ? Math.max(0, (1 - progress) / 0.06) : 1;
+            event.sprite.color.a = fadeIn * fadeOut;
             if (event.label)
                 this.placeScreenLabel(event.label, event.sprite.position.x, event.sprite.position.y + event.size * 0.56, event.sprite.position.z, event.sprite.color.a, this.labelBelowForKind(event.kind), this.volumeLabelPriority(event.kind, event.notional, 2), [this.projectedBodyRect(event.kind, event.territory, event.sprite)].filter((rect): rect is ScreenRect => rect !== null));
         }

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Whale Ocean 3D · Local Evolution Sandbox</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/tests/whale-ocean-page.css" />
+    <link rel="stylesheet" href="/js/whale-ocean/sandbox/sandbox.css" />
+</head>
+<body>
+    <main class="sandbox-app">
+        <header class="sandbox-toolbar">
+            <div class="sandbox-brand">
+                <strong>WHALE OCEAN 3D · LOCAL SANDBOX</strong>
+                <span>Dados 100% sintéticos locais · Sem API / Worker / SignalR</span>
+            </div>
+
+            <nav class="sandbox-modes" aria-label="Modos do Sandbox">
+                <button type="button" class="sandbox-btn is-active" data-mode="all5">5 Categorias</button>
+                <button type="button" class="sandbox-btn" data-mode="compare">Antes (v4) vs Depois (v5)</button>
+                <button type="button" class="sandbox-btn" data-mode="inspector">Inspeção Individual</button>
+                <button type="button" class="sandbox-btn" data-mode="activity">Fluxo de Atividade</button>
+                <button type="button" class="sandbox-btn" data-mode="stress">Stress Test</button>
+            </nav>
+
+            <div class="sandbox-controls">
+                <label>Qualidade
+                    <select id="sandbox-quality">
+                        <option value="Low">Low</option>
+                        <option value="Medium">Medium</option>
+                        <option value="High" selected>High</option>
+                    </select>
+                </label>
+                <label>Velocidade
+                    <select id="sandbox-timescale">
+                        <option value="0.25">0.25x</option>
+                        <option value="0.5">0.5x</option>
+                        <option value="1" selected>1x</option>
+                        <option value="1.5">1.5x</option>
+                    </select>
+                </label>
+                <label id="wrap-asset-version">Sprites
+                    <select id="sandbox-asset-version">
+                        <option value="v5" selected>Novos (v5)</option>
+                        <option value="v4">Antigos (v4)</option>
+                    </select>
+                </label>
+                <button type="button" id="btn-pause" class="sandbox-btn">Pausar</button>
+            </div>
+        </header>
+
+        <section class="sandbox-subbar" id="sandbox-subbar">
+            <div class="sandbox-subbar-group" data-panel="inspector" hidden>
+                <label>Espécie
+                    <select id="inspector-species">
+                        <option value="sardine">Small · Sardinha</option>
+                        <option value="bluefish">Small · Peixe-azul</option>
+                        <option value="mackerel">Small · Cavala</option>
+                        <option value="snook">Medium · Robalo</option>
+                        <option value="grouper">Medium · Garoupa</option>
+                        <option value="barracuda">Medium · Barracuda</option>
+                        <option value="tuna">Large · Atum</option>
+                        <option value="swordfish">Large · Peixe-espada</option>
+                        <option value="shark" selected>Shark · Tubarão</option>
+                        <option value="whale">Whale · Baleia</option>
+                    </select>
+                </label>
+                <label>Time
+                    <select id="inspector-territory">
+                        <option value="left" selected>LIMA (Esquerda)</option>
+                        <option value="right">CIANO (Direita)</option>
+                    </select>
+                </label>
+                <label>Direção
+                    <select id="inspector-side">
+                        <option value="buy" selected>BUY →</option>
+                        <option value="sell">← SELL</option>
+                    </select>
+                </label>
+                <label>Escala
+                    <select id="inspector-zoom">
+                        <option value="1">1.0x (Real)</option>
+                        <option value="1.45" selected>1.45x (Detalhe)</option>
+                        <option value="1.75">1.75x (Close-up)</option>
+                        <option value="1.9">1.9x (Macro)</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="sandbox-subbar-group" data-panel="activity" hidden>
+                <span>Intensidade:</span>
+                <button type="button" class="sandbox-btn" data-activity="low">Baixa</button>
+                <button type="button" class="sandbox-btn is-active" data-activity="medium">Média</button>
+                <button type="button" class="sandbox-btn" data-activity="high">Alta</button>
+                <span class="sandbox-sep"></span>
+                <button type="button" class="sandbox-btn" data-spawn="buy">Simular BUY →</button>
+                <button type="button" class="sandbox-btn" data-spawn="sell">Simular ← SELL</button>
+                <button type="button" class="sandbox-btn" data-spawn="shark">Spawn Shark</button>
+                <button type="button" class="sandbox-btn" data-spawn="whale">Spawn Whale</button>
+            </div>
+
+            <div class="sandbox-subbar-group" data-panel="quick">
+                <button type="button" class="sandbox-btn" id="btn-respawn">Reiniciar Ciclo</button>
+            </div>
+
+            <div class="sandbox-telemetry" id="sandbox-telemetry">
+                <span>FPS: <b id="tel-fps">—</b></span>
+                <span>P95: <b id="tel-p95">—</b></span>
+                <span>Animais: <b id="tel-count">—</b></span>
+                <span>Modo: <b id="tel-mode">5 Categorias</b></span>
+            </div>
+        </section>
+
+        <section class="sandbox-stages" id="sandbox-stages">
+            <article class="whale-ocean sandbox-stage-card" id="stage-primary" data-flow-state="DIAGNOSTIC_SHOWCASE" data-match-state="LIVE">
+                <div class="sandbox-stage-badge" id="badge-primary">NOVO · v5 Remasterizado</div>
+                <section class="whale-ocean__stage">
+                    <canvas class="whale-ocean__canvas" id="canvas-primary"></canvas>
+                    <div class="whale-ocean__divider" data-whale-ocean="territory-divider" aria-hidden="true"></div>
+                    <div class="whale-ocean__labels" data-whale-ocean="labels" aria-hidden="true"></div>
+                    <div class="whale-ocean__direction whale-ocean__direction--left"><span class="sell">← SELL</span><strong>SOLUSDT (LIMA)</strong><span class="buy">BUY →</span></div>
+                    <div class="whale-ocean__direction whale-ocean__direction--right"><span class="sell">← SELL</span><strong>BTCUSDT (CIANO)</strong><span class="buy">BUY →</span></div>
+                </section>
+            </article>
+
+            <article class="whale-ocean sandbox-stage-card" id="stage-compare" data-flow-state="DIAGNOSTIC_SHOWCASE" data-match-state="LIVE" hidden>
+                <div class="sandbox-stage-badge sandbox-stage-badge--old">ANTES · v4 Original (Baseline)</div>
+                <section class="whale-ocean__stage">
+                    <canvas class="whale-ocean__canvas" id="canvas-compare"></canvas>
+                    <div class="whale-ocean__divider" data-whale-ocean="territory-divider" aria-hidden="true"></div>
+                    <div class="whale-ocean__labels" data-whale-ocean="labels" aria-hidden="true"></div>
+                    <div class="whale-ocean__direction whale-ocean__direction--left"><span class="sell">← SELL</span><strong>SOLUSDT (LIMA)</strong><span class="buy">BUY →</span></div>
+                    <div class="whale-ocean__direction whale-ocean__direction--right"><span class="sell">← SELL</span><strong>BTCUSDT (CIANO)</strong><span class="buy">BUY →</span></div>
+                </section>
+            </article>
+        </section>
+    </main>
+    <script type="module" src="/js/dist/whale-ocean/sandbox/sandbox.js"></script>
+</body>
+</html>
