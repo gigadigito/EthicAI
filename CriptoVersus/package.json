@@ -1,7 +1,7 @@
 {
   "scripts": {
     "ts:watch": "tsc -w",
-    "ts:build": "tsc && node tools/candle-battles/build-runtime.mjs && node tools/arena-pressure/build-runtime.mjs",
+    "ts:build": "tsc && node tools/candle-battles/build-runtime.mjs && node tools/arena-pressure/build-runtime.mjs && node tools/whale-ocean/build-runtime.mjs",
     "ts:build:candle-battles": "tsc && node tools/candle-battles/build-runtime.mjs",
     "test:i18n": "node ./wwwroot/js/culturePreference.test.mjs && node ./tools/i18n-price-crossover-validate.mjs",
     "test:price-crossover-social": "node ./tools/price-crossover/build-all.mjs && playwright test -c playwright.price-crossover.config.mjs",

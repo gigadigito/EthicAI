@@ -1,0 +1,253 @@
+{
+  "version": 5,
+  "frameWidth": 512,
+  "frameHeight": 256,
+  "framesPerAnimation": 12,
+  "atlas": {
+    "columns": 4,
+    "rows": 3
+  },
+  "direction": "right; flip horizontally for left",
+  "animations": {
+    "sardine_lima": {
+      "atlas": "atlas_sardine_lima.png",
+      "fps": 15,
+      "frameCount": 12,
+      "kind": "sardine",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.421875,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "sardine_ciano": {
+      "atlas": "atlas_sardine_ciano.png",
+      "fps": 15,
+      "frameCount": 12,
+      "kind": "sardine",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.421875,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "bluefish_lima": {
+      "atlas": "atlas_bluefish_lima.png",
+      "fps": 15,
+      "frameCount": 12,
+      "kind": "bluefish",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.4609375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "bluefish_ciano": {
+      "atlas": "atlas_bluefish_ciano.png",
+      "fps": 15,
+      "frameCount": 12,
+      "kind": "bluefish",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.4609375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "mackerel_lima": {
+      "atlas": "atlas_mackerel_lima.png",
+      "fps": 15,
+      "frameCount": 12,
+      "kind": "mackerel",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.4375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "mackerel_ciano": {
+      "atlas": "atlas_mackerel_ciano.png",
+      "fps": 15,
+      "frameCount": 12,
+      "kind": "mackerel",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.4375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "snook_lima": {
+      "atlas": "atlas_snook_lima.png",
+      "fps": 12,
+      "frameCount": 12,
+      "kind": "snook",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.4765625,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "snook_ciano": {
+      "atlas": "atlas_snook_ciano.png",
+      "fps": 12,
+      "frameCount": 12,
+      "kind": "snook",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.4765625,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "grouper_lima": {
+      "atlas": "atlas_grouper_lima.png",
+      "fps": 12,
+      "frameCount": 12,
+      "kind": "grouper",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.59375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "grouper_ciano": {
+      "atlas": "atlas_grouper_ciano.png",
+      "fps": 12,
+      "frameCount": 12,
+      "kind": "grouper",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.59375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "barracuda_lima": {
+      "atlas": "atlas_barracuda_lima.png",
+      "fps": 12,
+      "frameCount": 12,
+      "kind": "barracuda",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.3828125,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "barracuda_ciano": {
+      "atlas": "atlas_barracuda_ciano.png",
+      "fps": 12,
+      "frameCount": 12,
+      "kind": "barracuda",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.3828125,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "tuna_lima": {
+      "atlas": "atlas_tuna_lima.png",
+      "fps": 10,
+      "frameCount": 12,
+      "kind": "tuna",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.5625,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "tuna_ciano": {
+      "atlas": "atlas_tuna_ciano.png",
+      "fps": 10,
+      "frameCount": 12,
+      "kind": "tuna",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.5625,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "swordfish_lima": {
+      "atlas": "atlas_swordfish_lima.png",
+      "fps": 10,
+      "frameCount": 12,
+      "kind": "swordfish",
+      "bounds": {
+        "widthRatio": 0.830078125,
+        "heightRatio": 0.5703125,
+        "minXRatio": 0.0859375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "swordfish_ciano": {
+      "atlas": "atlas_swordfish_ciano.png",
+      "fps": 10,
+      "frameCount": 12,
+      "kind": "swordfish",
+      "bounds": {
+        "widthRatio": 0.830078125,
+        "heightRatio": 0.5703125,
+        "minXRatio": 0.0859375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "shark_lima": {
+      "atlas": "atlas_shark_lima.png",
+      "fps": 10,
+      "frameCount": 12,
+      "kind": "shark",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.609375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "shark_ciano": {
+      "atlas": "atlas_shark_ciano.png",
+      "fps": 10,
+      "frameCount": 12,
+      "kind": "shark",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.609375,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "whale_lima": {
+      "atlas": "atlas_whale_lima.png",
+      "fps": 8,
+      "frameCount": 12,
+      "kind": "whale",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.56640625,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    },
+    "whale_ciano": {
+      "atlas": "atlas_whale_ciano.png",
+      "fps": 8,
+      "frameCount": 12,
+      "kind": "whale",
+      "bounds": {
+        "widthRatio": 0.83203125,
+        "heightRatio": 0.56640625,
+        "minXRatio": 0.083984375,
+        "maxXRatio": 0.916015625
+      }
+    }
+  }
+}

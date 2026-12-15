@@ -1192,7 +1192,7 @@ export class WhaleOceanRuntime {
     private async buildSpriteLibrary(): Promise<void> {
         const B = this.B!;
         const scene = this.scene!;
-        const spriteRoot = (this.options.spriteBaseUrl ?? "/games/whale-ocean/sprites").replace(/\/+$/, "");
+        const spriteRoot = (this.options.spriteBaseUrl ?? "/games/whale-ocean/sprites-v5").replace(/\/+$/, "");
         const response = await fetch(`${spriteRoot}/manifest.json?v=${SPRITE_ASSET_VERSION}`, { cache: "no-cache" });
         if (!response.ok) throw new Error(`Whale Ocean sprite manifest returned ${response.status}.`);
         const manifest = await response.json() as {
